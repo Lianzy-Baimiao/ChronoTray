@@ -9,7 +9,7 @@ publish = false
 [features]
 default = []
 # Adds the later 26H1 notification candidate pending isolated VM validation.
-# Nine reviewed profiles are included in the default registry.
+# Ten reviewed profiles are included in the default registry.
 compatibility-lab = []
 
 [dependencies]

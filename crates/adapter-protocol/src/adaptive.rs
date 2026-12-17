@@ -276,12 +276,11 @@ fn relocations(bytes: &[u8]) -> Result<Vec<u32>, String> {
         if size < 8 || !size.is_multiple_of(2) {
             return Err("重定位块尺寸无效".into());
         }
-        for entry in table
+        let entries = table
             .get(offset + 8..offset.checked_add(size).ok_or("重定位溢出")?)
-            .ok_or("重定位块越界")?
-            .chunks_exact(2)
-        {
-            let entry = u16::from_le_bytes([entry[0], entry[1]]);
+            .ok_or("重定位块越界")?;
+        for &entry in entries.as_chunks::<2>().0 {
+            let entry = u16::from_le_bytes(entry);
             match entry >> 12 {
                 0 => (),
                 10 => result.push(

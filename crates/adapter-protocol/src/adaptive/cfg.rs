@@ -118,14 +118,17 @@ pub fn dispatch_override(image: &[u8], jump: u32) -> Result<Option<u32>, String>
             let rvas = entry.checked_add(16).ok_or("CFG 覆盖项溢出")?;
             let blocks = rvas.checked_add(rva_size).ok_or("CFG 覆盖项溢出")?;
             entry = blocks.checked_add(reloc_size).ok_or("CFG 覆盖项溢出")?;
-            let alternatives = info.get(rvas..blocks).ok_or("CFG 覆盖地址截断")?;
+            let (alternatives, remainder) = info
+                .get(rvas..blocks)
+                .ok_or("CFG 覆盖地址截断")?
+                .as_chunks::<4>();
             let relocations = info.get(blocks..entry).ok_or("CFG 覆盖重定位截断")?;
             if target != original
                 || alternatives.is_empty()
-                || !rva_size.is_multiple_of(4)
+                || !remainder.is_empty()
                 || alternatives
-                    .chunks_exact(4)
-                    .any(|value| u32::from_le_bytes(value.try_into().unwrap()) != original)
+                    .iter()
+                    .any(|&value| u32::from_le_bytes(value) != original)
             {
                 continue;
             }
@@ -137,12 +140,9 @@ pub fn dispatch_override(image: &[u8], jump: u32) -> Result<Option<u32>, String>
                     return Err("CFG 重定位块尺寸无效".into());
                 }
                 let end = block.checked_add(size).ok_or("CFG 重定位块溢出")?;
-                for item in relocations
-                    .get(block + 8..end)
-                    .ok_or("CFG 重定位块截断")?
-                    .chunks_exact(2)
-                {
-                    let item = u16::from_le_bytes(item.try_into().unwrap());
+                let entries = relocations.get(block + 8..end).ok_or("CFG 重定位块截断")?;
+                for &item in entries.as_chunks::<2>().0 {
+                    let item = u16::from_le_bytes(item);
                     if item >> 12 == 1
                         && page.checked_add(u32::from(item & 0xfff)) == jump.checked_add(1)
                     {

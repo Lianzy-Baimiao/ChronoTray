@@ -661,11 +661,9 @@ mod tests {
             let width = i32::from_le_bytes(capture_text[18..22].try_into().unwrap()) as usize;
             let height = -i32::from_le_bytes(capture_text[22..26].try_into().unwrap()) as usize;
             let mut changed = [0, 0];
-            for (index, (pixel, blank_pixel)) in capture_text[54..]
-                .chunks_exact(4)
-                .zip(capture_blank[54..].chunks_exact(4))
-                .enumerate()
-            {
+            let (pixels, _) = capture_text[54..].as_chunks::<4>();
+            let (blank_pixels, _) = capture_blank[54..].as_chunks::<4>();
+            for (index, (pixel, blank_pixel)) in pixels.iter().zip(blank_pixels).enumerate() {
                 if pixel[..3] != blank_pixel[..3] {
                     changed[usize::from(index / width >= height / 2)] += 1;
                 }
