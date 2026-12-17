@@ -26,6 +26,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Release artifacts always use the default registry, never lab profiles.
       - run: cargo build --workspace --release --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build bundled automatic compatibility analyser
+        shell: pwsh
+        run: ./tools/Build-CompatibilityHelper.ps1 -OutputDirectory ./target/release
       - name: Check exception callback lifetime in an isolated process
         shell: pwsh
         run: ./tools/Test-FaultBeacon.ps1 -AdapterPath ./target/release/litetray_taskbar_adapter.dll
@@ -42,6 +48,8 @@ jobs:
             target/release/LiteTray.exe
             target/release/litetray_taskbar_adapter.dll
             target/release/litetray_popup_hook.dll
+            target/release/LiteTray.Compatibility.exe
+            target/release/Compatibility-Licenses/
   candidate-tool:
     runs-on: windows-latest
     steps:

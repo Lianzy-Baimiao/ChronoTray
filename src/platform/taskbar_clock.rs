@@ -67,16 +67,20 @@ impl taskbar_service::Backend for Native {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let prepared = (|| {
-                let mut prepared = preflight(&config).map_err(PreparationFailure::temporary)?;
+                let mut prepared = prepare_for_service_with_retry(&config, retry)?;
                 let image = super::dll::prepare_current(super::dll::Kind::Taskbar)
                     .map_err(PreparationFailure::temporary)?;
-                let key = crate::taskbar_safety::identity(
+                let mut key = crate::taskbar_safety::identity(
                     &image.sha256,
                     &prepared.layout,
                     prepared.clocks,
                     prepared.mirror_icons,
                 )
                 .map_err(PreparationFailure::suspended)?;
+                if let Some(evidence) = &prepared.adaptive {
+                    use sha2::{Digest, Sha256};
+                    key = format!("{:x}", Sha256::digest(format!("{key}{}", evidence.sha256)));
+                }
                 prepared.permit = Some(
                     journal
                         .arm(&key, retry)
@@ -167,6 +171,7 @@ impl taskbar_service::Session for Connection {
 }
 pub struct Preflight {
     layout: HostLayout,
+    adaptive: Option<litetray_adapter_protocol::adaptive::Reference>,
     routes: Vec<Route>,
     custom_calendar: bool,
     volume_scroll: bool,
@@ -180,16 +185,25 @@ pub struct Preflight {
     permit: Option<Permit>,
 }
 pub fn preflight(config: &Config) -> Result<Preflight, String> {
+    prepare_for_service(config).map_err(|failure| failure.error)
+}
+fn prepare_for_service(config: &Config) -> Result<Preflight, PreparationFailure> {
+    prepare_for_service_with_retry(config, false)
+}
+fn prepare_for_service_with_retry(
+    config: &Config,
+    retry: bool,
+) -> Result<Preflight, PreparationFailure> {
     let system = std::env::var_os("SystemRoot")
         .map(std::path::PathBuf::from)
         .ok_or("SystemRoot 不可用")?;
-    // Recognition is per module; unsupported tray capabilities do not disable
-    // a requested, independently recognized clock. No startup PDB download.
-    let (layout, capabilities) = crate::compatibility::negotiate(
+    let prepared = super::adaptive::prepare(
         &system,
         config.tray.clock_enabled,
         config.tray.enabled && config.tray.show_icons,
+        retry,
     )?;
+    let capabilities = prepared.capabilities;
     let mut tray = config.tray.clone();
     tray.enabled = capabilities.tray;
     tray.clock_enabled = capabilities.clocks;
@@ -198,12 +212,13 @@ pub fn preflight(config: &Config) -> Result<Preflight, String> {
     let snapshot = diagnostics::collect_for(&tray);
     let environment = super::taskbar_environment::Environment::from_diagnostics(&snapshot);
     if let Some(error) = snapshot.target_plan_error {
-        return Err(error);
+        return Err(error.into());
     }
     let plan = snapshot.target_plan.ok_or("无法建立时钟目标计划")?;
     let routes = capabilities.select_routes(plan.targets.into_iter().map(|t| t.route).collect())?;
     Ok(Preflight {
-        layout,
+        layout: prepared.layout,
+        adaptive: prepared.evidence,
         routes,
         custom_calendar: config.clock.click_action == ClickAction::CalendarWeather,
         volume_scroll: config.clock.volume_scroll,
@@ -239,6 +254,7 @@ pub struct Connection {
     restored: Cell<bool>,
     stop_sent: Cell<bool>,
     notice: Option<String>,
+    clocks: bool,
     environment: Option<super::taskbar_environment::Environment>,
     permit: Option<Permit>,
 }
@@ -284,6 +300,7 @@ impl Connection {
                         receiver: 0,
                     },
                     layout: preflight.layout,
+                    adaptive: preflight.adaptive,
                     routes: preflight.routes,
                     custom_calendar: preflight.custom_calendar,
                     volume_scroll: preflight.volume_scroll,
@@ -312,6 +329,7 @@ impl Connection {
                 restored: Cell::new(false),
                 stop_sent: Cell::new(false),
                 notice: preflight.notice,
+                clocks: preflight.clocks,
                 environment: preflight.environment,
                 permit: preflight.permit,
             };
@@ -420,6 +438,16 @@ impl Connection {
                     )
                 })?;
             reply.validate(request)?;
+            if let Some(enabled) = &reply.enabled {
+                connection.clocks = !enabled.clocks.is_empty();
+                for message in &enabled.notices {
+                    connection
+                        .notice
+                        .get_or_insert_with(String::new)
+                        .push_str(&format!(" {message}"));
+                    crate::event_log::record("partial capability", message);
+                }
+            }
             connection.endpoint.set(reply.endpoint as HWND);
             connection.verify_endpoint()?;
             if !reply.targets.is_empty() {
@@ -432,7 +460,7 @@ impl Connection {
     fn start(&self, frame: Frame) -> Result<(), String> {
         frame.validate()?;
         let _call = self.enter()?;
-        self.command(if self.context.request.clocks {
+        self.command(if self.clocks {
             Change::Start {
                 frame: frame.clone(),
             }
@@ -539,7 +567,7 @@ impl Connection {
         }
         let _call = self.enter()?;
         frame.validate()?;
-        let change = if !self.context.request.clocks {
+        let change = if !self.clocks {
             Change::Heartbeat
         } else {
             match self.last.borrow().as_ref() {
@@ -801,6 +829,7 @@ mod restoration_checks {
         queries: Cell<usize>,
         commands: Cell<usize>,
         reject_commands: Cell<bool>,
+        changes: RefCell<Vec<Change>>,
     }
     unsafe extern "system" fn endpoint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         unsafe {
@@ -814,6 +843,12 @@ mod restoration_checks {
                 }
                 if copy.dwData == COMMAND_TAG {
                     state.commands.set(state.commands.get() + 1);
+                    let bytes =
+                        std::slice::from_raw_parts(copy.lpData.cast(), copy.cbData as usize);
+                    state
+                        .changes
+                        .borrow_mut()
+                        .push(Command::decode(bytes).unwrap().change);
                     return (!state.reject_commands.get()) as LRESULT;
                 }
             }
@@ -885,6 +920,7 @@ mod restoration_checks {
                                     symbols: vec![],
                                     element_offset: Some(0),
                                 },
+                                adaptive: None,
                                 routes: vec![],
                                 custom_calendar: false,
                                 volume_scroll: false,
@@ -908,6 +944,7 @@ mod restoration_checks {
                         restored: Cell::new(false),
                         stop_sent: Cell::new(false),
                         notice: None,
+                        clocks: true,
                         environment: None,
                         permit: None,
                     }),
@@ -930,6 +967,20 @@ mod restoration_checks {
     }
 
     #[test]
+    fn tray_only_preparation_starts_and_updates_the_accepted_capability() {
+        let mut fixture = Fixture::new();
+        fixture.connection.as_mut().unwrap().clocks = false;
+        fixture.state.status.set(SessionStatus::Active as LRESULT);
+        assert!(fixture.connection().context.request.clocks);
+        let frame = crate::clock::frame(&Config::default().clock, "", chrono::Local::now());
+        fixture.connection().start(frame.clone()).unwrap();
+        fixture.connection().update(frame).unwrap();
+        let changes = fixture.state.changes.borrow();
+        assert!(matches!(changes[0], Change::StartTray));
+        assert!(matches!(changes[1], Change::Heartbeat));
+    }
+
+    #[test]
     fn production_backend_refuses_unarmed_preflight_before_loading_or_hooking_native_code() {
         let fixture = Fixture::new();
         let path = std::env::temp_dir().join(format!(
@@ -944,6 +995,7 @@ mod restoration_checks {
         };
         let prepared = Preflight {
             layout: fixture.connection().context.request.layout.clone(),
+            adaptive: None,
             routes: vec![],
             custom_calendar: false,
             volume_scroll: false,
@@ -1476,6 +1528,7 @@ mod activation_checks {
                         symbols: vec![],
                         element_offset: Some(0),
                     },
+                    adaptive: None,
                     routes: vec![],
                     custom_calendar: true,
                     volume_scroll: false,
@@ -1505,6 +1558,7 @@ mod activation_checks {
                 stop_sent: Cell::new(false),
                 environment: None,
                 notice: None,
+                clocks: true,
                 permit: None,
             };
             let accepted = connection.take_activation();

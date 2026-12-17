@@ -29,7 +29,7 @@ Download `LiteTray-<version>-Setup-x64.exe` from Releases, or the portable `Lite
 
 ## Compatibility
 
-Windows 11 x64 only; ARM64 is not implemented. The taskbar clock and tray mirroring are enabled only where the taskbar modules have been checked. Nine module sets are built in:
+LiteTray supports Windows 11 x64. ARM64 is unsupported. Version 5.18.0 includes ten built-in module profiles and can analyse other builds automatically. The table lists the scenarios tested on each build.
 
 | Windows 11 | Build | Scenarios actually tested | Record (Chinese) |
 | --- | --- | --- | --- |
@@ -40,10 +40,12 @@ Windows 11 x64 only; ARM64 is not implemented. The taskbar clock and tray mirror
 | 25H2 | 26200.8457 | Single display: primary-clock text and width updates, restoration, tray preparation and stop | [8457](docs/compatibility-8457.md) |
 | 26H1 | 28000.1 | Single display: clock text updates, width changes and restoration, tray preparation and stop, primary-clock calendar clicks | [26H1](docs/compatibility-26h1.md) |
 | 26H2 | 26300.9711 / 26300.9818 | 9818: single-display primary-clock text and width updates, restoration, tray preparation and stop; on a physical dual-monitor system with notifications present, clicks on both clocks, the notification bell, notification content and dismissal. 9711 has historical records only | [9818](docs/compatibility-9818.md) |
+| 26H2 | 26300.10075 | Built-in primary clock. Automatic analysis enabled native clocks on both displays, seconds, weather, width changes, secondary tray mirroring and restoration on exit | [10075](docs/compatibility-26300.10075.md) |
+| 26H2 | 26300.10253 | Automatic analysis. Both native taskbars showed the custom date, advancing seconds, weather and matching app icon counts | [10253](docs/compatibility.md#2630010253) |
 
-The single-display 9818 checks ran in Windows Sandbox and the dual-monitor checks on a physical system; everything else ran in independently installed virtual machines. The table lists the scenarios that were tested; it does not cover every cumulative update of a release. Real input, menus, tray mirroring, multiple monitors and mixed DPI are tracked by scenario and the full matrix is not complete. Physical monitor hotplug has not been accepted either. Build `28000.3365` of 26H1 remains experimental.
+The 9818 single-display checks ran in Windows Sandbox. The 9818 dual-monitor checks and the 10075 and 10253 checks ran on physical hardware. Other checks used independently installed virtual machines. Coverage of cumulative updates, real input, menus, mixed DPI and physical monitor hotplug remains incomplete. Build `28000.3365` of 26H1 remains experimental.
 
-Host, XAML source and tray implementations are recognized separately, and a module that differs only in defined metadata can reuse an existing adaptation. A compatible clock that is enabled keeps working while an unrecognized tray is deferred; see the [recognition rules, Chinese](docs/module-recognition.md). For recovery after display changes, see the [recovery fix, Chinese](docs/hotplug-recovery-5.15.0.md). The result for your own computer is under **Settings → Compatibility**.
+Host, XAML source and tray implementations are recognized separately. When built-in records cannot satisfy the selected features, the bundled analyser downloads matching Microsoft symbols and attempts to enable each verified capability. Module changes trigger fresh analysis, and temporary symbol failures are retried. Initial adaptation needs internet access. New interface contracts can require an implementation update. Clock settings show the running result, and **Settings → Compatibility** shows the file inspection. See the [automatic adaptation details, Chinese](docs/compatibility.md).
 
 ## Features
 
@@ -94,7 +96,7 @@ See the [integration notes, Chinese](docs/taskbar-integration-and-store.md) and 
 
 ## Development and support
 
-Requires Rust stable and Windows C++ build tools. Build with `tools/Invoke-Cargo.ps1`; package the installer with `tools/Build-Setup.ps1`.
+Development requires Rust stable, Windows C++ build tools and 64-bit Python. Build the bundled analyser with `tools/Build-CompatibilityHelper.ps1`. `tools/Build-Setup.ps1` runs the complete build. The installed application includes the Python runtime. This document is maintained by lianzy.
 
 Licensed under the [Apache License 2.0](LICENSE). Third-party components retain their respective licenses.
 

@@ -737,18 +737,16 @@ pub(super) unsafe extern "system" fn hover_proc(
 ) -> LRESULT {
     unsafe {
         match msg {
-            WM_MOUSEMOVE => {
-                if GetPropW(hwnd, wide("LiteTray.Hover").as_ptr()).is_null() {
-                    SetPropW(hwnd, wide("LiteTray.Hover").as_ptr(), 1usize as HANDLE);
-                    let mut track = TRACKMOUSEEVENT {
-                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: hwnd,
-                        dwHoverTime: 0,
-                    };
-                    TrackMouseEvent(&mut track);
-                    InvalidateRect(hwnd, null(), 0);
-                }
+            WM_MOUSEMOVE if GetPropW(hwnd, wide("LiteTray.Hover").as_ptr()).is_null() => {
+                SetPropW(hwnd, wide("LiteTray.Hover").as_ptr(), 1usize as HANDLE);
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                TrackMouseEvent(&mut track);
+                InvalidateRect(hwnd, null(), 0);
             }
             WM_MOUSELEAVE => {
                 RemovePropW(hwnd, wide("LiteTray.Hover").as_ptr());

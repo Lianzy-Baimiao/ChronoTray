@@ -1465,11 +1465,27 @@ fn compatibility_results_update_controls_without_rebuilding_or_switching_pages()
         app.receive();
         assert_eq!(app.field(960), clock);
         assert_eq!(window_text(clock), "可尝试启用");
-        assert_eq!(window_text(app.field(962)), "暂不支持");
+        assert_eq!(window_text(app.field(962)), "待自动适配");
         assert!(window_text(app.field(954)).contains("可以先试用任务栏时钟"));
         app.command(compatibility::DETAILS);
         assert!(window_text(app.field(972)).contains("不能套用"));
         app.command(compatibility::DETAILS);
+
+        let mut unsupported = compatibility_snapshot_for_check();
+        for feature in &mut unsupported.report.features {
+            feature.status = FeatureStatus::UnsupportedModules;
+        }
+        app.receive_compatibility(Ok(Box::new(unsupported)));
+        assert_eq!(window_text(app.field(954)), "启用后将自动适配");
+        assert!(window_text(app.field(970)).contains("逐项尝试启用"));
+        assert_eq!(window_text(clock), "待自动适配");
+        assert!(
+            !GetPropW(
+                app.field(compatibility::CLOCK_SETTINGS),
+                wide("LiteTray.Primary").as_ptr()
+            )
+            .is_null()
+        );
 
         // These shortcuts navigate only; inspecting compatibility must never
         // enable taskbar access or save unrelated settings as a side effect.
@@ -3708,6 +3724,8 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
+            desktop_clocks: Default::default(),
+            desktop_clock_error: None,
             taskbar: None,
             pending_activation: None,
             children: vec![],

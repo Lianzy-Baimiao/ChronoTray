@@ -22,6 +22,14 @@ struct Active {
 }
 thread_local! {static ACTIVE:RefCell<Option<Rc<Active>>>=const{RefCell::new(None)};static PREPARING:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
 struct Preparing;
+fn retain_clocks(plan: &mut litetray_adapter_protocol::routing::Plan) {
+    plan.source = None;
+    plan.targets.retain(|target| target.clock);
+    for target in &mut plan.targets {
+        target.models.clear();
+        target.visibility.clear();
+    }
+}
 impl Drop for Preparing {
     fn drop(&mut self) {
         PREPARING.with(|v| v.set(false));
@@ -42,57 +50,88 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
         }
         ACTIVE.with(|v| v.borrow_mut().take());
         drop(previous);
-        let plan = request.plan()?;
+        let mut plan = request.plan()?;
+        let mut notices = Vec::new();
         let mut routes = request.routes.clone();
         if let Some(source) = &plan.source
             && !routes.iter().any(|r| r.window == source.window)
         {
             routes.push(source.clone());
         }
+        let mut valid_routes = Vec::new();
         for route in &routes {
-            let hwnd = route.window as HWND;
-            let mut pid = 0;
-            if GetWindowThreadProcessId(hwnd, &mut pid) != GetCurrentThreadId()
-                || pid != GetCurrentProcessId()
-                || pid != route.process_id
-                || route.thread_id != GetCurrentThreadId()
-                || !crate::is_taskbar(hwnd)
-                || route.secondary != (crate::class_name(hwnd) == "Shell_SecondaryTrayWnd")
-            {
-                return Err("任务栏窗口身份不匹配".into());
-            }
-            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
-            let mut info: MONITORINFOEXW = std::mem::zeroed();
-            info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-            if monitor.is_null()
-                || GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast()) == 0
-            {
-                return Err("无法核对任务栏屏幕".into());
-            }
-            let n = info
-                .szDevice
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(info.szDevice.len());
-            if !String::from_utf16_lossy(&info.szDevice[..n]).eq_ignore_ascii_case(&route.device) {
-                return Err("任务栏屏幕已变化".into());
+            let checked = (|| {
+                let hwnd = route.window as HWND;
+                let mut pid = 0;
+                if GetWindowThreadProcessId(hwnd, &mut pid) != GetCurrentThreadId()
+                    || pid != GetCurrentProcessId()
+                    || pid != route.process_id
+                    || route.thread_id != GetCurrentThreadId()
+                    || !crate::is_taskbar(hwnd)
+                    || route.secondary != (crate::class_name(hwnd) == "Shell_SecondaryTrayWnd")
+                {
+                    return Err("任务栏窗口身份不匹配".into());
+                }
+                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+                let mut info: MONITORINFOEXW = std::mem::zeroed();
+                info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+                if monitor.is_null()
+                    || GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast()) == 0
+                {
+                    return Err("无法核对任务栏屏幕".into());
+                }
+                let n = info
+                    .szDevice
+                    .iter()
+                    .position(|c| *c == 0)
+                    .unwrap_or(info.szDevice.len());
+                if !String::from_utf16_lossy(&info.szDevice[..n])
+                    .eq_ignore_ascii_case(&route.device)
+                {
+                    return Err("任务栏屏幕已变化".into());
+                }
+                Ok::<_, String>(())
+            })();
+            match checked {
+                Ok(()) => valid_routes.push(route.clone()),
+                Err(error) => notices.push(format!("{} 窗口已变化：{error}", route.device)),
             }
         }
-        let implementation = crate::compatibility::resolve(&request.layout, request.mirror_icons)?;
-        let sources = routes
-            .iter()
-            .map(|r| crate::taskbar_source::resolve(r.window as HWND, &implementation))
-            .collect::<Result<Vec<_>, _>>()?;
-        let views = sources
-            .iter()
-            .map(|s| View::discover(&s.root, implementation.topology))
-            .collect::<Result<Vec<_>, _>>()?;
-        let bound = routes
-            .iter()
-            .zip(&views)
-            .zip(&sources)
-            .map(|((r, v), s)| BoundView::capture_bound(r.clone(), v, s.binding.clone()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let implementation = match crate::compatibility::resolve_adaptive(
+            &request.layout,
+            request.mirror_icons,
+            request.adaptive.as_ref(),
+        ) {
+            Ok(plan) => plan,
+            Err(error) if request.clocks && request.mirror_icons => {
+                notices.push(format!("托盘复制检查未通过：{error}"));
+                retain_clocks(&mut plan);
+                crate::compatibility::resolve_adaptive(
+                    &request.layout,
+                    false,
+                    request.adaptive.as_ref(),
+                )?
+            }
+            Err(error) => return Err(error),
+        };
+        let mut captured = Vec::new();
+        for route in valid_routes {
+            let found = crate::taskbar_source::resolve(route.window as HWND, &implementation)
+                .and_then(|source| {
+                    View::discover(&source.root, implementation.topology).map(|view| (source, view))
+                });
+            match found {
+                Ok((source, view)) => captured.push((route, Rc::new(source), view)),
+                Err(error) => notices.push(format!("{} 原生控件尚不可用：{error}", route.device)),
+            }
+        }
+        let mut bound = Vec::new();
+        for (route, source, view) in &captured {
+            match BoundView::capture_bound(route.clone(), view, source.binding.clone()) {
+                Ok(view) => bound.push(view),
+                Err(error) => notices.push(format!("{} 窗口绑定检查未通过：{error}", route.device)),
+            }
+        }
         // Once registered callbacks can outlive a timed-out caller. Pin once;
         // no detached worker or remote unload is needed for this first build.
         let mut module = null_mut();
@@ -105,25 +144,56 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             return Err("无法保持适配模块生命周期".into());
         }
         let receiver = request.owner.receiver as HWND;
-        let interaction = if request.mirror_icons {
-            crate::tray_interaction::install(
-                implementation.tray.as_ref().ok_or("托盘实现未准备")?,
-            )?;
-            Some(crate::tray_interaction::Runtime::new(
-                bound
+        let (mut session, mut plan, pending) =
+            routing::prepare_available(&plan, &bound, request.owner.clone(), GetTickCount64())
+                .map_err(|error| format!("{} {error}", notices.join("；")))?;
+        notices.extend(pending);
+        let interaction = if plan.targets.iter().any(|t| !t.models.is_empty()) {
+            let interaction = (|| {
+                let hosts = bound
                     .iter()
+                    .filter(|view| {
+                        plan.targets.iter().any(|t| t.route.window == view.window())
+                            || plan
+                                .source
+                                .as_ref()
+                                .is_some_and(|r| r.window == view.window())
+                    })
                     .map(BoundView::interaction_host)
-                    .collect::<Result<Vec<_>, _>>()?,
-            ))
+                    .collect::<Result<Vec<_>, _>>()?;
+                crate::tray_interaction::install(
+                    implementation.tray.as_ref().ok_or("托盘实现未准备")?,
+                )?;
+                Ok::<_, String>(crate::tray_interaction::Runtime::new(hosts))
+            })();
+            match interaction {
+                Ok(interaction) => Some(interaction),
+                Err(error) if plan.targets.iter().any(|t| t.clock) => {
+                    notices.push(format!("托盘交互暂未启用：{error}"));
+                    drop(session);
+                    retain_clocks(&mut plan);
+                    session =
+                        routing::prepare(&plan, &bound, request.owner.clone(), GetTickCount64())?;
+                    None
+                }
+                Err(error) => return Err(error),
+            }
         } else {
             None
         };
-        let watchdog = if request.custom_calendar || request.volume_scroll || request.volume_mute {
-            routing::attach_with_options(
+        session.retain_sources(
+            captured
+                .iter()
+                .map(|(_, source, _)| source.clone())
+                .collect(),
+        )?;
+        let mut watchdog = Watchdog::attach(session)?;
+        let mut input = false;
+        if request.custom_calendar || request.volume_scroll || request.volume_mute {
+            let result = routing::prepare_inputs(
+                &watchdog,
                 &plan,
                 &bound,
-                request.owner.clone(),
-                GetTickCount64(),
                 request.input_options(),
                 move |event| {
                     let Ok(bytes) = serde_json::to_vec(&event) else {
@@ -146,40 +216,71 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
                     ) != 0
                         && accepted == 1
                 },
-            )?
-        } else {
-            Watchdog::attach(routing::prepare(
-                &plan,
-                &bound,
-                request.owner.clone(),
-                GetTickCount64(),
-            )?)?
-        };
-        let endpoint = watchdog.endpoint().ok_or("任务栏端点未建立")?;
+            );
+            match result {
+                Ok(()) => input = plan.targets.iter().any(|t| t.clock),
+                Err(error) => {
+                    if let Err(restore) = watchdog.stop() {
+                        ACTIVE.with(|v| *v.borrow_mut() = Some(Rc::new(Active { watchdog })));
+                        return Err(format!("交互准备失败，恢复尚未完成：{error}；{restore}"));
+                    }
+                    notices.push(format!("时钟交互暂未启用：{error}"));
+                    drop(watchdog);
+                    let mut session =
+                        routing::prepare(&plan, &bound, request.owner.clone(), GetTickCount64())?;
+                    session.retain_sources(
+                        captured
+                            .iter()
+                            .map(|(_, source, _)| source.clone())
+                            .collect(),
+                    )?;
+                    watchdog = Watchdog::attach(session)?;
+                }
+            }
+        }
+        // Retain callbacks and their sources before any later preparation
+        // error can return to the host. Owner loss drives watchdog restoration.
+        let active = Rc::new(Active { watchdog });
+        ACTIVE.with(|v| *v.borrow_mut() = Some(active.clone()));
+        let endpoint = active.watchdog.endpoint().ok_or("任务栏端点未建立")?;
         let reply = Reply {
             version: VERSION,
             owner: request.owner.clone(),
             endpoint: endpoint as u64,
-            targets: request
-                .routes
+            targets: bound
                 .iter()
-                .zip(&bound)
-                .filter(|(r, _)| {
+                .filter(|b| {
                     plan.targets
                         .iter()
-                        .any(|t| t.clock && t.route.window == r.window)
+                        .any(|t| t.clock && t.route.window == b.window())
                 })
-                .map(|(r, b)| (r.window, b.input_window()))
+                .map(|b| (b.window(), b.input_window()))
                 .collect(),
             error: None,
+            enabled: Some(Enabled {
+                clocks: plan
+                    .targets
+                    .iter()
+                    .filter(|t| t.clock)
+                    .map(|t| t.route.window)
+                    .collect(),
+                tray: plan
+                    .targets
+                    .iter()
+                    .any(|target| !target.models.is_empty() || !target.visibility.is_empty()),
+                input,
+                notices: notices
+                    .into_iter()
+                    .take(64)
+                    .map(|s| s.chars().take(500).collect())
+                    .collect(),
+            }),
         };
         // Session releases private hosts only after callbacks/properties have
         // restored successfully, including watchdog expiry after host loss.
-        watchdog.retain_sources(sources)?;
         if let Some(interaction) = interaction {
-            watchdog.prepare_interaction(interaction)?;
+            active.watchdog.prepare_interaction(interaction)?;
         }
-        ACTIVE.with(|v| *v.borrow_mut() = Some(Rc::new(Active { watchdog })));
         Ok(reply)
     }
 }
@@ -216,6 +317,7 @@ pub(crate) unsafe fn request(taskbar: HWND, sender: HWND, data: isize) {
                 endpoint: 0,
                 targets: vec![],
                 error: Some(error.chars().take(1000).collect()),
+                enabled: None,
             });
         let Ok(bytes) = serde_json::to_vec(&reply) else {
             return;

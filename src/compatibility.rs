@@ -131,6 +131,17 @@ impl Capabilities {
     }
 }
 impl Report {
+    /// Both native clock features use the taskbar host and shell modules.
+    pub fn native_clock_unsupported(&self) -> bool {
+        self.unsupported([Feature::ClockAppearance, Feature::ClockInput])
+    }
+    fn unsupported(&self, features: [Feature; 2]) -> bool {
+        features.iter().all(|feature| {
+            self.features.iter().any(|report| {
+                report.feature == *feature && report.status == FeatureStatus::UnsupportedModules
+            })
+        })
+    }
     /// A disk match authorizes only the existing in-process preparation, which
     /// independently verifies loaded identities, roots, windows and lifetimes.
     pub fn require(&self, clocks: bool, tray: bool) -> Result<(), String> {
@@ -607,8 +618,30 @@ pub fn negotiate(
     clocks: bool,
     tray: bool,
 ) -> Result<(HostLayout, Capabilities), String> {
+    negotiate_for_service(system_root, clocks, tray).map_err(|failure| failure.error)
+}
+
+pub(crate) fn negotiate_for_service(
+    system_root: &Path,
+    clocks: bool,
+    tray: bool,
+) -> Result<(HostLayout, Capabilities), crate::taskbar_service::PreparationFailure> {
+    use crate::taskbar_service::PreparationFailure;
+
     let inventory = inventory(system_root, None)?;
-    let enabled = inventory.report.negotiate(clocks, tray)?;
+    let report = &inventory.report;
+    let enabled = report.negotiate(clocks, tray).map_err(|error| {
+        let unsupported = if clocks {
+            report.native_clock_unsupported()
+        } else {
+            tray && report.unsupported([Feature::TrayMirroring, Feature::SystemAreas])
+        };
+        if unsupported {
+            PreparationFailure::unsupported(error)
+        } else {
+            PreparationFailure::temporary(error)
+        }
+    })?;
     Ok((
         inventory.host_layout(enabled.clocks, enabled.tray)?,
         enabled,

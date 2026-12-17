@@ -188,7 +188,11 @@ pub(crate) unsafe fn host(
         Ok(shared)
     }
 }
-pub unsafe fn run(layout: &HostLayout, nonce: u64) -> InspectResponse {
+pub unsafe fn run(
+    layout: &HostLayout,
+    nonce: u64,
+    adaptive: Option<&litetray_adapter_protocol::adaptive::Reference>,
+) -> InspectResponse {
     unsafe {
         let mut response = InspectResponse {
             version: VERSION,
@@ -200,7 +204,7 @@ pub unsafe fn run(layout: &HostLayout, nonce: u64) -> InspectResponse {
             error: None,
             tray_input: Some(crate::tray_interaction::diagnostics()),
         };
-        let implementation = match crate::compatibility::resolve(layout, false) {
+        let implementation = match crate::compatibility::resolve_adaptive(layout, false, adaptive) {
             Ok(plan) => plan,
             Err(error) => {
                 response.error = Some(error);

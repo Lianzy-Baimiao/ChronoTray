@@ -1,13 +1,16 @@
 """Offline rejection tests: no system DLLs, downloads, COM or Explorer access."""
 from pathlib import Path
+import io
 import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
 
-from evidence import EvidenceError, Image, acquire_pdb, pdb_identity, within
+from evidence import (EvidenceError, Image, PDB_DOWNLOAD_ATTEMPTS, acquire_pdb,
+                      pdb_identity, within)
 from inspect_modules import choices
 from layouts import (GUARD_DISPATCH, GUARD_DISPATCH_FUNCTION, TRANSFORM_TO_VISUAL,
                      UNKNOWN_DESTRUCTOR, UNKNOWN_RELEASE, CONTENT_CONSUMER,
@@ -19,7 +22,7 @@ from layouts import (GUARD_DISPATCH, GUARD_DISPATCH_FUNCTION, TRANSFORM_TO_VISUA
                      aligned_offset, anchored_symbol, anchored_source_functions, borrowed_caller_window,
                      borrowed_returned_caller_window, borrowed_named_cleanup_thunks, coordinate_member,
                      find_sequence, implementation_source_field, match_borrowed_body, owned_cleanup, owned_caller_window,
-                     returned_wrapper_helper)
+                     owned_registers, returned_wrapper_helper)
 
 
 def pdb_fixture(info_age=3, dbi_age=1):
@@ -36,6 +39,13 @@ def pdb_fixture(info_age=3, dbi_age=1):
     image[block_size * 4 + 12:block_size * 4 + 28] = bytes(range(16))
     struct.pack_into("<iII", image, block_size * 5, -1, 19990903, dbi_age)
     return image
+
+
+def symbol_response(data, status=200, **headers):
+    response = io.BytesIO(data)
+    response.status = status
+    response.headers = {"Content-Length": str(len(data)), "ETag": '"unchanged"', **headers}
+    return response
 
 
 def cleanup_fixture(delegated=False):
@@ -391,7 +401,315 @@ def coexisting_tray_fixture():
         ])
     return image, bodies, data
 
+def inline_owned_tray_fixture():
+    """Literal 26300.10075 bodies: reallocated registers and inlined destructors.
+
+    Every blob below is the real on-disk byte range at its real RVA, emitted by
+    local/gen-10075-fixture.py, so relative calls and rip-relative operands stay
+    self-consistent without any synthetic relocation.
+    """
+    image = Image.__new__(Image)
+    image.role = "tray"
+    image.path = Path("SystemTray.dll")
+    bodies = {
+        # owned screen_rect: 112 instructions, 407 bytes
+        0xb904c: bytes.fromhex("""
+            48895c24085556574154415541564157488bec4881ec800000000f29742470488b05cebf12004833c4488945e04d8be04c
+            8bf24c8bf9488955b848c745a0000000004c8d45a0488d55b0498bcee882cef6ff9048837da0007409488d4da0e8a9d1f4
+            ff498bcee83162f6ff0f57f6f20f5af0498bcee80661f6ff0f57c9f20f5ac848c745a000000000f30f1175a8f30f114dac
+            4c8d45a0488d55c0488d4db0e870c5f8ff498bccff15cf5014008bf0f30f2c4dc041bd60000000458bc58bd0ff151f210d
+            008945d0f30f2c4dc4458bc58bd6ff150c210d008945d4f30f2c4dc8f30f2c7dc0458bc58bd6ff15f4200d008bd8458bc5
+            8bd68bcfff15e5200d0003d8895dd8f30f2c7dccf30f2c4dc4458bc58bd6ff15cb200d008bd8458bc58bd68bcfff15bc20
+            0d0003d8895ddc458d4da24c8d45d033d2498bccff15544f14000f1045d0f3410f7f0748837db000740a488d4db0e8b3d0
+            f4ff9049833e007408498bcee8a4d0f4ff498bc7488b4de04833cce82d9ff4ff488b9c24c00000000f287424704881c480
+            000000415f415e415d415c5f5e5dc3
+        """),
+        # TransformBounds: 25 instructions, 96 bytes
+        0x45660: bytes.fromhex("""
+            40534883ec500f57c0c74424209b0900000f1102488b09488bda410f1000488d05dbf4150048c7442430000000004c8bc2
+            4889442428488d542440f30f7f442440e82a8dfcff85c07809488bc34883c4505bc3488d5424208bc8e841f8fcffcc
+        """),
+        # TransformToVisual: 56 instructions, 205 bytes
+        0x25f20: bytes.fromhex("""
+            40555357488bec4883ec60488b050ef11b004833c4488945f8498bd8488bfa488955f048c745f000000000c745c0000000
+            004c8d45c0488d55c8e86579ffff90c745d094090000488d05f2eb1700488945d848c745e0000000008b4dc085c97862c7
+            45d096090000488945d848c745e0000000004c8d45f0488b13488b5dc8488bcbe85191ffff85c0782c4885db7409488d4d
+            c8e89f02feff488b4df048890f488bc7488b4df84833cce821d1fdff4883c4605f5b5dc3488d55d08bc8e81eeffeffcc48
+            8d55d0e814effeffcc
+        """),
+        # ActualWidth: 25 instructions, 111 bytes
+        0x1f2e8: bytes.fromhex("""
+            4883ec58488b054d5d1c004833c44889442440488b09488d055b5818000f57c04889442428488d542438f20f11442438c7
+            4424209b09000048c744243000000000e822f1feff85c07818f20f10442438488b4c24404833cce8ab3dfeff4883c458c3
+            488d5424208bc8e8aa5bffffcc
+        """),
+        # ActualHeight: 25 instructions, 111 bytes
+        0x1f1cc: bytes.fromhex("""
+            4883ec58488b05695e1c004833c44889442440488b09488d05775918000f57c04889442428488d542438f20f11442438c7
+            4424209b09000048c744243000000000e85ef2feff85c07818f20f10442438488b4c24404833cce8c73efeff4883c458c3
+            488d5424208bc8e8c65cffffcc
+        """),
+        # invocation_point: 57 instructions, 212 bytes
+        0xb8f70: bytes.fromhex("""
+            405356574883ec500f29742440488b05bcc012004833c44889442430498bf0488bda488bf9488d4c2420e8cd6cfaff9048
+            8bc8e82472faff0f57f6f20f5af048837c242000740a488d4c2420e897d2f4ff0f28c6f30f5906f30f2cc089442428f30f
+            597604f30f2cc68944242ce822feffff4885c07406807f62007509488d4f78e806f3fcff41b9010000004c8d44242833d2
+            488bc8ff15d4501400660f6e4424280f5bc0f30f1103660f6e4c242c0f5bc9f30f114b04488bc3488b4c24304833cce8b9
+            a0f4ff0f287424404883c4505f5e5bc3
+        """),
+        # icon_bounds: 80 instructions, 291 bytes
+        0xb8e44: bytes.fromhex("""
+            48895c2420555657488bec4883ec500f29742440488b05e1c112004833c4488945e8498bf0488bda488bf9488d4dd0e8f4
+            6dfaff90488bc8e84b73faff0f57f6f20f5af048837dd0007409488d4dd0e8c0d3f4ff0f28cef30f590ef30f2cc18945d8
+            0f28d6f30f595604f30f2cc28945dc0f28c6f30f594608f30f58c1f30f2cc08945e0f30f59760cf30f58f2f30f2cc68945
+            e4e827ffffff4885c07406807f62007509488d4f78e80bf4fcff41b9020000004c8d45d833d2488bc8ff15da511400660f
+            6e45d80f5bc0f30f1103660f6e4ddc0f5bc9f30f114b048b4de02b4dd8660f6ec10f5bc0f30f1143088b4de42b4ddc660f
+            6ec10f5bc0f30f11430c488bc3488b4de84833cce89ea1f4ff488b9c24880000000f287424404883c4505f5e5dc3
+        """),
+        # OnScreenBoundsRequested: 118 instructions, 447 bytes
+        0xb99f0: bytes.fromhex("""
+            488bc448895810488970184889782055488bec4883ec700f2970e8488b052eb612004833c4488945e8488bf10f57f6488b
+            89800000004885c9750848894db033c0eb2848c745d000000000488b014c8d45d0488d15a7bb0e00488b4018ff158d1f0d
+            00488b45d0488945b04885c07502eb1d488d4db0e84525feff85c0742848837db0007409488d4db0e8d9c7f4ff488d55b8
+            e8c40a0000807dc800743c0f1075b8e992000000807e62007407e862f3ffffeb0f33d2488d0d8b520f00ff152546140048
+            8bf84885c074b4488b5db04885db751a48895dd0eb3e488d55b8488bcee86e0b0000807dc800744debb048c745d8000000
+            00488b034c8d45d8488d15f4a90e00488bcb488b00ff15e01e0d00488b45d8488945d04c8bc7488d55d0488d4db8e834f5
+            ffff0f10304885db7409488d4db0e82fc7f4ff66480f7ef2660f6ec20f5bc0f30f1145d84c8bc249c1e82066410f6ec00f
+            5bc0f30f1145dc660f73de0866480f7ef18bc12bc2660f6ec00f5bc0f30f1145e048c1e920412bc8660f6ec10f5bc0f30f
+            1145e4488d4e48488d55d8e804edffff488b4de84833cce85c95f4ff4c8d5c2470498b5b18498b7320498b7b280f287424
+            60498be35dc3
+        """),
+        # TryGetChevronScreenRect: 63 instructions, 242 bytes
+        0xba54c: bytes.fromhex("""
+            48895c2408488974241848897c242055488bec4883ec50488b05d6aa12004833c4488945f8488bfa488d4dd0e83f1ff7ff
+            9048837dd0007509c6471000e98c000000488d4dd0e8191afeff85c0740bc647100048837dd000eb6933d2488d0d89470f
+            00ff15233b1400488bf0488b5dd04885db750648895dd8eb2a48c745f000000000488b034c8d45f0488d150b9f0e00488b
+            cb488b00ff15f7130d00488b45f0488945d84c8bc6488d55d8488d4de0e84beaffff0f1000f30f7f07c64710014885db74
+            09488d4dd0e83ebcf4ff488bc7488b4df84833cce8c78af4ff488b5c2460488b742470488b7c24784883c4505dc3
+        """),
+    }
+    leaves = {
+        0x6258: bytes.fromhex("488b1148c70100000000488bca488b02488b401048ff256d571800"),
+        0xe3d0: bytes.fromhex("488b01488b4048ff2503d61700cccccc"),
+        0x14f00: bytes.fromhex("48895c240848897c241055488bec4883"),
+    }
+    data = {
+        0x1a4b60: bytes.fromhex("433a5c5f5f775c315c735c4f75747075745c52656c656173655c7836345c45787465726e"
+                                "616c5c47656e65726174656446696c65735c53797374656d54726179"),
+        0x1a44e8: bytes.fromhex("9bd091a3994a7c4b9d8d6fa5d01f6fbf"),
+    }
+    addresses = {
+        TRAY_SYMBOLS[0][1]: 0xb8f70, TRAY_SYMBOLS[1][1]: 0xb8e44, TRAY_SYMBOLS[2][1]: 0xb904c,
+        TRANSFORM_BOUNDS: 0x45660, TRANSFORM_TO_VISUAL: 0x25f20,
+        BORROWED_TARGETS["actual_width"]: 0x1f2e8, BORROWED_TARGETS["actual_height"]: 0x1f1cc,
+        UNKNOWN_RELEASE: 0x6258, BORROWED_TARGETS["security_check"]: 0x30f0,
+        BORROWED_TARGETS["security_cookie"]: 0x1e5040, GUARD_DISPATCH: 0x18b9e0,
+        "?OnScreenBoundsRequested@NotificationAreaIconsDataModel@implementation@SystemTray@winrt@@AEAAXAEBUIInspectable@Foundation@Windows@4@0@Z": 0xb99f0,
+        "?TryGetChevronScreenRect@NotificationAreaIconsDataModel@implementation@SystemTray@winrt@@AEAA?AV?$optional@UtagRECT@@@std@@XZ": 0xba54c,
+    }
+    image.symbols = [{"decorated_name": name, "rva": rva} for name, rva in addresses.items()]
+
+    def read(rva, count, executable=True):
+        for start, raw in {**bodies, **leaves, **data}.items():
+            if start <= rva and rva + count <= start + len(raw):
+                return raw[rva - start:rva - start + count]
+        raise EvidenceError("Missing synthetic bytes")
+    image.bytes = read
+    # The wil diagnostic literal must resolve to non-executable data; the code
+    # ranges must not. Everything else keeps the real section geometry.
+    image.section = lambda rva, *args: {"section_start": 0x1000, "section_size": 0x204000,
+                                        "executable": not any(start <= rva < start + len(raw)
+                                                              for start, raw in data.items())}
+    image.identity = {"image_size": 0x204000}
+    image.pe = SimpleNamespace(
+        OPTIONAL_HEADER=SimpleNamespace(ImageBase=0x180000000),
+        sections=[SimpleNamespace(VirtualAddress=rva, Misc_VirtualSize=len(raw), SizeOfRawData=len(raw),
+                                  Characteristics=0x60000020) for rva, raw in bodies.items()],
+        DIRECTORY_ENTRY_EXCEPTION=[SimpleNamespace(struct=SimpleNamespace(BeginAddress=rva,
+            EndAddress=rva + len(raw))) for rva, raw in bodies.items()],
+        DIRECTORY_ENTRY_IMPORT=[
+            SimpleNamespace(dll=b'KERNEL32.dll', imports=[SimpleNamespace(name=b'MulDiv',
+                address=0x180000000 + 0x18b230)]),
+            SimpleNamespace(dll=b'USER32.dll', imports=[SimpleNamespace(name=b'GetDpiForWindow',
+                address=0x180000000 + 0x1fe1c8)]),
+            SimpleNamespace(dll=b'USER32.dll', imports=[SimpleNamespace(name=b'MapWindowPoints',
+                address=0x180000000 + 0x1fe0e0)]),
+        ])
+    return image, bodies, leaves, data
+
+
 class Rejections(unittest.TestCase):
+    def test_inline_owned_shape_reviews_reallocated_registers_and_three_guarded_releases(self):
+        image, _, _, _ = inline_owned_tray_fixture()
+        result = tray_layout(image, [])
+        trait = next(t for t in result["screen_rect_traits"] if t["trait_id"] == "notification_area_owned")
+        self.assertEqual((trait["status"], trait["abi_status"]), ("reviewed", "reviewed"))
+        evidence = trait["evidence"]
+        self.assertEqual(evidence["register_recipe"], "hwnd_r12_element_r14_result_r15_v1")
+        self.assertEqual(evidence["owned_value_cleanup"]["recipe"], "inline_with_transform_temporary_v1")
+        self.assertEqual(len(evidence["owned_value_cleanup"]["inlined_guard_rvas"]), 3)
+        # The strong path must be used; the weak fallback would hide the body.
+        self.assertTrue(evidence["complete_instruction_template"])
+        self.assertEqual(evidence["bounded_body_recipe"], "owned_transform_and_window_dpi_v1")
+        cold = evidence["transform_bounds_cold_helper"]
+        self.assertEqual(cold["cold_helper_rva"], 0x14f00)
+        self.assertFalse(cold["cold_helper_symbolized"])
+        self.assertFalse(cold["cold_helper_body_reviewed"])
+        self.assertEqual(cold["agreeing_reviewed_helpers"],
+                         ["actual_width", "actual_height", "transform_to_visual"])
+        self.assertEqual(result["geometry_capabilities"]["notification_area_bounds"]["status"], "reviewed")
+        self.assertEqual([row["role"] for row in result["entries"]],
+                         ["invocation_point", "icon_bounds", "screen_rect"])
+
+    def test_inline_owned_register_capture_rejects_reallocation_and_result_swap(self):
+        for old, new, label in ((b"\x4d\x8b\xe0", b"\x4d\x8b\xd8", "hwnd to r11"),
+                                (b"\x4c\x8b\xf2", b"\x4c\x8b\xfa", "element to r15"),
+                                (b"\x4c\x8b\xf9", b"\x4c\x8b\xf1", "result to r14")):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            rva = image.exact(TRAY_SYMBOLS[2][1])
+            bodies[rva] = bodies[rva].replace(old, new, 1)
+            self.assertNotEqual(bodies[rva], inline_owned_tray_fixture()[1][rva])
+            with self.subTest(mutated=label):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+                self.assertTrue(any(b["stage"] == "abi" for b in trait["analysis_blockers"]))
+
+    def test_inline_owned_cleanup_requires_exactly_three_guarded_releases(self):
+        for target, label in ((0x25f20, "one release retargeted away"),
+                              (0x6258, "security check turned into a fourth release")):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            rva = image.exact(TRAY_SYMBOLS[2][1])
+            code = image.function(rva)
+            replaced = 0x6258 if target == 0x25f20 else 0x30f0
+            site = next(ins for ins in code if ins.mnemonic == "call" and len(ins.operands) == 1 and
+                        ins.operands[0].type == 2 and ins.operands[0].imm == replaced)
+            patched = b"\xe8" + struct.pack("<i", target - site.address - 5)
+            bodies[rva] = bodies[rva].replace(bytes(site.bytes), patched, 1)
+            with self.subTest(mutated=label):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+                self.assertTrue(any(b["stage"] == "abi" for b in trait["analysis_blockers"]))
+
+    def test_inline_owned_cleanup_rejects_widened_release_guard_branches(self):
+        for old, new, label in (("48837da0007409", "48837da000740a", "transform input guard"),
+                                ("48837db000740a", "48837db000740b", "transform local guard"),
+                                ("49833e007408", "49833e007409", "owned input guard")):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            rva = image.exact(TRAY_SYMBOLS[2][1])
+            bodies[rva] = bodies[rva].replace(bytes.fromhex(old), bytes.fromhex(new), 1)
+            self.assertNotEqual(bodies[rva], inline_owned_tray_fixture()[1][rva])
+            with self.subTest(mutated=label):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+
+    def test_inline_owned_template_rejects_moved_imports_and_changed_arithmetic(self):
+        for mutation in ("mul_div", "get_dpi", "map_window_points", "arithmetic", "mul_div_dll"):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            rva = image.exact(TRAY_SYMBOLS[2][1])
+            if mutation == "arithmetic":
+                bodies[rva] = bodies[rva].replace(bytes.fromhex("03d8895dd8"), bytes.fromhex("03d9895dd8"), 1)
+            elif mutation == "mul_div_dll":
+                image.pe.DIRECTORY_ENTRY_IMPORT[0].dll = b"api-ms-win-core-largeinteger-l1-1-0.dll"
+            else:
+                index = {"mul_div": 0, "get_dpi": 1, "map_window_points": 2}[mutation]
+                image.pe.DIRECTORY_ENTRY_IMPORT[index].imports[0].address += 8
+            with self.subTest(mutation=mutation):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+                self.assertTrue(any(b["stage"] == "abi" for b in trait["analysis_blockers"]))
+
+    def test_outlined_vcall_thunk_requires_exact_slot_dispatch_and_absent_boundary(self):
+        for mutation in ("slot", "cfg_pointer", "not_a_tail_call", "has_boundary"):
+            image, bodies, leaves, _ = inline_owned_tray_fixture()
+            if mutation == "slot":
+                leaves[0xe3d0] = leaves[0xe3d0].replace(bytes.fromhex("488b4048"),
+                                                        bytes.fromhex("488b4050"), 1)
+            elif mutation == "cfg_pointer":
+                leaves[0xe3d0] = leaves[0xe3d0].replace(bytes.fromhex("ff2503d61700"),
+                                                        bytes.fromhex("ff2513d61700"), 1)
+            elif mutation == "not_a_tail_call":
+                leaves[0xe3d0] = leaves[0xe3d0].replace(bytes.fromhex("ff2503d61700"),
+                                                        bytes.fromhex("e80000000090"), 1)
+            else:
+                image.pe.DIRECTORY_ENTRY_EXCEPTION.append(SimpleNamespace(struct=SimpleNamespace(
+                    BeginAddress=0xe3d0, EndAddress=0xe3dd)))
+            with self.subTest(mutation=mutation):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+
+    def test_unsymbolized_cold_throw_requires_agreement_and_rejects_named_helpers(self):
+        for mutation in ("symbolized", "disagreeing_helper", "no_cold_path"):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            if mutation == "symbolized":
+                image.symbols.append({"decorated_name": BORROWED_TARGETS["throw_hresult"], "rva": 0x14f00})
+            elif mutation == "disagreeing_helper":
+                rva = image.exact(BORROWED_TARGETS["actual_width"])
+                site = next(ins for ins in image.function(rva) if ins.mnemonic == "call" and
+                            len(ins.operands) == 1 and ins.operands[0].type == 2 and
+                            ins.operands[0].imm == 0x14f00)
+                bodies[rva] = bodies[rva].replace(
+                    bytes(site.bytes), b"\xe8" + struct.pack("<i", 0x6258 - site.address - 5), 1)
+            else:
+                rva = image.exact(BORROWED_TARGETS["actual_height"])
+                bodies[rva] = bodies[rva][:-1] + b"\x90"
+            with self.subTest(mutation=mutation):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+                self.assertTrue(any(b["stage"] == "abi" for b in trait["analysis_blockers"]))
+
+    def test_wil_diagnostic_pointer_must_be_a_non_executable_source_path_literal(self):
+        for mutation in ("not_a_path", "embedded_nul", "retargeted"):
+            image, bodies, _, data = inline_owned_tray_fixture()
+            if mutation == "not_a_path":
+                data[0x1a4b60] = b"X" + data[0x1a4b60][1:]
+            elif mutation == "embedded_nul":
+                data[0x1a4b60] = data[0x1a4b60][:8] + b"\0" + data[0x1a4b60][9:]
+            else:
+                rva = image.exact(TRANSFORM_BOUNDS)
+                bodies[rva] = bodies[rva].replace(bytes.fromhex("488d05dbf41500"),
+                                                  bytes.fromhex("488d05ebf41500"), 1)
+            with self.subTest(mutation=mutation):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["abi_status"], "unreviewed")
+
+    def test_inline_owned_callers_accept_mov_zeroing_but_reject_non_equivalent_writes(self):
+        caller = "?TryGetChevronScreenRect@NotificationAreaIconsDataModel@implementation@SystemTray@winrt@@AEAA?AV?$optional@UtagRECT@@@std@@XZ"
+        for old, new, label in (("48c745f000000000", "48c745f000000001", "queried slot set to one"),
+                                ("48895dd8", "48895dd0", "wrapper cleared into another slot"),
+                                ("4885db7506", "4885db7508", "null branch widened")):
+            image, bodies, _, _ = inline_owned_tray_fixture()
+            rva = image.exact(caller)
+            bodies[rva] = bodies[rva].replace(bytes.fromhex(old), bytes.fromhex(new), 1)
+            self.assertNotEqual(bodies[rva], inline_owned_tray_fixture()[1][rva])
+            with self.subTest(mutated=label):
+                trait = next(t for t in tray_layout(image, [])["screen_rect_traits"]
+                             if t["entry"]["decorated_symbol"] == TRAY_SYMBOLS[2][1])
+                self.assertEqual(trait["status"], "unreviewed")
+                self.assertTrue(any(b["stage"] == "usage" for b in trait["analysis_blockers"]))
+
+    def test_owned_register_recipes_stay_mutually_exclusive(self):
+        decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+        decoder.detail = True
+        for raw, expected in ((b"\x4d\x8b\xf8\x48\x8b\xf2\x4c\x8b\xf1\xf3\x41\x0f\x7f\x06\x49\x8b\xc6",
+                               "hwnd_r15_element_rsi_result_r14_v1"),
+                              (b"\x4d\x8b\xe0\x4c\x8b\xf2\x4c\x8b\xf9\xf3\x41\x0f\x7f\x07\x49\x8b\xc7",
+                               "hwnd_r12_element_r14_result_r15_v1")):
+            code = list(decoder.disasm(raw, 0x1000))
+            self.assertEqual(owned_registers(code)[0], expected)
+        # A body carrying both captures is ambiguous and must not silently pick one.
+        both = list(decoder.disasm(
+            b"\x4d\x8b\xf8\x48\x8b\xf2\x4c\x8b\xf1\x4d\x8b\xe0\x4c\x8b\xf2\x4c\x8b\xf9"
+            b"\xf3\x41\x0f\x7f\x07\x49\x8b\xc7", 0x1000))
+        with self.assertRaises(EvidenceError):
+            owned_registers(both)
+
     def test_coexisting_geometry_records_both_real_consumers_without_name_precedence(self):
         image, _, _ = coexisting_tray_fixture()
         result = tray_layout(image, [])
@@ -987,6 +1305,94 @@ class Rejections(unittest.TestCase):
             with self.assertRaises(EvidenceError):
                 acquire_pdb(image, root, offline=True)
             self.assertEqual(path.read_bytes(), original)
+
+    def test_short_symbol_body_resumes_exact_range_before_caching(self):
+        data = bytes(pdb_fixture())
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        responses = [symbol_response(data[:1000], **{"Content-Length": str(len(data))}),
+                     symbol_response(data[1000:], 206,
+                                     **{"Content-Range": f"bytes 1000-{len(data) - 1}/{len(data)}"})]
+        with TemporaryDirectory() as directory, \
+                patch("evidence.urllib.request.urlopen", side_effect=responses) as opened:
+            target, proof = acquire_pdb(image, Path(directory), offline=False)
+            self.assertEqual(target.read_bytes(), data)
+            self.assertEqual(proof["guid"], image.identity["pdb_guid"])
+            resumed = opened.call_args_list[1].args[0]
+            self.assertEqual(resumed.get_header("Range"), f"bytes=1000-{len(data) - 1}")
+            self.assertEqual(resumed.get_header("If-range"), '"unchanged"')
+
+    def test_ignored_symbol_range_restarts_instead_of_appending(self):
+        data = bytes(pdb_fixture())
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        responses = [symbol_response(data[:1000], **{"Content-Length": str(len(data))}),
+                     symbol_response(data)]
+        with TemporaryDirectory() as directory, \
+                patch("evidence.urllib.request.urlopen", side_effect=responses):
+            target, _ = acquire_pdb(image, Path(directory), offline=False)
+            self.assertEqual(target.read_bytes(), data)
+
+    def test_complete_symbol_ranges_are_joined_in_order(self):
+        data = bytes(pdb_fixture())
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        responses = [symbol_response(data[start:start + 1024], 206,
+                                     **{"Content-Range": f"bytes {start}-{start + 1023}/{len(data)}"})
+                     for start in range(0, len(data), 1024)]
+        with TemporaryDirectory() as directory, \
+                patch("evidence.PDB_DOWNLOAD_CHUNK", 1024), \
+                patch("evidence.urllib.request.urlopen", side_effect=responses) as opened:
+            target, _ = acquire_pdb(image, Path(directory), offline=False)
+            self.assertEqual(target.read_bytes(), data)
+            self.assertEqual([call.args[0].get_header("Range") for call in opened.call_args_list],
+                             ["bytes=0-1023", "bytes=1024-2047", "bytes=2048-3071"])
+
+    def test_inconsistent_symbol_ranges_never_become_cache_entries(self):
+        data = bytes(pdb_fixture())
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        correct_range = f"bytes 1000-{len(data) - 1}/{len(data)}"
+        for changes in (
+            {"Content-Range": f"bytes 999-{len(data) - 1}/{len(data)}"},
+            {"Content-Range": f"bytes 1000-{len(data) - 1}/{len(data) + 1}"},
+            {"ETag": '"changed"'},
+            {"Content-Length": str(len(data))},
+        ):
+            with self.subTest(changes=changes), TemporaryDirectory() as directory:
+                responses = [symbol_response(data[:1000], **{"Content-Length": str(len(data))}),
+                             symbol_response(data[1000:], 206,
+                                             **{"Content-Range": correct_range, **changes})]
+                with patch("evidence.urllib.request.urlopen", side_effect=responses):
+                    with self.assertRaises(EvidenceError):
+                        acquire_pdb(image, Path(directory), offline=False)
+                self.assertFalse((Path(directory) / "sample.pdb/KEY1/sample.pdb").exists())
+                self.assertEqual(list(Path(directory).rglob("*.partial")), [])
+
+    def test_symbol_short_body_retries_are_bounded_and_remove_partial_file(self):
+        data = bytes(pdb_fixture())
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        responses = [symbol_response(b"", **{"Content-Length": str(len(data))})
+                     for _ in range(PDB_DOWNLOAD_ATTEMPTS)]
+        with TemporaryDirectory() as directory, \
+                patch("evidence.urllib.request.urlopen", side_effect=responses) as opened:
+            with self.assertRaisesRegex(EvidenceError, "Symbol download incomplete"):
+                acquire_pdb(image, Path(directory), offline=False)
+            self.assertEqual(opened.call_count, PDB_DOWNLOAD_ATTEMPTS)
+            self.assertFalse((Path(directory) / "sample.pdb/KEY1/sample.pdb").exists())
+            self.assertEqual(list(Path(directory).rglob("*.partial")), [])
+
+    def test_downloaded_pdb_identity_is_checked_after_transfer_completes(self):
+        data = bytes(pdb_fixture(dbi_age=2))
+        image = SimpleNamespace(pdb_name="sample.pdb", pdb_key="KEY1",
+                                identity={"pdb_guid": list(range(16)), "pdb_age": 1})
+        with TemporaryDirectory() as directory, \
+                patch("evidence.urllib.request.urlopen", return_value=symbol_response(data)):
+            with self.assertRaisesRegex(EvidenceError, "Downloaded PDB identity mismatch"):
+                acquire_pdb(image, Path(directory), offline=False)
+            self.assertFalse((Path(directory) / "sample.pdb/KEY1/sample.pdb").exists())
+            self.assertEqual(list(Path(directory).rglob("*.partial")), [])
 
     def test_paths_cannot_leave_the_input_tree(self):
         with TemporaryDirectory() as directory:

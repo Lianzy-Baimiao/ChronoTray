@@ -1,9 +1,21 @@
 # Built-in taskbar compatibility evidence
 
-Version 5.16.2 contains nine default profiles, including the primary-clock-only
+Author lianzy
+
+The current registry contains ten default profiles. The clock-only
+`windows11-26300.10075-x64-clock.json` now uses the observed
+`system_tray_frame_in_taskbar_repeater_v1` path. Its laboratory build passed
+primary-clock text and width updates and Stop restoration on the installed
+single-display 26300.10075 system on December 2, 2026. The default release build
+also passed ordinary startup with saved clock and weather settings, native
+second updates and restoration on normal exit. Installed build
+`5.17.3-701fccb3a537` passed the same checks. The explicit
+`compatibility-lab` registry adds the 28000.3365 candidate, for eleven profiles
+in total. See [the 26300.10075 record](../../../docs/compatibility-26300.10075.md).
+
+Version 5.16.2 contained nine default profiles, including the primary-clock-only
 21H2 implementation and the 26H1 28000.1 implementation. The final default package
-has passed the separately recorded 26H1 single-primary-clock runtime checks. The explicit `compatibility-lab` registry adds only the
-28000.3365 candidate, for ten profiles in total. Version 5.16.0 had eight default
+passed the separately recorded 26H1 single-primary-clock runtime checks. Version 5.16.0 had eight default
 profiles; version 5.14.2 had seven. `windows11-22621.1702-x64.json` (22H2 Pro) and
 `windows11-22631.2861-x64.json` (23H2 Pro) were promoted after independently
 installed guests passed six scoped checks and independent evidence review.
@@ -102,6 +114,21 @@ bytes in a disk-only report. Installed paths, a coherent installed system,
 loaded modules and actual clock/tray behavior remain unverified. See
 [26H1 research and integration](../../../docs/windows11-coverage-next-research.md).
 
+The default `windows11-26300.10075-x64-clock.json` covers that build's host and
+shell using exact image identities. Its verified runtime path reaches
+`SystemTray.SystemTrayFrame` through `TaskbarFrame`, `RootGrid`,
+`TaskbarFrameRepeater`, `Taskbar.TaskbarExtensionElement` and `ContentPresenter`.
+Each edge selects a unique direct child with the observed name and class.
+The December 2 laboratory run observed three native text updates, widths
+240 then 320, and restoration of the original text, dimensions and visibility
+on Stop. Explorer's process, thread and taskbar window stayed the same.
+Input, multiple displays, mixed DPI and tray behavior remain unverified.
+The December 1 static candidate omitted tray fields after both `screen_rect`
+candidates failed the then-reviewed templates. The promoted clock profile
+continues to omit those fields and has no execution-equivalence fingerprint.
+Its host/source offsets retain their independently checked evidence. See
+[the 26300.10075 record](../../../docs/compatibility-26300.10075.md).
+
 `windows11-28000.1-x64-notification.json` separately describes the canonical
 26H1 base system, whose notification code resides in `Taskbar.View.dll`. Its
 exact module bytes, matching symbols, actual ec97 child interface, source fields
@@ -119,7 +146,7 @@ history or claiming complete pointer-input coverage.
 
 The base profile has its own addresses and three reviewed execution fingerprints;
 it does not reuse the later SystemTray profile or permit new implementation bytes.
-The default registry has 26 module records, 23 with non-null fingerprints. The lab
+The default registry has 28 module records, 23 with non-null fingerprints. The lab
 registry adds three exact-only 3365 records. Retain all live object, thread, window
 and XamlRoot checks; matching metadata alone does not inherit acceptance. ARM64,
 26H1 multiple monitors, mixed DPI, tray replication and the complete pointer-input

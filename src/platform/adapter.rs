@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 thread_local! {
-    static REPLY:RefCell<Option<Vec<u8>>>=const{RefCell::new(None)};
+    static REPLY:RefCell<Option<Result<InspectResponse, String>>>=const{RefCell::new(None)};
     static EXPECTED:std::cell::Cell<Option<(u64,u32,u32)>>=const{std::cell::Cell::new(None)};
 }
 struct Session {
@@ -230,10 +230,13 @@ pub fn inspect() -> Result<InspectResponse, String> {
     let system = std::env::var_os("SystemRoot")
         .map(std::path::PathBuf::from)
         .ok_or("SystemRoot 不可用")?;
-    let layout = crate::compatibility::preflight(&system, true, false)?;
-    inspect_with_layout(layout)
+    let prepared = super::adaptive::prepare(&system, true, false, false).map_err(|f| f.error)?;
+    inspect_with_layout(prepared.layout, prepared.evidence)
 }
-fn inspect_with_layout(layout: HostLayout) -> Result<InspectResponse, String> {
+fn inspect_with_layout(
+    layout: HostLayout,
+    adaptive: Option<litetray_adapter_protocol::adaptive::Reference>,
+) -> Result<InspectResponse, String> {
     unsafe {
         layout.validate()?;
         let library = super::dll::load(super::dll::Kind::Taskbar)?;
@@ -300,6 +303,7 @@ fn inspect_with_layout(layout: HostLayout) -> Result<InspectResponse, String> {
             receiver: session.window as u64,
             host_pid: GetCurrentProcessId(),
             layout,
+            adaptive,
         };
         let bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_REQUEST {
@@ -312,26 +316,88 @@ fn inspect_with_layout(layout: HostLayout) -> Result<InspectResponse, String> {
             cbData: bytes.len() as u32,
             lpData: bytes.as_ptr() as *mut _,
         };
+        let response = send_inspection(taskbar.hwnd as HWND, session.window, &message, 5000)?;
+        drop(session);
+        Ok(response)
+    }
+}
+unsafe fn dispatch_inspection_replies(receiver: HWND) {
+    unsafe {
+        let mut pending = std::mem::zeroed();
+        PeekMessageW(
+            &mut pending,
+            receiver,
+            0,
+            0,
+            PM_NOREMOVE | PM_QS_SENDMESSAGE,
+        );
+    }
+}
+
+unsafe fn send_inspection(
+    taskbar: HWND,
+    receiver: HWND,
+    message: &COPYDATASTRUCT,
+    timeout_millis: u32,
+) -> Result<InspectResponse, String> {
+    unsafe {
+        let started = std::time::Instant::now();
+        let timeout = std::time::Duration::from_millis(u64::from(timeout_millis));
+        // A cold symbol probe can leave this thread without a message check
+        // for over five seconds. Poll before sending so the adapter's
+        // SMTO_ABORTIFHUNG reply can reach us during the synchronous call.
+        dispatch_inspection_replies(receiver);
         let mut result = 0;
         let sent = SendMessageTimeoutW(
-            taskbar.hwnd as HWND,
+            taskbar,
             WM_COPYDATA,
-            session.window as usize,
-            &message as *const _ as isize,
+            receiver as usize,
+            message as *const _ as isize,
             SMTO_ABORTIFHUNG,
-            5000,
+            timeout_millis,
             &mut result,
         );
         if sent == 0 {
             return Err("任务栏检查超时或访问受限，未启用接管".into());
         }
-        let bytes = REPLY
-            .with(|r| r.borrow_mut().take())
-            .ok_or("任务栏未返回兼容响应，未启用接管")?;
-        let response =
-            InspectResponse::decode(&bytes, nonce, taskbar.process_id, taskbar.thread_id)?;
-        drop(session);
-        Ok(response)
+
+        // ReplyMessage can release the original send before the hook finishes
+        // collecting its snapshot. Keep the session alive and dispatch sent
+        // messages until a validated response arrives within the same budget.
+        loop {
+            let response = REPLY.with(|reply| {
+                let mut stored = reply.borrow_mut();
+                if matches!(stored.as_ref(), Some(Ok(_))) {
+                    stored.take()
+                } else {
+                    None
+                }
+            });
+            if let Some(response) = response {
+                return response;
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            let waited = MsgWaitForMultipleObjectsEx(
+                0,
+                null(),
+                remaining.as_millis().max(1) as u32,
+                QS_SENDMESSAGE,
+                MWMO_INPUTAVAILABLE,
+            );
+            if waited == WAIT_FAILED {
+                return Err(format!(
+                    "等待任务栏兼容响应失败：{}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            dispatch_inspection_replies(receiver);
+        }
+        REPLY
+            .with(|reply| reply.borrow_mut().take())
+            .ok_or("任务栏未返回兼容响应，未启用接管")?
     }
 }
 unsafe extern "system" fn receive(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -346,22 +412,346 @@ unsafe extern "system" fn receive(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                 return 0;
             }
             let message = &*(l as *const COPYDATASTRUCT);
-            if message.dwData != RESPONSE_TAG
-                || message.cbData == 0
+            if message.dwData != RESPONSE_TAG {
+                return 0;
+            }
+            let response = if message.cbData == 0
                 || message.cbData as usize > MAX_RESPONSE
                 || message.lpData.is_null()
             {
-                return 0;
-            }
-            let bytes =
-                std::slice::from_raw_parts(message.lpData.cast::<u8>(), message.cbData as usize)
-                    .to_vec();
-            if InspectResponse::decode(&bytes, nonce, pid, tid).is_err() {
-                return 0;
-            }
-            REPLY.with(|r| *r.borrow_mut() = Some(bytes));
-            return 1;
+                Err(format!(
+                    "任务栏响应尺寸或数据无效（{} 字节，上限 {} 字节）",
+                    message.cbData, MAX_RESPONSE
+                ))
+            } else {
+                let bytes = std::slice::from_raw_parts(
+                    message.lpData.cast::<u8>(),
+                    message.cbData as usize,
+                );
+                InspectResponse::decode(bytes, nonce, pid, tid)
+            };
+            let accepted = response.is_ok();
+            REPLY.with(|reply| {
+                let mut stored = reply.borrow_mut();
+                // Duplicate hooks or rejected late messages must not replace
+                // the first response that passed every session check.
+                if !matches!(stored.as_ref(), Some(Ok(_))) {
+                    *stored = Some(response);
+                }
+            });
+            return isize::from(accepted);
         }
         DefWindowProcW(hwnd, msg, w, l)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+
+    const NONCE: u64 = 42;
+
+    struct Receiver(HWND);
+    impl Receiver {
+        fn new() -> Self {
+            unsafe {
+                let class = super::super::wide("LiteTray.InspectReceiver.Test.v1");
+                let instance = GetModuleHandleW(null());
+                let definition = WNDCLASSW {
+                    lpfnWndProc: Some(receive),
+                    hInstance: instance,
+                    lpszClassName: class.as_ptr(),
+                    ..std::mem::zeroed()
+                };
+                assert!(
+                    RegisterClassW(&definition) != 0
+                        || GetLastError() == ERROR_CLASS_ALREADY_EXISTS
+                );
+                let window = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    class.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    null_mut(),
+                    instance,
+                    null(),
+                );
+                assert!(!window.is_null());
+                let mut process_id = 0;
+                let thread_id = GetWindowThreadProcessId(window, &mut process_id);
+                REPLY.with(|reply| *reply.borrow_mut() = None);
+                EXPECTED.with(|expected| expected.set(Some((NONCE, process_id, thread_id))));
+                Self(window)
+            }
+        }
+
+        fn response(&self) -> InspectResponse {
+            let mut process_id = 0;
+            let thread_id = unsafe { GetWindowThreadProcessId(self.0, &mut process_id) };
+            InspectResponse {
+                version: VERSION,
+                nonce: NONCE,
+                process_id,
+                thread_id,
+                changes_applied: false,
+                taskbars: Vec::new(),
+                error: None,
+                tray_input: None,
+            }
+        }
+
+        fn send(&self, response: &InspectResponse) -> LRESULT {
+            self.send_bytes(&serde_json::to_vec(response).unwrap())
+        }
+
+        fn send_bytes(&self, bytes: &[u8]) -> LRESULT {
+            let message = COPYDATASTRUCT {
+                dwData: RESPONSE_TAG,
+                cbData: bytes.len() as u32,
+                lpData: bytes.as_ptr() as *mut _,
+            };
+            unsafe {
+                SendMessageW(
+                    self.0,
+                    WM_COPYDATA,
+                    self.0 as usize,
+                    &message as *const _ as isize,
+                )
+            }
+        }
+    }
+    impl Drop for Receiver {
+        fn drop(&mut self) {
+            EXPECTED.with(|expected| expected.set(None));
+            REPLY.with(|reply| *reply.borrow_mut() = None);
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+
+    #[test]
+    fn native_receiver_retains_first_valid_response_after_stale_and_duplicate_messages() {
+        let receiver = Receiver::new();
+        let valid = receiver.response();
+        assert_eq!(receiver.send(&valid), 1);
+
+        let mut stale = valid.clone();
+        stale.nonce += 1;
+        assert_eq!(receiver.send(&stale), 0);
+        assert_eq!(receiver.send_bytes(&vec![b' '; MAX_RESPONSE + 1]), 0);
+
+        let mut duplicate = valid;
+        duplicate.error = Some("later snapshot".into());
+        assert_eq!(receiver.send(&duplicate), 1);
+        let retained = REPLY
+            .with(|reply| reply.borrow_mut().take())
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.nonce, NONCE);
+        assert!(retained.error.is_none());
+    }
+
+    #[test]
+    fn native_receiver_accepts_valid_response_after_recording_rejected_nonce() {
+        let receiver = Receiver::new();
+        let valid = receiver.response();
+        let mut stale = valid.clone();
+        stale.nonce += 1;
+        assert_eq!(receiver.send(&stale), 0);
+        REPLY.with(|reply| {
+            assert!(reply.borrow().as_ref().unwrap().is_err());
+        });
+
+        assert_eq!(receiver.send(&valid), 1);
+        let retained = REPLY
+            .with(|reply| reply.borrow_mut().take())
+            .unwrap()
+            .unwrap();
+        assert_eq!(retained.nonce, NONCE);
+        assert!(retained.error.is_none());
+    }
+
+    thread_local! {
+        static SENT: RefCell<Vec<(isize, usize)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[derive(Clone, Copy)]
+    enum SnapshotSequence {
+        Valid,
+        StaleThenValid,
+        Missing,
+        StaleOnly,
+        AfterSlowPreparation,
+    }
+
+    unsafe extern "system" fn reply_to_inspection(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        unsafe {
+            if code == HC_ACTION as i32 && lparam != 0 {
+                let call = &*(lparam as *const CWPSTRUCT);
+                if call.message == WM_COPYDATA && call.lParam != 0 {
+                    let request = &*(call.lParam as *const COPYDATASTRUCT);
+                    if request.dwData == REQUEST_TAG && request.cbData == 1 {
+                        let sequence = *request.lpData.cast::<u8>();
+                        let sender = call.wParam as HWND;
+                        let taskbar = call.hwnd;
+                        if sequence != SnapshotSequence::AfterSlowPreparation as u8 {
+                            ReplyMessage(1);
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        let mut response = InspectResponse {
+                            version: VERSION,
+                            nonce: NONCE,
+                            process_id: GetCurrentProcessId(),
+                            thread_id: GetCurrentThreadId(),
+                            changes_applied: false,
+                            taskbars: Vec::new(),
+                            error: None,
+                            tray_input: None,
+                        };
+                        let nonces: &[u64] = match sequence {
+                            0 | 4 => &[NONCE],
+                            1 => &[NONCE + 1, NONCE],
+                            2 => &[],
+                            3 => &[NONCE + 1],
+                            _ => unreachable!(),
+                        };
+                        for nonce in nonces {
+                            response.nonce = *nonce;
+                            let bytes = serde_json::to_vec(&response).unwrap();
+                            let message = COPYDATASTRUCT {
+                                dwData: RESPONSE_TAG,
+                                cbData: bytes.len() as u32,
+                                lpData: bytes.as_ptr() as *mut _,
+                            };
+                            let mut accepted = 0;
+                            let sent = SendMessageTimeoutW(
+                                sender,
+                                WM_COPYDATA,
+                                taskbar as usize,
+                                &message as *const _ as isize,
+                                SMTO_ABORTIFHUNG,
+                                1000,
+                                &mut accepted,
+                            );
+                            SENT.with(|results| results.borrow_mut().push((sent, accepted)));
+                        }
+                        PostQuitMessage(0);
+                    }
+                }
+            }
+            CallNextHookEx(null_mut(), code, wparam, lparam)
+        }
+    }
+
+    fn inspection_roundtrip(
+        sequence: SnapshotSequence,
+    ) -> (Result<InspectResponse, String>, Vec<(isize, usize)>) {
+        let receiver = Receiver::new();
+        if matches!(sequence, SnapshotSequence::AfterSlowPreparation) {
+            // Simulate a cold symbol probe exceeding the Windows hung-thread
+            // threshold before the receiver asks for a synchronous snapshot.
+            std::thread::sleep(std::time::Duration::from_secs(6));
+        }
+        let (ready, endpoint) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || unsafe {
+            let instance = GetModuleHandleW(null());
+            let window = CreateWindowExW(
+                0,
+                super::super::wide("STATIC").as_ptr(),
+                null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                instance,
+                null(),
+            );
+            assert!(!window.is_null());
+            let thread_id = GetCurrentThreadId();
+            let hook = SetWindowsHookExW(
+                WH_CALLWNDPROC,
+                Some(reply_to_inspection),
+                null_mut(),
+                thread_id,
+            );
+            assert!(!hook.is_null());
+            ready.send((window as usize, thread_id)).unwrap();
+            let mut message = std::mem::zeroed();
+            while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            UnhookWindowsHookEx(hook);
+            DestroyWindow(window);
+            SENT.with(|results| results.borrow_mut().drain(..).collect::<Vec<_>>())
+        });
+        let (taskbar, thread_id) = endpoint.recv().unwrap();
+        EXPECTED.with(|expected| {
+            expected.set(Some((NONCE, unsafe { GetCurrentProcessId() }, thread_id)))
+        });
+        let behavior = sequence as u8;
+        let message = COPYDATASTRUCT {
+            dwData: REQUEST_TAG,
+            cbData: 1,
+            lpData: &behavior as *const _ as *mut _,
+        };
+        let started = std::time::Instant::now();
+        let response = unsafe { send_inspection(taskbar as HWND, receiver.0, &message, 200) };
+        let elapsed = started.elapsed();
+        drop(receiver);
+        let sent = worker.join().unwrap();
+        assert!(elapsed < std::time::Duration::from_secs(2));
+        if let Ok(response) = &response {
+            assert_eq!(response.nonce, NONCE);
+            assert_eq!(response.thread_id, thread_id);
+        }
+        (response, sent)
+    }
+
+    #[test]
+    fn inspection_accepts_synchronous_response_after_slow_preparation() {
+        let (response, sent) = inspection_roundtrip(SnapshotSequence::AfterSlowPreparation);
+        response.unwrap();
+        assert_eq!(sent, vec![(1, 1)]);
+    }
+
+    #[test]
+    fn inspection_waits_for_snapshot_after_hook_replies_early() {
+        let (response, sent) = inspection_roundtrip(SnapshotSequence::Valid);
+        response.unwrap();
+        assert_eq!(sent, vec![(1, 1)]);
+    }
+
+    #[test]
+    fn inspection_waits_for_valid_snapshot_after_early_reply_and_stale_response() {
+        let (response, sent) = inspection_roundtrip(SnapshotSequence::StaleThenValid);
+        response.unwrap();
+        assert_eq!(sent, vec![(1, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn inspection_times_out_when_early_reply_has_no_snapshot() {
+        let (response, sent) = inspection_roundtrip(SnapshotSequence::Missing);
+        assert_eq!(response.unwrap_err(), "任务栏未返回兼容响应，未启用接管");
+        assert!(sent.is_empty());
+    }
+
+    #[test]
+    fn inspection_preserves_rejection_when_no_valid_snapshot_arrives() {
+        let (response, sent) = inspection_roundtrip(SnapshotSequence::StaleOnly);
+        assert_eq!(response.unwrap_err(), "任务栏响应会话或操作类型不匹配");
+        assert_eq!(sent, vec![(1, 0)]);
     }
 }

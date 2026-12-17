@@ -407,6 +407,127 @@ pop rdi
 pop rbp
 ret
 """
+# 26300.10075 keeps the same three-argument ABI but reallocates every register
+# (r12=HWND, r14=element, r15=result), zeroes locals with mov instead of and,
+# inlines both destructors into guarded releases and outlines the TransformBounds
+# virtual call. Nothing here is relaxed: all 112 instructions stay fixed.
+OWNED_TRANSFORM_INLINE_BODY = """
+mov qword ptr [rsp + 8], rbx
+push rbp
+push rsi
+push rdi
+push r12
+push r13
+push r14
+push r15
+mov rbp, rsp
+sub rsp, 0x80
+movaps xmmword ptr [rsp + 0x70], xmm6
+mov rax, [$security_cookie]
+xor rax, rsp
+mov qword ptr [rbp - 0x20], rax
+mov r12, r8
+mov r14, rdx
+mov r15, rcx
+mov qword ptr [rbp - 0x48], rdx
+mov qword ptr [rbp - 0x60], 0
+lea r8, [rbp - 0x60]
+lea rdx, [rbp - 0x50]
+mov rcx, r14
+call $transform
+nop
+cmp qword ptr [rbp - 0x60], 0
+je @branch_0
+lea rcx, [rbp - 0x60]
+call $release
+@branch_0
+mov rcx, r14
+call $actual_width
+xorps xmm6, xmm6
+cvtsd2ss xmm6, xmm0
+mov rcx, r14
+call $actual_height
+xorps xmm1, xmm1
+cvtsd2ss xmm1, xmm0
+mov qword ptr [rbp - 0x60], 0
+movss dword ptr [rbp - 0x58], xmm6
+movss dword ptr [rbp - 0x54], xmm1
+lea r8, [rbp - 0x60]
+lea rdx, [rbp - 0x40]
+lea rcx, [rbp - 0x50]
+call $transform_bounds
+mov rcx, r12
+call [$get_dpi]
+mov esi, eax
+cvttss2si ecx, dword ptr [rbp - 0x40]
+mov r13d, 0x60
+mov r8d, r13d
+mov edx, eax
+call [$mul_div]
+mov dword ptr [rbp - 0x30], eax
+cvttss2si ecx, dword ptr [rbp - 0x3c]
+mov r8d, r13d
+mov edx, esi
+call [$mul_div]
+mov dword ptr [rbp - 0x2c], eax
+cvttss2si ecx, dword ptr [rbp - 0x38]
+cvttss2si edi, dword ptr [rbp - 0x40]
+mov r8d, r13d
+mov edx, esi
+call [$mul_div]
+mov ebx, eax
+mov r8d, r13d
+mov edx, esi
+mov ecx, edi
+call [$mul_div]
+add ebx, eax
+mov dword ptr [rbp - 0x28], ebx
+cvttss2si edi, dword ptr [rbp - 0x34]
+cvttss2si ecx, dword ptr [rbp - 0x3c]
+mov r8d, r13d
+mov edx, esi
+call [$mul_div]
+mov ebx, eax
+mov r8d, r13d
+mov edx, esi
+mov ecx, edi
+call [$mul_div]
+add ebx, eax
+mov dword ptr [rbp - 0x24], ebx
+lea r9d, [r13 - 0x5e]
+lea r8, [rbp - 0x30]
+xor edx, edx
+mov rcx, r12
+call [$map_window_points]
+movups xmm0, xmmword ptr [rbp - 0x30]
+movdqu xmmword ptr [r15], xmm0
+cmp qword ptr [rbp - 0x50], 0
+je @branch_1
+lea rcx, [rbp - 0x50]
+call $release
+nop
+@branch_1
+cmp qword ptr [r14], 0
+je @branch_2
+mov rcx, r14
+call $release
+@branch_2
+mov rax, r15
+mov rcx, qword ptr [rbp - 0x20]
+xor rcx, rsp
+call $security_check
+mov rbx, qword ptr [rsp + 0xc0]
+movaps xmm6, xmmword ptr [rsp + 0x70]
+add rsp, 0x80
+pop r15
+pop r14
+pop r13
+pop r12
+pop rdi
+pop rsi
+pop rbp
+ret
+"""
 
 BORROWED_INLINE_TAIL_BODY = """
 push rbp
@@ -552,6 +673,37 @@ ret
 @failed
 mov ecx, eax
 call $throw_hresult
+int3
+"""
+# 26300.10075 adds a wil diagnostic local (line number plus source-path pointer)
+# and outlines the slot-0x48 CFG dispatch into its own thunk. Its cold path
+# reaches an unsymbolized shared throw helper; see transform_bounds_cold_helper.
+TRANSFORM_BOUNDS_OUTLINED_BODY = """
+push rbx
+sub rsp, 0x50
+xorps xmm0, xmm0
+mov dword ptr [rsp + 0x20], 0x99b
+movups xmmword ptr [rdx], xmm0
+mov rcx, qword ptr [rcx]
+mov rbx, rdx
+movups xmm0, xmmword ptr [r8]
+lea rax, [$diagnostic_message]
+mov qword ptr [rsp + 0x30], 0
+mov r8, rdx
+mov qword ptr [rsp + 0x28], rax
+lea rdx, [rsp + 0x40]
+movdqu xmmword ptr [rsp + 0x40], xmm0
+call $transform_bounds_vcall
+test eax, eax
+js @failed
+mov rax, rbx
+add rsp, 0x50
+pop rbx
+ret
+@failed
+lea rdx, [rsp + 0x20]
+mov ecx, eax
+call $cold_throw
 int3
 """
 RETURNED_WRAPPER_BODY = """
@@ -745,24 +897,182 @@ def release_leaf(image, logs):
     return release_rva
 
 
-def owned_cleanup(image, code, logs):
-    """Reviewed call graphs that consume the same incoming wrapper exactly once."""
-    release_rva = release_leaf(image, logs)
-    written = find_sequence(code, (("movdqu", "xmmword ptr [r14], xmm0"),))
-    returned = find_sequence(code, (("mov", "rax, r14"),))
+def guarded_release(code, index, release_rva, loaded):
+    """One `cmp [slot], 0` / `je past` / load / `call release` diamond."""
+    require(index >= 3, "Truncated guarded release window")
+    test, branch, load = code[index - 3], code[index - 2], code[index - 1]
+    require((test.mnemonic, test.op_str) == ("cmp", f"qword ptr {loaded['guard']}, 0") and
+            (load.mnemonic, load.op_str) == (loaded["mnemonic"], loaded["operand"]) and
+            immediate_call(code[index:index + 1], release_rva) == 0,
+            "Unknown guarded release data flow")
+    after = index + 1
+    require(after < len(code), "Guarded release has no bounded continuation")
+    if (code[after].mnemonic, code[after].op_str) == ("nop", ""):
+        after += 1
+    require(after < len(code), "Guarded release has no bounded continuation")
+    require(branch.mnemonic == "je" and len(branch.operands) == 1 and
+            branch.operands[0].type == X86_OP_IMM and
+            branch.operands[0].imm == code[after].address,
+            "Guarded release branch must skip only its own release call")
+    return test.address
 
-    checks = [i for i, ins in enumerate(code) if (ins.mnemonic, ins.op_str) == ("cmp", "qword ptr [rsi], 0")]
+
+def inline_transform_temporary(image, code, logs, element, cleanup, releases, written):
+    """Three inlined guarded releases: transform input, transform local, owned input.
+
+    The destructor is no longer a separate function, so its null guard is proven
+    at each call site instead. The owned input must still be released exactly
+    once, after the result is written.
+    """
+    release_rva = image.exact(UNKNOWN_RELEASE)
+    require(len(releases) == 3 and releases[2] == cleanup,
+            "Owned FrameworkElement must flow to exactly one of three inlined releases")
+    temporary, local, _ = releases
+    guards = [
+        guarded_release(code, temporary, release_rva,
+                        {"guard": "[rbp - 0x60]", "mnemonic": "lea", "operand": "rcx, [rbp - 0x60]"}),
+        guarded_release(code, local, release_rva,
+                        {"guard": "[rbp - 0x50]", "mnemonic": "lea", "operand": "rcx, [rbp - 0x50]"}),
+        guarded_release(code, cleanup, release_rva,
+                        {"guard": f"[{element}]", "mnemonic": "mov", "operand": f"rcx, {element}"}),
+    ]
+    initialized = find_sequence(code, (("lea", "rdx, [rbp - 0x50]"), ("mov", f"rcx, {element}")))
+    transform_rva, transform = function_evidence(image, TRANSFORM_TO_VISUAL, logs)
+    require(initialized >= 2 and
+            (code[initialized - 2].mnemonic, code[initialized - 2].op_str) ==
+            ("mov", "qword ptr [rbp - 0x60], 0") and
+            (code[initialized - 1].mnemonic, code[initialized - 1].op_str) == ("lea", "r8, [rbp - 0x60]") and
+            immediate_call(code, transform_rva) == initialized + 2 and
+            (code[initialized + 3].mnemonic, code[initialized + 3].op_str) == ("nop", ""),
+            "Stack temporary has no exact TransformToVisual initialization call")
+    require(initialized + 3 < temporary - 3 and temporary < written < local - 3,
+            "Inlined releases are out of order against the transform call and result write")
+    find_sequence(transform, (("mov", "rbx, r8"), ("mov", "rdi, rdx")))
+    find_sequence(transform, (("mov", "rcx, qword ptr [rbp - 0x10]"),
+                              ("mov", "qword ptr [rdi], rcx"), ("mov", "rax, rdi")))
+    return "inline_with_transform_temporary_v1", guards
+
+
+def outlined_target(code):
+    """The single direct call that replaced an inline CFG vtable dispatch."""
+    sites = [ins.operands[0].imm for index, ins in enumerate(code)
+             if ins.mnemonic == "call" and len(ins.operands) == 1 and
+             ins.operands[0].type == X86_OP_IMM and index + 1 < len(code) and
+             code[index + 1].mnemonic != "int3"]
+    require(len(set(sites)) == 1, "Missing/ambiguous outlined dispatch call")
+    return sites[0]
+
+
+def diagnostic_pointer(image, code):
+    """A wil diagnostic source-path literal in read-only, non-executable data."""
+    loads = [ins for ins in code if ins.mnemonic == "lea" and len(ins.operands) == 2 and
+             ins.operands[0].type == X86_OP_REG and ins.operands[1].type == X86_OP_MEM and
+             ins.reg_name(ins.operands[1].mem.base) == "rip" and ins.operands[1].mem.index == 0]
+    require(len(loads) == 1, "Missing/ambiguous wil diagnostic message pointer")
+    load = loads[0]
+    rva = load.address + load.size + load.operands[1].mem.disp
+    section = image.section(rva, 64, False)
+    require(not section["executable"], "wil diagnostic message is not in non-executable data")
+    text = image.bytes(rva, 64, False)
+    require(text.startswith(b"C:\\") and b"\0" not in text[:32] and
+            all(32 <= byte < 127 for byte in text[:32]),
+            "wil diagnostic message is not the reviewed source-path literal")
+    return rva
+
+
+def outlined_vcall_thunk(image, rva, slot, logs):
+    """Exact three-instruction CFG vcall thunk with no .pdata boundary.
+
+    26300.10075 outlines the TransformBounds virtual dispatch. Only these exact
+    decoded instructions are accepted, and the dispatched slot is pinned; this
+    is not a generic missing-boundary fallback.
+    """
+    require(not any(entry.struct.BeginAddress <= rva < entry.struct.EndAddress
+                    for entry in getattr(image.pe, "DIRECTORY_ENTRY_EXCEPTION", [])),
+            "Outlined vcall thunk unexpectedly has a .pdata boundary; review it as a function")
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    decoder.detail = True
+    code = list(decoder.disasm(image.bytes(rva, 16), rva))[:3]
+    require(len(code) == 3, "Incomplete outlined vcall thunk")
+    require([(ins.mnemonic, ins.op_str) for ins in code[:2]] ==
+            [("mov", "rax, qword ptr [rcx]"), ("mov", f"rax, qword ptr [rax + {slot:#x}]")],
+            "Outlined vcall thunk does not load the exact reviewed vtable slot")
+    tail = code[2]
+    require(tail.mnemonic == "jmp" and len(tail.operands) == 1 and
+            tail.operands[0].type == X86_OP_MEM, "Outlined vcall thunk has an unknown tail call")
+    memory = tail.operands[0].mem
+    require(tail.reg_name(memory.base) == "rip" and memory.index == 0 and memory.segment == 0 and
+            tail.address + tail.size + memory.disp == image.exact(GUARD_DISPATCH),
+            "Outlined vcall thunk does not use the exact CFG dispatch pointer")
+    image.section(rva, 16, True)
+    logs.append({"module_role": image.role, "symbol": f"outlined_vcall_thunk_slot_{slot:#x}", "rva": rva,
+                 "boundary_recipe": "exact_three_instruction_cfg_vcall_thunk_v1",
+                 "instructions": [instruction_record(ins) for ins in code]})
+    return rva
+
+
+def shared_cold_throw(image, code, agreements, logs):
+    """Bind the unsymbolized cold throw helper by cross-function agreement.
+
+    26300.10075 ships no ?throw_hresult@winrt@@ or wil Throw_Hr symbol, and the
+    helper's own region carries no symbol at all, so there is nothing to anchor a
+    name to. The cold path ends in int3 and never writes the result RECT, so it
+    is unreachable when the hot path succeeds. It is therefore bound structurally:
+    the helper must be the single direct callee that every independently reviewed
+    WinRT consume helper also uses for its cold path.
+    """
+    def cold_target(body, label):
+        sites = [ins for index, ins in enumerate(body)
+                 if ins.mnemonic == "call" and len(ins.operands) == 1 and
+                 ins.operands[0].type == X86_OP_IMM and index + 1 < len(body) and
+                 body[index + 1].mnemonic == "int3"]
+        require(sites, f"Reviewed helper has no int3-terminated cold path: {label}")
+        targets = {ins.operands[0].imm for ins in sites}
+        require(len(targets) == 1, f"Reviewed helper uses multiple cold throw helpers: {label}")
+        return targets.pop()
+
+    helper = cold_target(code, "transform_bounds")
+    for label, decorated in agreements:
+        _, body = function_evidence(image, decorated, logs)
+        require(cold_target(body, label) == helper,
+                f"Cold throw helper disagrees with the reviewed {label} helper")
+    require(not any(symbol["rva"] == helper for symbol in image.symbols),
+            "Cold throw helper is symbolized; bind it by name instead of structure")
+    image.section(helper, 16, True)
+    return {"cold_helper_rva": helper, "cold_helper_recipe": "unsymbolized_shared_cold_throw_v1",
+            "cold_helper_symbolized": False, "agreeing_reviewed_helpers": [label for label, _ in agreements],
+            "cold_helper_body_reviewed": False}
+
+
+def owned_cleanup(image, code, logs, registers=("rsi", "r14")):
+    """Reviewed call graphs that consume the same incoming wrapper exactly once."""
+    element, result = registers
+    release_rva = release_leaf(image, logs)
+    written = find_sequence(code, (("movdqu", f"xmmword ptr [{result}], xmm0"),))
+    returned = find_sequence(code, (("mov", f"rax, {result}"),))
+
+    checks = [i for i, ins in enumerate(code) if (ins.mnemonic, ins.op_str) == ("cmp", f"qword ptr [{element}], 0")]
+    guards = []
     if checks:
         require(len(checks) == 1, "Ambiguous owned FrameworkElement cleanup check")
         i = checks[0]
         require(i + 4 < len(code) and code[i + 1].mnemonic == "je" and
                 code[i + 1].operands[0].type == X86_OP_IMM and
                 code[i + 1].operands[0].imm == code[i + 4].address and
-                (code[i + 2].mnemonic, code[i + 2].op_str) == ("mov", "rcx, rsi") and
+                (code[i + 2].mnemonic, code[i + 2].op_str) == ("mov", f"rcx, {element}") and
                 immediate_call(code[i + 3:i + 4], release_rva) == 0,
                 "Unknown inline FrameworkElement cleanup flow")
         cleanup = i + 3
-        recipe = "inline_null_check_release_v1"
+        releases = [index for index, ins in enumerate(code) if ins.mnemonic == "call" and
+                    len(ins.operands) == 1 and ins.operands[0].type == X86_OP_IMM and
+                    ins.operands[0].imm == release_rva]
+        if releases == [cleanup]:
+            recipe = "inline_null_check_release_v1"
+        else:
+            # 26300.10075 inlines both destructors, so the transform local and
+            # the owned input are released here directly. Every one of the three
+            # guards is pinned; extra release calls stay a rejection.
+            recipe, guards = inline_transform_temporary(image, code, logs, element, cleanup, releases, written)
     else:
         destructor_rva, destructor = function_evidence(image, UNKNOWN_DESTRUCTOR, logs)
         require(len(destructor) == 6 and
@@ -776,7 +1086,7 @@ def owned_cleanup(image, code, logs):
                  len(ins.operands) == 1 and ins.operands[0].type == X86_OP_IMM and
                  ins.operands[0].imm == destructor_rva]
         owned = [i for i in calls if i > 0 and
-                 (code[i - 1].mnemonic, code[i - 1].op_str) == ("mov", "rcx, rsi")]
+                 (code[i - 1].mnemonic, code[i - 1].op_str) == ("mov", f"rcx, {element}")]
         require(len(owned) == 1, "Owned FrameworkElement must flow to exactly one destructor call")
         cleanup = owned[0]
         if len(calls) == 1:
@@ -790,7 +1100,7 @@ def owned_cleanup(image, code, logs):
                     (code[cleanup - 4].mnemonic, code[cleanup - 4].op_str) == ("lea", "rcx, [rbp - 0x50]") and
                     (code[cleanup - 2].mnemonic, code[cleanup - 2].op_str) == ("nop", ""),
                     "Unknown additional destructor call or stack temporary cleanup")
-            initialized = find_sequence(code, (("lea", "rdx, [rbp - 0x50]"), ("mov", "rcx, rsi")))
+            initialized = find_sequence(code, (("lea", "rdx, [rbp - 0x50]"), ("mov", f"rcx, {element}")))
             transform_rva, transform = function_evidence(image, TRANSFORM_TO_VISUAL, logs)
             require(initialized >= 2 and initialized + 2 < cleanup - 4 and
                     (code[initialized - 2].mnemonic, code[initialized - 2].op_str) ==
@@ -815,7 +1125,8 @@ def owned_cleanup(image, code, logs):
                     "Transform input null branch must skip only its direct release")
             recipe = "delegated_with_transform_temporary_v1"
     require(written < cleanup < returned, "Owned FrameworkElement cleanup is not between result write and return")
-    return {"recipe": recipe, "release_rva": release_rva, "cleanup_call_rva": code[cleanup].address}
+    return {"recipe": recipe, "release_rva": release_rva, "cleanup_call_rva": code[cleanup].address,
+            "inlined_guard_rvas": guards}
 
 
 def xfg_implementation_source_field(image, implementation, logs):
@@ -2118,28 +2429,69 @@ def coordinate_member(code, role):
     return "rsi_input_rbx_result_v1" if old else "rbx_input_rdi_result_v1"
 
 
+OWNED_REGISTER_RECIPES = (
+    ("hwnd_r15_element_rsi_result_r14_v1", "r15", "rsi", "r14"),
+    ("hwnd_r12_element_r14_result_r15_v1", "r12", "r14", "r15"),
+)
+
+
+def owned_registers(code):
+    """Pin the exact three-register capture; never guess among the recipes."""
+    matches = []
+    for recipe, hwnd, element, result in OWNED_REGISTER_RECIPES:
+        try:
+            find_sequence(code, ((("mov", f"{hwnd}, r8"), ("mov", f"{element}, rdx"),
+                                  ("mov", f"{result}, rcx"))))
+        except EvidenceError:
+            continue
+        matches.append((recipe, element, result))
+    require(len(matches) == 1, "Missing/ambiguous reviewed owned ScreenRect register capture")
+    recipe, element, result = matches[0]
+    find_sequence(code, (("movdqu", f"xmmword ptr [{result}], xmm0"),))
+    find_sequence(code, (("mov", f"rax, {result}"),))
+    return recipe, element, result
+
+
 def owned_screen(image, code, logs):
-    find_sequence(code, (("mov", "r15, r8"), ("mov", "rsi, rdx"), ("mov", "r14, rcx")))
-    find_sequence(code, (("movdqu", "xmmword ptr [r14], xmm0"),))
-    find_sequence(code, (("mov", "rax, r14"),))
-    cleanup = owned_cleanup(image, code, logs)
-    complete = cleanup["recipe"] == "delegated_with_transform_temporary_v1"
-    if complete:
+    register_recipe, element, result = owned_registers(code)
+    cleanup = owned_cleanup(image, code, logs, (element, result))
+    shapes = {"delegated_with_transform_temporary_v1": "delegated",
+              "inline_with_transform_temporary_v1": "inline"}
+    shape = shapes.get(cleanup["recipe"])
+    cold = None
+    if shape:
         names = {key: BORROWED_TARGETS[key] for key in
                  ("transform", "actual_width", "actual_height", "release", "security_check",
-                  "security_cookie", "guard_dispatch", "throw_hresult")}
-        names.update(destructor=UNKNOWN_DESTRUCTOR, transform_bounds=TRANSFORM_BOUNDS)
+                  "security_cookie", "guard_dispatch")}
+        names.update(transform_bounds=TRANSFORM_BOUNDS)
+        if shape == "delegated":
+            names.update(destructor=UNKNOWN_DESTRUCTOR, throw_hresult=BORROWED_TARGETS["throw_hresult"])
         targets = {key: image.exact(name) for key, name in names.items()}
         targets.update(get_dpi=image.import_slot("user32.dll", "GetDpiForWindow"),
-                       map_window_points=image.import_slot("user32.dll", "MapWindowPoints"),
-                       mul_div=image.import_slot("api-ms-win-core-largeinteger-l1-1-0.dll", "MulDiv"))
-        match_instruction_template(code, OWNED_TRANSFORM_BODY, targets)
+                       map_window_points=image.import_slot("user32.dll", "MapWindowPoints"))
         _, transform = function_evidence(image, TRANSFORM_BOUNDS, logs)
-        match_instruction_template(transform, TRANSFORM_BOUNDS_BODY, targets)
+        if shape == "delegated":
+            targets["mul_div"] = image.import_slot("api-ms-win-core-largeinteger-l1-1-0.dll", "MulDiv")
+            match_instruction_template(code, OWNED_TRANSFORM_BODY, targets)
+            match_instruction_template(transform, TRANSFORM_BOUNDS_BODY, targets)
+        else:
+            # 26300.10075 moved MulDiv to kernel32 and outlined the vtable
+            # dispatch. Both are bound exactly, not matched loosely.
+            targets["mul_div"] = image.import_slot("kernel32.dll", "MulDiv")
+            targets["diagnostic_message"] = diagnostic_pointer(image, transform)
+            targets["transform_bounds_vcall"] = outlined_vcall_thunk(image, outlined_target(transform), 0x48, logs)
+            cold = shared_cold_throw(image, transform, (
+                ("actual_width", BORROWED_TARGETS["actual_width"]),
+                ("actual_height", BORROWED_TARGETS["actual_height"]),
+                ("transform_to_visual", TRANSFORM_TO_VISUAL)), logs)
+            targets["cold_throw"] = cold["cold_helper_rva"]
+            match_instruction_template(code, OWNED_TRANSFORM_INLINE_BODY, targets)
+            match_instruction_template(transform, TRANSFORM_BOUNDS_OUTLINED_BODY, targets)
     return {"recipe": "three_argument_owned_screen_rect_v1", "owned_value_cleanup": cleanup,
-            "bounded_body_recipe": ("owned_transform_and_window_dpi_v1" if complete else
+            "bounded_body_recipe": ("owned_transform_and_window_dpi_v1" if shape else
                                     "owned_arguments_result_and_cleanup_v1"),
-            "complete_instruction_template": complete,
+            "complete_instruction_template": bool(shape), "register_recipe": register_recipe,
+            "transform_bounds_cold_helper": cold,
             "parameters": {"rcx": "hidden RECT result", "rdx": "owned FrameworkElement wrapper", "r8": "HWND"},
             "return": "RAX is the original result pointer", "owned_input_consumed": True}
 
@@ -2175,8 +2527,17 @@ def owned_caller_window(image, code, index):
     require(image.bytes(iid_rva, 16, False) == bytes.fromhex("9bd091a3994a7c4b9d8d6fa5d01f6fbf"),
             "Owned caller queries a different interface")
     query = code[query_index - 2:index - 5]
+    # 26300.10075 zeroes these two slots with mov instead of and. Both idioms are
+    # accepted explicitly and nothing else in the window is relaxed: `and [slot], 0`
+    # and `mov [slot], 0` both store zero, and on the fall-through path the
+    # preceding `test rbx, rbx` / `jne` proves rbx is zero, so `and [w], rbx` and
+    # `mov [w], rbx` clear the wrapper identically.
+    zeroed = code[query_index - 2]
+    require((zeroed.mnemonic, zeroed.op_str) in
+            (("and", f"qword ptr {query_wrapper}, 0"), ("mov", f"qword ptr {query_wrapper}, 0")),
+            "Owned caller does not zero its queried wrapper slot")
     template = f"""
-and qword ptr {query_wrapper}, 0
+{zeroed.mnemonic} qword ptr {query_wrapper}, 0
 mov rax, qword ptr [{'rbx' if via_rbx else 'rcx'}]
 lea r8, {query_wrapper}
 lea rdx, [$framework_element_iid]
@@ -2211,7 +2572,8 @@ lea rdx, [$framework_element_iid]
         for i in range(query_index - 4):
             test, branch, clear, jump = code[i:i + 4]
             if ((test.mnemonic, test.op_str), (clear.mnemonic, clear.op_str)) != (
-                    ("test", "rbx, rbx"), ("and", f"qword ptr {wrapper}, rbx")):
+                    ("test", "rbx, rbx"), (clear.mnemonic, f"qword ptr {wrapper}, rbx")) or \
+                    clear.mnemonic not in ("and", "mov"):
                 continue
             if all(ins.mnemonic == mnemonic and len(ins.operands) == 1 and
                    ins.operands[0].type == X86_OP_IMM and ins.operands[0].imm == target
@@ -2271,6 +2633,7 @@ def geometry_trait(image, decorated, logs, owned):
     try:
         result["evidence"] = owned_screen(image, code, logs) if owned else borrowed_screen(image, code, logs)
         result["abi_status"] = "reviewed"
+        entry["register_recipe"] = result["evidence"].get("register_recipe")
     except EvidenceError as error:
         result["analysis_blockers"].append({"stage": "abi", "error": str(error)})
     try:

@@ -185,13 +185,14 @@ impl App {
                 return;
             }
             use litetray::taskbar_service::Status;
-            let enabled = self.saved.tray.clock_enabled;
+            let enabled = self.clock_enabled();
             let snapshot = self.taskbar.as_ref().map(|service| service.snapshot());
             let state = snapshot.as_ref().map(|value| value.status);
             let status = match state {
                 Some(Status::RestoreBlocked) => "系统时钟恢复未完成，请点击“重试恢复”。",
                 Some(Status::Restoring) => "正在恢复系统时钟；可在时钟设置中查看进度或重试。",
                 _ if !enabled => "当前使用系统时钟。启用后，可在任务栏显示自定义时间和天气。",
+                Some(Status::Unsupported) => self.desktop_clock_message(),
                 Some(Status::Running)
                     if snapshot
                         .as_ref()
@@ -213,6 +214,9 @@ impl App {
                 self.field(HOME_CLOCK_ACTION),
                 match home_clock_action(enabled, state) {
                     HomeClockAction::RetryRestore => "重试恢复",
+                    HomeClockAction::Restore if state == Some(Status::Unsupported) => {
+                        "关闭独立时钟"
+                    }
                     HomeClockAction::Restore => "恢复系统时钟",
                     HomeClockAction::Enable | HomeClockAction::Wait => "启用任务栏时钟",
                 },

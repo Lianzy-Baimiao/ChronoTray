@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "id": "windows11-26300.10075-x64-clock",
+  "system_label": "Windows 11 26300.10075 x64 - clock-only",
+  "taskbar": {
+    "name": "taskbar.dll",
+    "relative_path": "System32/taskbar.dll",
+    "sha256": "8018ecdb6be4c1bca8f9e3fac57e75447ec24d26bb71d164e4dba18551dd5f5b",
+    "identity": {
+      "machine": 34404,
+      "timestamp": 1047610018,
+      "image_size": 3276800,
+      "pdb_guid": [
+        127,
+        81,
+        132,
+        188,
+        80,
+        70,
+        112,
+        62,
+        109,
+        200,
+        183,
+        155,
+        82,
+        69,
+        34,
+        252
+      ],
+      "pdb_age": 1
+    }
+  },
+  "shell": {
+    "name": "twinui.pcshell.dll",
+    "relative_path": "System32/twinui.pcshell.dll",
+    "sha256": "468fa6e94b0e5597c2d7ceabc41438ccfe69c9a9ec106a9ba9a42867561c6dba",
+    "identity": {
+      "machine": 34404,
+      "timestamp": 1177605949,
+      "image_size": 10395648,
+      "pdb_guid": [
+        159,
+        65,
+        29,
+        184,
+        103,
+        117,
+        165,
+        71,
+        110,
+        116,
+        211,
+        227,
+        210,
+        213,
+        116,
+        255
+      ],
+      "pdb_age": 1
+    }
+  },
+  "host": {
+    "schema": 1,
+    "module": {
+      "machine": 34404,
+      "timestamp": 1047610018,
+      "image_size": 3276800,
+      "pdb_guid": [
+        127,
+        81,
+        132,
+        188,
+        80,
+        70,
+        112,
+        62,
+        109,
+        200,
+        183,
+        155,
+        82,
+        69,
+        34,
+        252
+      ],
+      "pdb_age": 1
+    },
+    "symbols": [
+      {
+        "role": "primary_site",
+        "rva": 1911848,
+        "section_start": 1867776,
+        "section_size": 557818,
+        "executable": false,
+        "prologue": []
+      },
+      {
+        "role": "secondary_site",
+        "rva": 1926704,
+        "section_start": 1867776,
+        "section_size": 557818,
+        "executable": false,
+        "prologue": []
+      },
+      {
+        "role": "primary_host",
+        "rva": 1188528,
+        "section_start": 4096,
+        "section_size": 1857178,
+        "executable": true,
+        "prologue": [
+          64,
+          83,
+          72,
+          131,
+          236,
+          32,
+          72,
+          139,
+          137,
+          232,
+          1,
+          0,
+          0,
+          72,
+          139,
+          218
+        ]
+      },
+      {
+        "role": "secondary_host",
+        "rva": 1515280,
+        "section_start": 4096,
+        "section_size": 1857178,
+        "executable": true,
+        "prologue": [
+          64,
+          83,
+          72,
+          131,
+          236,
+          32,
+          72,
+          139,
+          73,
+          56,
+          72,
+          139,
+          218,
+          72,
+          139,
+          1
+        ]
+      },
+      {
+        "role": "frame_height",
+        "rva": 704948,
+        "section_start": 4096,
+        "section_size": 1857178,
+        "executable": true,
+        "prologue": [
+          72,
+          131,
+          236,
+          40,
+          72,
+          131,
+          193,
+          16,
+          72,
+          131,
+          57,
+          0,
+          116,
+          11,
+          232,
+          129
+        ]
+      },
+      {
+        "role": "release_host",
+        "rva": 229744,
+        "section_start": 4096,
+        "section_size": 1857178,
+        "executable": true,
+        "prologue": [
+          64,
+          83,
+          72,
+          131,
+          236,
+          32,
+          72,
+          139,
+          217,
+          131,
+          200,
+          255,
+          240,
+          15,
+          193,
+          65
+        ]
+      }
+    ],
+    "element_offset": 16
+  },
+  "source": {
+    "recipe": "xaml_explorer_host_child_v1",
+    "host_child_offset": 56,
+    "child_source_offset": 16,
+    "child_vtable_rva": 7973176,
+    "factory_vtable_rva": 8104952
+  },
+  "topology": "system_tray_frame_in_taskbar_repeater_v1"
+}

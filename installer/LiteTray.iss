@@ -52,11 +52,12 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-; The content hash in BuildId covers all three binaries. Check the actual
+; The content hash in BuildId covers the application, DLLs and analyser. Check the actual
 ; file bytes on reinstall, so intact, loaded DLLs never need overwriting.
 Source: "{#PayloadDir}\LiteTray.exe"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('LiteTray.exe', '{#ExeHash}')
 Source: "{#PayloadDir}\litetray_taskbar_adapter.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('litetray_taskbar_adapter.dll', '{#AdapterHash}')
 Source: "{#PayloadDir}\litetray_popup_hook.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('litetray_popup_hook.dll', '{#HookHash}')
+Source: "{#PayloadDir}\LiteTray.Compatibility.exe"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('LiteTray.Compatibility.exe', '{#HelperHash}')
 ; Pre-stage immutable paths so a read-only installation needs no DLL writes.
 Source: "{#PayloadDir}\litetray_taskbar_adapter.{#AdapterHash}.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsImmutableBinary('litetray_taskbar_adapter.{#AdapterHash}.dll', '{#AdapterHash}')
 Source: "{#PayloadDir}\litetray_popup_hook.{#HookHash}.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsImmutableBinary('litetray_popup_hook.{#HookHash}.dll', '{#HookHash}')
@@ -66,6 +67,7 @@ Source: "{#PayloadDir}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\Compatibility-Licenses\*"; DestDir: "{app}\Compatibility-Licenses"; Flags: ignoreversion recursesubdirs
 Source: "{#PayloadDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 Source: "{#PayloadDir}\crates\*"; DestDir: "{app}\crates"; Flags: ignoreversion recursesubdirs
 Source: "{#PayloadDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs

@@ -4,6 +4,117 @@
 use crate::ElementInfo;
 use serde::{Deserialize, Serialize};
 
+/// One direct-child edge in an explicitly reviewed native frame path.
+pub struct FramePathStep {
+    class_name: &'static str,
+    name: Option<&'static str>,
+}
+impl FramePathStep {
+    /// The caller supplies only the current parent's direct children.
+    pub fn select(&self, children: &[(String, String)]) -> Result<usize, String> {
+        let mut matches = children.iter().enumerate().filter(|(_, (name, class))| {
+            class == self.class_name && self.name.is_none_or(|expected| name == expected)
+        });
+        let selected = matches.next().map(|(index, _)| index);
+        if selected.is_none() || matches.next().is_some() {
+            return Err(format!(
+                "未找到唯一的 {} 直接子控件",
+                self.name
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(self.class_name)
+            ));
+        }
+        Ok(selected.expect("one matching direct child"))
+    }
+}
+
+/// Select a reviewed path without searching unrelated descendants.
+pub fn frame_path(
+    topology: crate::compatibility::Topology,
+    root_name: &str,
+    root_class: &str,
+) -> Result<&'static [FramePathStep], String> {
+    use crate::compatibility::Topology;
+    match topology {
+        Topology::SystemTrayFrameV1 => Ok(&[FramePathStep {
+            class_name: "SystemTray.SystemTrayFrame",
+            name: None,
+        }]),
+        Topology::SystemTrayFrameInTaskbarRepeaterV1 => {
+            if root_name != "TaskbarFrame" || root_class != "Taskbar.TaskbarFrame" {
+                return Err("任务栏重复器路径的根控件名称或类型不匹配".into());
+            }
+            Ok(&[
+                FramePathStep {
+                    class_name: "Windows.UI.Xaml.Controls.Grid",
+                    name: Some("RootGrid"),
+                },
+                FramePathStep {
+                    class_name: "Microsoft.UI.Xaml.Controls.ItemsRepeater",
+                    name: Some("TaskbarFrameRepeater"),
+                },
+                FramePathStep {
+                    class_name: "Taskbar.TaskbarExtensionElement",
+                    name: Some(""),
+                },
+                FramePathStep {
+                    class_name: "Windows.UI.Xaml.Controls.ContentPresenter",
+                    name: Some(""),
+                },
+                FramePathStep {
+                    class_name: "SystemTray.SystemTrayFrame",
+                    name: Some(""),
+                },
+            ])
+        }
+        Topology::AdaptiveSystemTrayV1 => Err("自适应托盘发现需要完整的有界根快照".into()),
+    }
+}
+
+/// Select the tray panel inside an already verified native XAML root. Native
+/// callers must additionally prove XamlRoot.Content and retained COM identity.
+pub fn adaptive_panel(nodes: &[ElementInfo], truncated: bool) -> Result<usize, String> {
+    let tree = Tree::snapshot(nodes, truncated)?;
+    let root = &nodes[0];
+    if !(root.name == "TaskbarFrame" && root.class_name == "Taskbar.TaskbarFrame"
+        || root.class_name == "SystemTray.SystemTrayFrame")
+    {
+        return Err("自适应托盘发现的原生根控件名称或类型不匹配".into());
+    }
+
+    let mut frame = None;
+    let mut index = 0;
+    while index < nodes.len() {
+        if unrelated_taskbar_branch(&nodes[index].class_name)
+            && frame.is_none_or(|frame| !tree.inside(index, frame))
+        {
+            index = tree.ends[index];
+            continue;
+        }
+        if nodes[index].class_name == "SystemTray.SystemTrayFrame" && frame.replace(index).is_some()
+        {
+            return Err("原生 XAML 根内存在多个 SystemTray.SystemTrayFrame".into());
+        }
+        index += 1;
+    }
+    let frame = frame.ok_or("原生 XAML 根内未找到 SystemTray.SystemTrayFrame")?;
+    let mut panels =
+        (frame + 1..tree.ends[frame]).filter(|&index| nodes[index].name == "SystemTrayFrameGrid");
+    let panel = panels
+        .next()
+        .ok_or("原生托盘框架内未找到 SystemTrayFrameGrid")?;
+    if panels.next().is_some() || !layout(&nodes[panel].class_name) {
+        return Err("原生托盘框架内的 SystemTrayFrameGrid 不唯一或类型不匹配".into());
+    }
+    Ok(panel)
+}
+
+/// Application buttons cannot contain a taskbar's system tray. Both native
+/// traversal and structural replay omit this same branch family.
+pub fn unrelated_taskbar_branch(class_name: &str) -> bool {
+    class_name.starts_with("Taskbar.TaskList")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -96,14 +207,18 @@ struct Tree<'a> {
 }
 impl<'a> Tree<'a> {
     fn new(nodes: &'a [ElementInfo], truncated: bool) -> Result<Self, String> {
+        let tree = Self::snapshot(nodes, truncated)?;
+        if nodes[0].name != "SystemTrayFrameGrid" || !layout(&nodes[0].class_name) {
+            return Err("托盘容器名称或类型不匹配".into());
+        }
+        Ok(tree)
+    }
+    fn snapshot(nodes: &'a [ElementInfo], truncated: bool) -> Result<Self, String> {
         if truncated {
             return Err("托盘树检查被截断，不能根据部分结果接管".into());
         }
         if nodes.is_empty() || nodes.len() > 320 || nodes[0].depth != 0 {
             return Err("托盘树根或元素数量无效".into());
-        }
-        if nodes[0].name != "SystemTrayFrameGrid" || !layout(&nodes[0].class_name) {
-            return Err("托盘容器名称或类型不匹配".into());
         }
         let mut stack = Vec::new();
         let mut parents = vec![None; nodes.len()];
@@ -434,6 +549,257 @@ fn clock_boundary_path(nodes: &[ElementInfo], clock: &Clock) -> Result<Vec<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compatibility::Topology as FrameTopology;
+
+    // The names, classes and parent depths are taken from the 26300.10075
+    // live repeater-tree capture. Unrelated task list branches are abbreviated.
+    fn repeater_frame_tree() -> Vec<ElementInfo> {
+        [
+            ("TaskbarFrame", "Taskbar.TaskbarFrame", 0),
+            ("RootGrid", "Windows.UI.Xaml.Controls.Grid", 1),
+            ("BackgroundControl", "Taskbar.TaskbarBackground", 2),
+            (
+                "TaskbarFrameRepeater",
+                "Microsoft.UI.Xaml.Controls.ItemsRepeater",
+                2,
+            ),
+            ("TaskListButton", "Taskbar.TaskListButton", 3),
+            ("", "Taskbar.TaskbarExtensionElement", 3),
+            ("", "Windows.UI.Xaml.Controls.ContentPresenter", 4),
+            ("", "SystemTray.SystemTrayFrame", 5),
+            (
+                "SystemTrayFrameGrid",
+                "Windows.UI.Xaml.Controls.StackPanel",
+                6,
+            ),
+            ("TaskListButton", "Taskbar.TaskListButton", 3),
+            ("GripperControl", "Taskbar.Gripper", 2),
+        ]
+        .into_iter()
+        .map(|(name, class_name, depth)| ElementInfo {
+            name: name.into(),
+            class_name: class_name.into(),
+            depth,
+            width: Some(100.),
+            height: Some(20.),
+            text: None,
+            visible: Some(true),
+        })
+        .collect()
+    }
+
+    fn select_frame(nodes: &[ElementInfo], topology: FrameTopology) -> Result<usize, String> {
+        let path = frame_path(topology, &nodes[0].name, &nodes[0].class_name)?;
+        let mut parent = 0;
+        for step in path {
+            let direct = (parent + 1..nodes.len())
+                .take_while(|&index| nodes[index].depth > nodes[parent].depth)
+                .filter(|&index| nodes[index].depth == nodes[parent].depth + 1)
+                .collect::<Vec<_>>();
+            let identities = direct
+                .iter()
+                .map(|&index| (nodes[index].name.clone(), nodes[index].class_name.clone()))
+                .collect::<Vec<_>>();
+            parent = direct[step.select(&identities)?];
+        }
+        Ok(parent)
+    }
+
+    #[test]
+    fn native_frame_paths_select_only_their_reviewed_parent_chain() {
+        let nodes = repeater_frame_tree();
+        assert_eq!(
+            select_frame(&nodes, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1).unwrap(),
+            7
+        );
+        assert!(select_frame(&nodes, FrameTopology::SystemTrayFrameV1).is_err());
+
+        let mut original = vec![nodes[0].clone(), nodes[7].clone(), nodes[8].clone()];
+        original[1].depth = 1;
+        original[2].depth = 2;
+        assert_eq!(
+            select_frame(&original, FrameTopology::SystemTrayFrameV1).unwrap(),
+            1
+        );
+        assert!(
+            select_frame(&original, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1).is_err()
+        );
+    }
+
+    #[test]
+    fn repeater_frame_path_rejects_changed_names_classes_and_extra_wrappers() {
+        for index in [0, 1, 3, 5, 6, 7] {
+            for change_name in [false, true] {
+                let mut nodes = repeater_frame_tree();
+                if change_name {
+                    nodes[index].name.push_str("Unexpected");
+                } else {
+                    nodes[index].class_name.push_str("Unexpected");
+                }
+                assert!(
+                    select_frame(&nodes, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1)
+                        .is_err(),
+                    "changed path node {index}, name={change_name}"
+                );
+            }
+        }
+        let mut nodes = repeater_frame_tree();
+        let mut wrapper = nodes[6].clone();
+        wrapper.class_name = "Windows.UI.Xaml.Controls.Grid".into();
+        for node in &mut nodes[6..=8] {
+            node.depth += 1;
+        }
+        nodes.insert(6, wrapper);
+        assert!(select_frame(&nodes, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1).is_err());
+    }
+
+    #[test]
+    fn native_frame_paths_reject_duplicate_direct_candidates() {
+        for index in [1, 3, 5, 6, 7] {
+            let mut nodes = repeater_frame_tree();
+            nodes.insert(index, nodes[index].clone());
+            assert!(
+                select_frame(&nodes, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1).is_err(),
+                "duplicate path node {index}"
+            );
+        }
+        let captured = repeater_frame_tree();
+        let mut nodes = vec![
+            captured[0].clone(),
+            captured[7].clone(),
+            captured[7].clone(),
+        ];
+        nodes[1].depth = 1;
+        nodes[2].depth = 1;
+        assert!(select_frame(&nodes, FrameTopology::SystemTrayFrameV1).is_err());
+    }
+
+    #[test]
+    fn adaptive_discovery_preserves_existing_and_rewrapped_frames() {
+        let captured = repeater_frame_tree();
+        assert_eq!(adaptive_panel(&captured, false).unwrap(), 8);
+        let mut direct = vec![
+            captured[0].clone(),
+            captured[7].clone(),
+            captured[8].clone(),
+        ];
+        direct[1].depth = 1;
+        direct[2].depth = 2;
+        assert_eq!(adaptive_panel(&direct, false).unwrap(), 2);
+
+        let mut wrapped = captured.clone();
+        for node in &mut wrapped[6..=8] {
+            node.depth += 1;
+        }
+        wrapped.insert(6, node("FutureHostWrapper", "Border", 4));
+        wrapped[9].depth += 1;
+        wrapped.insert(9, node("FuturePanelWrapper", "Grid", 7));
+        wrapped[1].name = "UpdatedRootGrid".into();
+        assert_eq!(adaptive_panel(&wrapped, false).unwrap(), 10);
+        assert!(select_frame(&wrapped, FrameTopology::SystemTrayFrameInTaskbarRepeaterV1).is_err());
+    }
+
+    #[test]
+    fn adaptive_discovery_accepts_a_system_tray_frame_root() {
+        let captured = repeater_frame_tree();
+        let mut nodes = captured[7..=8].to_vec();
+        for node in &mut nodes {
+            node.depth -= 5;
+        }
+        assert_eq!(adaptive_panel(&nodes, false).unwrap(), 1);
+        nodes[0].name = "SystemTrayFrame".into();
+        assert_eq!(adaptive_panel(&nodes, false).unwrap(), 1);
+    }
+
+    #[test]
+    fn adaptive_discovery_rejects_untrusted_roots_and_partial_trees() {
+        for (name, class_name) in [
+            ("TaskbarFrame", "Windows.UI.Xaml.Controls.Grid"),
+            ("AnotherRoot", "Taskbar.TaskbarFrame"),
+            ("TaskbarFrame", "Taskbar.TaskbarFramePreview"),
+            ("SystemTrayFrame", "Windows.UI.Xaml.Controls.ContentControl"),
+        ] {
+            let mut nodes = repeater_frame_tree();
+            nodes[0].name = name.into();
+            nodes[0].class_name = class_name.into();
+            assert!(
+                adaptive_panel(&nodes, false).is_err(),
+                "{name}/{class_name}"
+            );
+        }
+        assert!(adaptive_panel(&[], false).is_err());
+        assert!(adaptive_panel(&repeater_frame_tree(), true).is_err());
+        let mut nodes = repeater_frame_tree();
+        nodes[1].depth = 2;
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = repeater_frame_tree();
+        nodes[1].depth = 0;
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = repeater_frame_tree();
+        nodes.extend((0..320).map(|_| node("Extra", "Grid", 1)));
+        assert!(adaptive_panel(&nodes, false).is_err());
+    }
+
+    #[test]
+    fn adaptive_discovery_rejects_ambiguous_frames_and_panels() {
+        let captured = repeater_frame_tree();
+        for duplicate in [7, 8] {
+            let mut nodes = captured.clone();
+            nodes.insert(duplicate, nodes[duplicate].clone());
+            assert!(
+                adaptive_panel(&nodes, false).is_err(),
+                "duplicate {duplicate}"
+            );
+        }
+        let mut nodes = captured.clone();
+        nodes[7].class_name = "SystemTray.SystemTrayFramePreview".into();
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = captured.clone();
+        nodes[8].class_name = "Windows.UI.Xaml.Controls.TextBlock".into();
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = captured.clone();
+        nodes[8].depth = 3;
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = captured.clone();
+        nodes[8].name = "OtherPanel".into();
+        assert!(adaptive_panel(&nodes, false).is_err());
+        let mut nodes = captured;
+        let mut hidden = nodes[7].clone();
+        hidden.depth = 1;
+        hidden.visible = Some(false);
+        nodes.push(hidden);
+        assert!(adaptive_panel(&nodes, false).is_err());
+    }
+
+    #[test]
+    fn adaptive_discovery_excludes_application_button_subtrees() {
+        let mut nodes = repeater_frame_tree();
+        let mut unrelated_frame = nodes[7].clone();
+        unrelated_frame.depth = 4;
+        let mut unrelated_panel = nodes[8].clone();
+        unrelated_panel.depth = 5;
+        nodes.splice(5..5, [unrelated_frame, unrelated_panel]);
+        assert_eq!(adaptive_panel(&nodes, false).unwrap(), 10);
+        nodes[4].class_name = "Taskbar.NewContainer".into();
+        assert!(adaptive_panel(&nodes, false).is_err());
+    }
+
+    #[test]
+    fn adaptive_topology_has_an_explicit_serialized_contract() {
+        assert_eq!(
+            serde_json::to_string(&FrameTopology::AdaptiveSystemTrayV1).unwrap(),
+            "\"adaptive_system_tray_v1\""
+        );
+        assert!(
+            frame_path(
+                FrameTopology::AdaptiveSystemTrayV1,
+                "TaskbarFrame",
+                "Taskbar.TaskbarFrame",
+            )
+            .is_err()
+        );
+    }
+
     fn node(name: &str, class: &str, depth: u32) -> ElementInfo {
         ElementInfo {
             name: name.into(),

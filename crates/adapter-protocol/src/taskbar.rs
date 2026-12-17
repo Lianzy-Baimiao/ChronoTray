@@ -17,6 +17,8 @@ pub struct Prepare {
     pub version: u32,
     pub owner: Owner,
     pub layout: HostLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adaptive: Option<crate::adaptive::Reference>,
     pub routes: Vec<Route>,
     pub custom_calendar: bool,
     #[serde(default)]
@@ -47,6 +49,9 @@ impl Prepare {
         }
         self.owner.validate()?;
         self.layout.validate()?;
+        if let Some(adaptive) = &self.adaptive {
+            adaptive.validate()?;
+        }
         let mut routes = self.routes.clone();
         if let Some(source) = &self.source {
             if source.secondary || !self.mirror_icons {
@@ -102,6 +107,16 @@ pub struct Reply {
     pub endpoint: u64,
     pub targets: Vec<(u64, u64)>,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<Enabled>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Enabled {
+    pub clocks: Vec<u64>,
+    pub tray: bool,
+    pub input: bool,
+    pub notices: Vec<String>,
 }
 impl Reply {
     pub fn validate(&self, request: &Prepare) -> Result<(), String> {
@@ -109,7 +124,11 @@ impl Reply {
             return Err("任务栏准备响应身份不匹配".into());
         }
         if let Some(error) = &self.error {
-            if self.endpoint != 0 || !self.targets.is_empty() || error.len() > 4096 {
+            if self.endpoint != 0
+                || !self.targets.is_empty()
+                || error.len() > 4096
+                || self.enabled.is_some()
+            {
                 return Err("任务栏错误响应无效".into());
             }
             return Err(error.clone());
@@ -121,16 +140,35 @@ impl Reply {
             .filter(|t| t.clock)
             .map(|t| t.route.window)
             .collect::<Vec<_>>();
-        if self.endpoint == 0 || self.targets.len() != clocks.len() {
+        let active = if let Some(enabled) = &self.enabled {
+            if enabled.clocks.len() > clocks.len()
+                || enabled.clocks.iter().enumerate().any(|(i, window)| {
+                    !clocks.contains(window) || enabled.clocks[..i].contains(window)
+                })
+                || enabled.tray && !request.mirror_icons
+                || enabled.input
+                    && !(request.custom_calendar || request.volume_scroll || request.volume_mute)
+                || enabled.input && enabled.clocks.is_empty()
+                || enabled.notices.len() > 64
+                || enabled.notices.iter().any(|n| n.len() > 2048)
+                || enabled.clocks.is_empty() && !enabled.tray
+            {
+                return Err("任务栏实际启用能力超出请求或为空".into());
+            }
+            &enabled.clocks
+        } else {
+            &clocks
+        };
+        if self.endpoint == 0 || self.targets.len() != active.len() {
             return Err("任务栏响应缺少目标或端点".into());
         }
-        if !clocks.is_empty() {
+        if !active.is_empty() {
             crate::activation::Gate::new(self.owner.clone(), self.targets.clone())?;
         }
         if self
             .targets
             .iter()
-            .any(|(clock, _)| !clocks.contains(clock))
+            .any(|(clock, _)| !active.contains(clock))
         {
             return Err("任务栏响应含未请求的时钟".into());
         }
@@ -149,6 +187,7 @@ mod tests {
                 receiver: 3,
             },
             layout: crate::tests::layout(),
+            adaptive: None,
             routes: vec![Route {
                 window: 11,
                 process_id: 12,
@@ -193,6 +232,7 @@ mod tests {
             endpoint: 100,
             targets: vec![(25, 50)],
             error: None,
+            enabled: None,
         };
         reply.validate(&r).unwrap();
         r.clocks = false;
@@ -237,6 +277,7 @@ mod tests {
             endpoint: 21,
             targets: vec![(11, 22)],
             error: None,
+            enabled: None,
         };
         reply.validate(&request).unwrap();
         let mut wrong = reply.clone();
@@ -258,5 +299,36 @@ mod tests {
             ..reply
         };
         assert_eq!(wrong.validate(&request).unwrap_err(), "capture failed");
+    }
+    #[test]
+    fn partial_reply_keeps_only_requested_successful_capabilities() {
+        let mut request = request();
+        request.routes.push(Route {
+            window: 19,
+            secondary: true,
+            device: "DISPLAY2".into(),
+            ..request.routes[0].clone()
+        });
+        let mut reply = Reply {
+            version: VERSION,
+            owner: request.owner.clone(),
+            endpoint: 21,
+            targets: vec![(11, 22)],
+            error: None,
+            enabled: Some(Enabled {
+                clocks: vec![11],
+                tray: false,
+                input: false,
+                notices: vec!["DISPLAY2 unavailable".into()],
+            }),
+        };
+        reply.validate(&request).unwrap();
+        reply.enabled.as_mut().unwrap().clocks.push(19);
+        assert!(reply.validate(&request).is_err());
+        reply.enabled.as_mut().unwrap().clocks = vec![99];
+        assert!(reply.validate(&request).is_err());
+        reply.enabled.as_mut().unwrap().clocks = vec![11];
+        reply.enabled.as_mut().unwrap().tray = true;
+        assert!(reply.validate(&request).is_err());
     }
 }

@@ -328,6 +328,78 @@ fn unknown_and_ambiguous_modules_never_choose_a_default() {
     assert!(ambiguous.host_layout(false, false).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn unsupported_disk_modules_pause_native_service_before_connecting() {
+    use crate::taskbar_service::Status;
+    use std::time::{Duration, Instant};
+
+    const CHILD: &str = "LITETRAY_TEST_UNSUPPORTED_DISK";
+    if std::env::var_os(CHILD).is_none() {
+        let image = pe::fixture();
+        let root = SystemRoot::new([&image; 3]);
+        // Only the child sees the synthetic Windows directory.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "compatibility::profile_selection_checks::unsupported_disk_modules_pause_native_service_before_connecting",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("SystemRoot", &root.0)
+            .env("LITETRAY_DATA_DIR", root.0.join("data"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let check = |clocks: bool, tray: bool, expected| {
+        let mut config = crate::config::Config::default();
+        config.tray.clock_enabled = clocks;
+        config.tray.enabled = tray;
+        config.tray.show_icons = tray;
+        let service =
+            crate::platform::taskbar_clock::service(std::ptr::null_mut(), config, 0).unwrap();
+        let wall_time = chrono::Local::now();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            service.tick(0, wall_time).unwrap();
+            let snapshot = service.snapshot();
+            if snapshot.status != Status::Preparing {
+                assert_eq!(snapshot.status, expected, "{snapshot:?}");
+                assert!(snapshot.reason.unwrap().contains("taskbar.dll"));
+                if expected == Status::Unsupported {
+                    assert_eq!(service.tick_millis(wall_time), 60_000);
+                }
+                break;
+            }
+            assert!(Instant::now() < deadline, "disk preflight timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert!(collect(&root, None).unwrap().native_clock_unsupported());
+    check(true, true, Status::Unsupported);
+    check(true, false, Status::Unsupported);
+    check(false, true, Status::Unsupported);
+    std::fs::remove_file(root.join(MODULE_PATHS[0])).unwrap();
+    assert!(!collect(&root, None).unwrap().native_clock_unsupported());
+    check(true, false, Status::Waiting);
+    std::fs::write(root.join(MODULE_PATHS[0]), b"invalid module").unwrap();
+    assert!(!collect(&root, None).unwrap().native_clock_unsupported());
+    check(true, true, Status::Waiting);
+    assert!(
+        !crate::config::data_dir()
+            .join("taskbar-safety.json")
+            .exists()
+    );
+}
+
 #[test]
 fn known_taskbar_identity_with_changed_code_keeps_other_roles_recognized_but_cannot_activate() {
     let mut fixture = Fixture::new(20);
@@ -426,6 +498,7 @@ fn unknown_tray_degrades_only_requested_tray_and_never_enables_an_unrequested_cl
     );
     let partial = result.report.negotiate(true, true).unwrap();
     assert!(partial.clocks && !partial.tray);
+    assert!(!result.report.native_clock_unsupported());
     assert!(partial.notice.unwrap().contains("托盘复制暂未启用"));
     assert!(result.report.negotiate(false, true).is_err());
     assert!(result.report.negotiate(false, false).is_err());

@@ -8,11 +8,13 @@ from __future__ import annotations
 import ctypes as ct
 from ctypes import wintypes as wt
 import hashlib
+import http.client
 import math
 from pathlib import Path
 import re
 import struct
 import urllib.request
+import urllib.error
 import uuid
 
 import pefile
@@ -21,6 +23,8 @@ from capstone.x86_const import X86_OP_IMM
 
 MAX_IMAGE = 128 * 1024 * 1024
 MAX_PDB = 512 * 1024 * 1024
+PDB_DOWNLOAD_CHUNK = 4 * 1024 * 1024
+PDB_DOWNLOAD_ATTEMPTS = 4
 MASKS = {
     "taskbar": ("*TaskbarHost*", "*TaskBand*", "*Decref*", "*XamlExplorerHostChildWindow*",
                 "*TrayUI*", "*CSecondaryTray*", "__guard_xfg_dispatch_icall_fptr",
@@ -270,6 +274,74 @@ def pdb_identity(path: Path):
             "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
 
 
+def download_pdb(url: str, temporary: Path):
+    """Receive bounded ranges and resume short HTTP bodies before parsing MSF."""
+    offset, total, validator, failures = 0, None, None, 0
+    with temporary.open("xb") as output:
+        while total is None or offset < total:
+            end = min(offset + PDB_DOWNLOAD_CHUNK, total or MAX_PDB) - 1
+            headers = {"Accept-Encoding": "identity", "Range": f"bytes={offset}-{end}"}
+            if offset and validator:
+                headers["If-Range"] = validator
+            failure = None
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45) as response:
+                    require(response.headers.get("Content-Encoding", "identity") == "identity",
+                            "Unexpected symbol download encoding")
+                    length = response.headers.get("Content-Length")
+                    require(length is None or re.fullmatch(r"[0-9]+", length),
+                            "Invalid symbol download Content-Length")
+                    length = int(length) if length is not None else None
+                    current_validator = response.headers.get("ETag")
+                    if not current_validator or current_validator.startswith("W/"):
+                        current_validator = response.headers.get("Last-Modified")
+                    if response.status == 206:
+                        content_range = re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)",
+                                                     response.headers.get("Content-Range", ""))
+                        require(content_range is not None, "Invalid symbol download Content-Range")
+                        start, received_end, received_total = map(int, content_range.groups())
+                        require(start == offset and start <= received_end <= end
+                                and received_end < received_total <= MAX_PDB,
+                                "Symbol download range does not match request")
+                        require(total is None or total == received_total,
+                                "Symbol download size changed during resume")
+                        require(validator is None or validator == current_validator,
+                                "Symbol download identity changed during resume")
+                        require(length is None or length == received_end - start + 1,
+                                "Symbol download range length mismatch")
+                        total, expected_end = received_total, received_end + 1
+                    else:
+                        require(response.status == 200, f"Unexpected symbol download status {response.status}")
+                        require(length is None or 0 < length <= MAX_PDB,
+                                "Symbol download exceeded size limit")
+                        # A server may ignore Range or reject If-Range by sending
+                        # a fresh complete body. Never append that body to a prefix.
+                        output.seek(0)
+                        output.truncate()
+                        offset, total, expected_end = 0, length, length
+                    validator = current_validator
+                    while chunk := response.read(1024 * 1024):
+                        require(offset + len(chunk) <= MAX_PDB
+                                and (expected_end is None or offset + len(chunk) <= expected_end),
+                                "Symbol download body exceeds declared size")
+                        output.write(chunk)
+                        offset += len(chunk)
+                    if expected_end is None or offset == expected_end:
+                        if total is None or offset == total:
+                            return
+                        continue
+                    failure = f"short HTTP body: received {offset} of {expected_end} bytes"
+            except urllib.error.HTTPError as error:
+                if error.code not in (408, 429, 500, 502, 503, 504):
+                    raise
+                failure = str(error)
+            except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as error:
+                failure = str(error)
+            failures += 1
+            require(failures < PDB_DOWNLOAD_ATTEMPTS,
+                    f"Symbol download incomplete after {failures} attempts at byte {offset}: {failure}")
+
+
 def acquire_pdb(image: Image, cache: Path, offline: bool):
     target = within(cache.resolve(), f"{image.pdb_name}/{image.pdb_key}/{image.pdb_name}")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -279,12 +351,7 @@ def acquire_pdb(image: Image, cache: Path, offline: bool):
         # A failed download never becomes a valid cache entry or replaces one.
         temporary = target.with_name(target.name + f".{uuid.uuid4().hex}.partial")
         try:
-            with urllib.request.urlopen(url, timeout=45) as response, temporary.open("xb") as output:
-                total = 0
-                while chunk := response.read(1024 * 1024):
-                    total += len(chunk)
-                    require(total <= MAX_PDB, "Symbol download exceeded size limit")
-                    output.write(chunk)
+            download_pdb(url, temporary)
             proof = pdb_identity(temporary)
             require(proof["guid"] == image.identity["pdb_guid"] and
                     proof["dbi_age"] == image.identity["pdb_age"], "Downloaded PDB identity mismatch")

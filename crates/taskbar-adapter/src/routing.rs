@@ -20,6 +20,9 @@ pub(crate) struct BoundView<'a> {
     binding: Rc<Binding>,
 }
 impl<'a> BoundView<'a> {
+    pub(crate) fn window(&self) -> u64 {
+        self.route.window
+    }
     pub(crate) fn interaction_host(&self) -> Result<crate::tray_interaction::Host, String> {
         let mut surfaces = Vec::new();
         for role in [
@@ -178,6 +181,63 @@ pub(crate) fn prepare(
     Ok(session)
 }
 
+/// Probe each requested display and capability while all leases are still
+/// Prepared. Rebuild only the accepted plan before the first property write.
+pub(crate) fn prepare_available(
+    plan: &Plan,
+    views: &[BoundView<'_>],
+    owner: Owner,
+    now: u64,
+) -> Result<(Session, Plan, Vec<String>), String> {
+    let mut accepted = Plan {
+        source: plan.source.clone(),
+        targets: vec![],
+    };
+    let mut notices = Vec::new();
+    for target in &plan.targets {
+        let mut candidate = Plan {
+            source: plan.source.clone(),
+            targets: vec![target.clone()],
+        };
+        if target.models.is_empty() {
+            candidate.source = None;
+        }
+        match prepare(&candidate, views, owner.clone(), now) {
+            Ok(_) => accepted.targets.push(target.clone()),
+            Err(error) => {
+                notices.push(format!("{} 功能检查：{error}", target.route.device));
+                if target.clock && (!target.models.is_empty() || !target.visibility.is_empty()) {
+                    let mut clock = target.clone();
+                    clock.models.clear();
+                    clock.visibility.clear();
+                    let clock_plan = Plan {
+                        source: None,
+                        targets: vec![clock.clone()],
+                    };
+                    if prepare(&clock_plan, views, owner.clone(), now).is_ok() {
+                        accepted.targets.push(clock);
+                        continue;
+                    }
+                    let mut tray = target.clone();
+                    tray.clock = false;
+                    candidate.targets = vec![tray.clone()];
+                    if prepare(&candidate, views, owner.clone(), now).is_ok() {
+                        accepted.targets.push(tray);
+                    }
+                }
+            }
+        }
+    }
+    if !accepted.targets.iter().any(|t| !t.models.is_empty()) {
+        accepted.source = None;
+    }
+    if accepted.targets.is_empty() {
+        return Err(notices.join("；"));
+    }
+    let session = prepare(&accepted, views, owner, now)?;
+    Ok((session, accepted, notices))
+}
+
 /// Only the custom-calendar path uses this entry. Callers that retain the
 /// system clock behavior use prepare/Watchdog::attach without subscriptions.
 /// The returned watchdog is still Prepared; no input is consumed before start.
@@ -200,6 +260,16 @@ pub(crate) fn attach_with_options(
 ) -> Result<crate::watchdog::Watchdog, String> {
     let session = prepare(plan, views, owner, now)?;
     let watchdog = crate::watchdog::Watchdog::attach(session)?;
+    prepare_inputs(&watchdog, plan, views, options, publish)?;
+    Ok(watchdog)
+}
+pub(crate) fn prepare_inputs(
+    watchdog: &crate::watchdog::Watchdog,
+    plan: &Plan,
+    views: &[BoundView<'_>],
+    options: litetray_adapter_protocol::activation::Options,
+    publish: impl Fn(litetray_adapter_protocol::activation::Activation) -> bool + 'static,
+) -> Result<(), String> {
     let mut inputs = Vec::new();
     for target in plan.targets.iter().filter(|target| target.clock) {
         let bound = find(&target.route, views)?;
@@ -212,5 +282,5 @@ pub(crate) fn attach_with_options(
     if !inputs.is_empty() {
         watchdog.prepare_inputs_with_options(inputs, options, publish)?;
     }
-    Ok(watchdog)
+    Ok(())
 }

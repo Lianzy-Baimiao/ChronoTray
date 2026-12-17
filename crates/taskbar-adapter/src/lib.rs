@@ -167,11 +167,22 @@ unsafe fn inspect_request(taskbar: HWND, sender: HWND, data: isize) {
         if pid == 0 || pid != request.host_pid || !same_installation(pid) {
             return;
         }
-        let response = inspect::run(&request.layout, request.nonce);
-        let Ok(bytes) = serde_json::to_vec(&response) else {
-            return;
+        let response = inspect::run(&request.layout, request.nonce, request.adaptive.as_ref());
+        let bytes = match response.encode() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                events::record(
+                    "inspect response failed",
+                    &format!("serialization: {error}"),
+                );
+                return;
+            }
         };
         if bytes.len() > MAX_RESPONSE {
+            events::record(
+                "inspect response failed",
+                &format!("{} bytes exceed limit {MAX_RESPONSE}", bytes.len()),
+            );
             return;
         }
         let reply = COPYDATASTRUCT {
@@ -180,7 +191,8 @@ unsafe fn inspect_request(taskbar: HWND, sender: HWND, data: isize) {
             lpData: bytes.as_ptr() as *mut _,
         };
         let mut result = 0;
-        SendMessageTimeoutW(
+        SetLastError(ERROR_SUCCESS);
+        let sent = SendMessageTimeoutW(
             sender,
             WM_COPYDATA,
             taskbar as usize,
@@ -189,6 +201,18 @@ unsafe fn inspect_request(taskbar: HWND, sender: HWND, data: isize) {
             1000,
             &mut result,
         );
+        let error = GetLastError();
+        if sent == 0 || result != 1 {
+            events::record(
+                "inspect response failed",
+                &format!(
+                    "send={sent}, accepted={result}, win32={error}, bytes={}, receiver_alive={}, send_state={}",
+                    bytes.len(),
+                    IsWindow(sender) != 0,
+                    InSendMessageEx(std::ptr::null())
+                ),
+            );
+        }
     }
 }
 unsafe fn same_installation(pid: u32) -> bool {

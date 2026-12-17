@@ -12,6 +12,8 @@ $adapter=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_taskbar_adapter.dl
 $popupHook=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_popup_hook.dll'
 if(-not(Test-Path -LiteralPath $popupHook)){throw 'Build the complete release workspace; the popup hook DLL is required.'}
 if(-not(Test-Path -LiteralPath $adapter)){throw 'Build the complete release workspace; the adapter DLL is required.'}
+$helper=Join-Path (Split-Path $BinaryPath -Parent) 'LiteTray.Compatibility.exe'
+if(-not(Test-Path -LiteralPath $helper)){throw 'Build the automatic compatibility helper with tools/Build-CompatibilityHelper.ps1 for this binary directory.'}
 $output=if($OutputDirectory){$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)}else{Join-Path $projectRoot 'dist\LiteTray-dev-windows-x64'}
 [IO.Directory]::CreateDirectory($output)|Out-Null
 function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
@@ -25,6 +27,13 @@ function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
 Copy-BinaryIfChanged $BinaryPath (Join-Path $output 'LiteTray.exe')
 Copy-BinaryIfChanged $adapter (Join-Path $output 'litetray_taskbar_adapter.dll')
 Copy-BinaryIfChanged $popupHook (Join-Path $output 'litetray_popup_hook.dll')
+Copy-BinaryIfChanged $helper (Join-Path $output 'LiteTray.Compatibility.exe')
+$licenses = Join-Path (Split-Path $BinaryPath -Parent) 'Compatibility-Licenses'
+if (-not (Test-Path -LiteralPath (Join-Path $licenses 'components.json'))) {
+    throw 'Build the compatibility helper and its bundled license directory before packaging.'
+}
+Copy-Item -LiteralPath $licenses -Destination $output -Recurse -Force
+$licenseFiles = @(Get-ChildItem -LiteralPath $licenses -File | ForEach-Object { 'Compatibility-Licenses/' + $_.Name })
 function Add-ContentNamedDll([string]$Name) {
     # Derive both the name and contents from one read of the packaged source.
     $bytes=[IO.File]::ReadAllBytes((Join-Path $output $Name))
@@ -80,6 +89,8 @@ $documents += @('docs/sandbox-host-check-2026-11-08.md')
 $documents += @('crates/adapter-protocol/profiles/README.md','crates/adapter-protocol/profiles/windows11-26300.9711-x64.json')
 $documents += @('crates/adapter-protocol/profiles/windows11-26300.9818-x64.json','docs/compatibility-9818.md')
 $documents += @('docs/compatibility-8457.md')
+$documents += @('docs/compatibility-26300.10075.md')
+$documents += @('crates/adapter-protocol/profiles/windows11-26300.10075-x64-clock.json')
 $documents += @('crates/adapter-protocol/profiles/windows11-26200.8457-x64.json')
 $documents += @('crates/adapter-protocol/profiles/windows11-26200.8037-x64.json','crates/adapter-protocol/profiles/windows11-26100.1742-x64.json')
 $documents += @('docs/compatibility-next-versions.md','docs/windows11-next-versions-research.md')
@@ -109,7 +120,7 @@ foreach($name in $documents){
     [IO.Directory]::CreateDirectory((Split-Path $destination -Parent))|Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination $destination
 }
-$hashes=foreach($name in (@('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents)){
+$hashes=foreach($name in (@('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll','LiteTray.Compatibility.exe','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents+$licenseFiles)){
     $hash=Get-FileHash -LiteralPath (Join-Path $output $name) -Algorithm SHA256
     $hash.Hash.ToLowerInvariant()+'  '+$name
 }

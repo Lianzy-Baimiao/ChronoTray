@@ -2,6 +2,7 @@
 //! no Windows/process APIs and can validate a request before any native call.
 use serde::{Deserialize, Serialize};
 pub mod activation;
+pub mod adaptive;
 pub mod clock;
 pub mod compatibility;
 pub mod pe;
@@ -172,6 +173,8 @@ pub struct InspectRequest {
     pub receiver: u64,
     pub host_pid: u32,
     pub layout: HostLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adaptive: Option<adaptive::Reference>,
 }
 impl InspectRequest {
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
@@ -187,6 +190,9 @@ impl InspectRequest {
             return Err("任务栏会话身份无效".into());
         }
         request.layout.validate()?;
+        if let Some(adaptive) = &request.adaptive {
+            adaptive.validate()?;
+        }
         Ok(request)
     }
 }
@@ -244,11 +250,29 @@ pub struct InspectResponse {
     pub tray_input: Option<serde_json::Value>,
 }
 impl InspectResponse {
+    /// Keep a bounded failure response when the diagnostic tree cannot be sent.
+    pub fn encode(mut self) -> Result<Vec<u8>, String> {
+        let error = match serde_json::to_vec(&self) {
+            Ok(bytes) if bytes.len() <= MAX_RESPONSE => return Ok(bytes),
+            Ok(bytes) => format!(
+                "任务栏检查报告过大（{} 字节，上限 {} 字节）",
+                bytes.len(),
+                MAX_RESPONSE
+            ),
+            Err(error) => format!("任务栏检查报告序列化失败：{error}"),
+        };
+        self.taskbars.clear();
+        self.tray_input = None;
+        self.error = Some(error.chars().take(1024).collect());
+        serde_json::to_vec(&self).map_err(|error| error.to_string())
+    }
+
     pub fn decode(bytes: &[u8], nonce: u64, pid: u32, tid: u32) -> Result<Self, String> {
         if bytes.is_empty() || bytes.len() > MAX_RESPONSE {
             return Err("任务栏响应尺寸无效".into());
         }
-        let result: Self = serde_json::from_slice(bytes).map_err(|_| "任务栏响应格式无效")?;
+        let result: Self = serde_json::from_slice(bytes)
+            .map_err(|error| format!("任务栏响应格式无效：{error}"))?;
         if result.version != VERSION
             || result.nonce != nonce
             || result.process_id != pid
@@ -377,6 +401,7 @@ mod tests {
             receiver: 8,
             host_pid: 4,
             layout: layout(),
+            adaptive: None,
         };
         let b = serde_json::to_vec(&r).unwrap();
         InspectRequest::decode(&b).unwrap();
@@ -401,5 +426,26 @@ mod tests {
         assert!(InspectResponse::decode(&b, 2, 2, 3).is_err());
         r.changes_applied = true;
         assert!(InspectResponse::decode(&serde_json::to_vec(&r).unwrap(), 1, 2, 3).is_err());
+    }
+
+    #[test]
+    fn oversized_inspection_returns_a_bounded_error_with_the_original_identity() {
+        let response = InspectResponse {
+            version: VERSION,
+            nonce: 19,
+            process_id: 23,
+            thread_id: 29,
+            changes_applied: false,
+            taskbars: vec![],
+            error: None,
+            tray_input: Some(serde_json::Value::String("x".repeat(MAX_RESPONSE))),
+        };
+        let bytes = response.encode().unwrap();
+        assert!(bytes.len() < MAX_RESPONSE);
+        let decoded = InspectResponse::decode(&bytes, 19, 23, 29).unwrap();
+        assert!(decoded.error.unwrap().contains("检查报告过大"));
+        assert!(decoded.taskbars.is_empty());
+        assert!(decoded.tray_input.is_none());
+        assert!(InspectResponse::decode(&bytes, 20, 23, 29).is_err());
     }
 }

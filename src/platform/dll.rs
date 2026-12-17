@@ -131,7 +131,7 @@ fn validate_image(bytes: &[u8]) -> Result<(), String> {
         || bytes.get(pe..pe + 4) != Some(b"PE\0\0")
         || bytes.get(pe + 4..pe + 6) != Some(&[0x64, 0x86])
         || bytes.get(pe + 24..pe + 26) != Some(&[0x0b, 0x02])
-        || !bytes.get(pe + 23).is_some_and(|flags| flags & 0x20 != 0)
+        || bytes.get(pe + 23).is_none_or(|flags| flags & 0x20 == 0)
     {
         return Err("配套 DLL 不是有效的 Windows x64 DLL".into());
     }

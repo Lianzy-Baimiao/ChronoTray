@@ -5,7 +5,7 @@ use crate::{
     config::Config,
     recovery::{Phase, Recovery},
 };
-use chrono::{DateTime, Local, Timelike};
+use chrono::{DateTime, Local};
 use litetray_adapter_protocol::{activation::Activation, clock::Frame};
 use std::{
     cell::{Cell, RefCell},
@@ -13,6 +13,7 @@ use std::{
 };
 
 const RESTORATION_CHECK_MILLIS: u64 = 5000;
+const COMPATIBILITY_RETRY_MILLIS: u64 = 300_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreProgress {
@@ -60,19 +61,34 @@ pub struct ConnectFailure<S> {
 #[derive(Debug)]
 pub struct PreparationFailure {
     pub error: String,
-    pub suspended: bool,
+    kind: PreparationFailureKind,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreparationFailureKind {
+    Temporary,
+    Suspended,
+    Unsupported,
 }
 impl PreparationFailure {
+    pub(crate) fn is_unsupported(&self) -> bool {
+        self.kind == PreparationFailureKind::Unsupported
+    }
     pub fn temporary(error: String) -> Self {
         Self {
             error,
-            suspended: false,
+            kind: PreparationFailureKind::Temporary,
         }
     }
     pub fn suspended(error: String) -> Self {
         Self {
             error,
-            suspended: true,
+            kind: PreparationFailureKind::Suspended,
+        }
+    }
+    pub fn unsupported(error: String) -> Self {
+        Self {
+            error,
+            kind: PreparationFailureKind::Unsupported,
         }
     }
 }
@@ -108,9 +124,11 @@ struct Driver<B: Backend> {
     enabled: bool,
     revision: u64,
     recovery: Recovery,
+    unsupported_modules: bool,
     connection: Option<B::Session>,
     pending: Option<Pending<B::Prepared>>,
     restoration_check_after: Option<u64>,
+    compatibility_check_after: Option<u64>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -120,12 +138,14 @@ pub enum Status {
     Restoring,
     Waiting,
     Suspended,
+    Unsupported,
     RestoreBlocked,
     Busy,
 }
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub enabled: bool,
+    pub clock_enabled: bool,
     pub status: Status,
     pub reason: Option<String>,
 }
@@ -138,6 +158,7 @@ impl Snapshot {
             Status::Restoring => "正在恢复系统时钟…",
             Status::Waiting => "等待重新连接…",
             Status::Suspended => "连续连接失败，已暂停；可点击重试",
+            Status::Unsupported => "自动适配暂未完成，将定时重试",
             Status::RestoreBlocked => "恢复尚未确认，连接已保留；可点击重试恢复",
             Status::Busy => "正在处理连接…",
         };
@@ -169,9 +190,11 @@ impl<B: Backend> Service<B> {
                 weather: None,
                 revision: 0,
                 recovery: Recovery::connecting(now),
+                unsupported_modules: false,
                 connection: None,
                 pending: None,
                 restoration_check_after: None,
+                compatibility_check_after: None,
             })),
             invalidated: Cell::new(false),
             devices_changed: Cell::new(false),
@@ -244,6 +267,8 @@ impl<B: Backend> Service<B> {
         self.with_driver(now, |driver| {
             self.backend.retry();
             driver.revision = driver.revision.wrapping_add(1);
+            driver.unsupported_modules = false;
+            driver.compatibility_check_after = None;
             driver.recovery.retry(now);
             // Never enable a manually disabled service just by retrying restore.
             Ok(())
@@ -304,6 +329,7 @@ impl<B: Backend> Service<B> {
         let Some(driver) = borrow.as_ref() else {
             return Snapshot {
                 enabled: true,
+                clock_enabled: true,
                 status: Status::Busy,
                 reason: None,
             };
@@ -321,12 +347,14 @@ impl<B: Backend> Service<B> {
                 Phase::Running { .. } => Status::Running,
                 Phase::Restoring => Status::Restoring,
                 Phase::Waiting { .. } => Status::Waiting,
+                Phase::Suspended if driver.unsupported_modules => Status::Unsupported,
                 Phase::Suspended => Status::Suspended,
                 Phase::RestoreBlocked => Status::RestoreBlocked,
             }
         };
         Snapshot {
             enabled: driver.enabled,
+            clock_enabled: driver.enabled && driver.config.tray.clock_enabled,
             status,
             reason: if status == Status::Running {
                 driver
@@ -344,17 +372,12 @@ impl<B: Backend> Service<B> {
         let Some(driver) = borrow.as_ref() else {
             return 1000;
         };
-        if !driver.enabled && driver.connection.is_none() {
+        if (!driver.enabled && driver.connection.is_none()) || driver.unsupported_modules {
             return 60_000;
         }
         if matches!(driver.recovery.phase(), Phase::Running { .. }) {
-            let period = if clock::needs_second_ticks(&driver.config.clock) {
-                1000
-            } else {
-                60_000
-            };
-            let elapsed = wall_time.second() * 1000 + wall_time.timestamp_subsec_millis();
-            (period - elapsed % period).clamp(50, 5000)
+            clock::next_tick_millis(clock::needs_second_ticks(&driver.config.clock), wall_time)
+                .min(5000)
         } else {
             1000
         }
@@ -386,6 +409,8 @@ impl<B: Backend> Driver<B> {
     fn restart(&mut self, now: u64, reason: &str) {
         crate::event_log::record("restart", reason);
         self.revision = self.revision.wrapping_add(1);
+        self.unsupported_modules = false;
+        self.compatibility_check_after = None;
         self.restoration_check_after = None;
         self.recovery = if self.connection.is_some() {
             Recovery::restarting(reason)
@@ -434,9 +459,9 @@ impl<B: Backend> Driver<B> {
     }
     fn observe_blocked_restoration(&mut self, now: u64) {
         if self.recovery.phase() != Phase::RestoreBlocked
-            || !self
+            || self
                 .restoration_check_after
-                .is_some_and(|deadline| now >= deadline)
+                .is_none_or(|deadline| now < deadline)
         {
             return;
         }
@@ -452,6 +477,17 @@ impl<B: Backend> Driver<B> {
         }
     }
     fn tick(&mut self, backend: &B, now: u64, wall_time: DateTime<Local>) {
+        if self.enabled
+            && self.unsupported_modules
+            && self.connection.is_none()
+            && self
+                .compatibility_check_after
+                .is_some_and(|deadline| now >= deadline)
+        {
+            // Only disk/symbol preparation failures are retried automatically.
+            // Native faults retain the existing persistent suspension budget.
+            self.restart(now, "重新检查当前系统的自动适配能力");
+        }
         if matches!(self.recovery.phase(), Phase::Running { .. })
             && let Some(connection) = &self.connection
         {
@@ -498,10 +534,17 @@ impl<B: Backend> Driver<B> {
                 let frame =
                     clock::frame_with_weather(&self.config.clock, self.weather.as_ref(), wall_time);
                 let connected = completed
-                    .map_err(|failure| ConnectFailure {
-                        error: failure.error,
-                        suspended: failure.suspended,
-                        pending: None,
+                    .map_err(|failure| {
+                        self.unsupported_modules =
+                            failure.kind == PreparationFailureKind::Unsupported;
+                        self.compatibility_check_after = self
+                            .unsupported_modules
+                            .then(|| now.saturating_add(COMPATIBILITY_RETRY_MILLIS));
+                        ConnectFailure {
+                            error: failure.error,
+                            suspended: failure.kind != PreparationFailureKind::Temporary,
+                            pending: None,
+                        }
                     })
                     .and_then(|prepared| backend.connect(prepared, &frame));
                 match connected {
@@ -937,10 +980,13 @@ mod tests {
     #[test]
     fn tray_can_stay_enabled_when_clock_is_disabled() {
         let (service, native, mut config) = fixture();
+        assert!(service.snapshot().clock_enabled);
         config.tray.clock_enabled = false;
         config.tray.enabled = true;
         service.configure(config.clone(), 0).unwrap();
         connect(&service, &native);
+        assert!(service.snapshot().enabled);
+        assert!(!service.snapshot().clock_enabled);
         config.tray.enabled = false;
         service.configure(config, 10).unwrap();
         assert_eq!(service.snapshot().status, Status::Disabled);
@@ -1248,6 +1294,75 @@ mod tests {
         service.retry(90000).unwrap();
         service.tick(90000, time(90)).unwrap();
         assert_eq!(native.prepared.get(), 4);
+    }
+    #[test]
+    fn unsupported_modules_pause_once_and_recheck_on_request_or_scope_change() {
+        for retry in [true, false] {
+            let (service, native, mut config) = fixture();
+            service.tick(0, time(0)).unwrap();
+            let (_, tx) = native.senders.borrow_mut().pop_front().unwrap();
+            tx.send(Err(PreparationFailure::unsupported(
+                "unknown modules".into(),
+            )))
+            .unwrap();
+            service.tick(1, time(0)).unwrap();
+            assert_eq!(service.snapshot().status, Status::Unsupported);
+            service.invalidate();
+            service.devices_changed();
+            service.tick(90_000, time(90)).unwrap();
+            assert_eq!(native.prepared.get(), 1);
+            assert_eq!(native.connects.get(), 0);
+            assert_eq!(service.snapshot().status, Status::Unsupported);
+            if retry {
+                service.retry(90_001).unwrap();
+            } else {
+                config.tray.scope = crate::config::MonitorScope::Primary;
+                service.configure(config, 90_001).unwrap();
+            }
+            service.tick(90_001, time(90)).unwrap();
+            assert_eq!(service.snapshot().status, Status::Preparing);
+            complete(&native, Ok(()));
+            service.tick(90_002, time(90)).unwrap();
+            assert_eq!(native.prepared.get(), 2);
+            assert_eq!(native.connects.get(), 1);
+            assert_eq!(service.snapshot().status, Status::Running);
+        }
+    }
+    #[test]
+    fn automatic_symbol_retry_is_delayed_and_never_resets_native_suspension() {
+        let (service, native, _) = fixture();
+        service.tick(0, time(0)).unwrap();
+        let (_, tx) = native.senders.borrow_mut().pop_front().unwrap();
+        tx.send(Err(PreparationFailure::unsupported(
+            "symbols temporarily unavailable".into(),
+        )))
+        .unwrap();
+        service.tick(1, time(0)).unwrap();
+        service.tick(COMPATIBILITY_RETRY_MILLIS, time(300)).unwrap();
+        assert_eq!(native.prepared.get(), 1);
+        service
+            .tick(COMPATIBILITY_RETRY_MILLIS + 1, time(300))
+            .unwrap();
+        assert_eq!(native.prepared.get(), 2);
+        complete(&native, Ok(()));
+        service
+            .tick(COMPATIBILITY_RETRY_MILLIS + 2, time(300))
+            .unwrap();
+        assert_eq!(service.snapshot().status, Status::Running);
+
+        let (service, native, _) = fixture();
+        service.tick(0, time(0)).unwrap();
+        let (_, tx) = native.senders.borrow_mut().pop_front().unwrap();
+        tx.send(Err(PreparationFailure::suspended(
+            "native failure budget".into(),
+        )))
+        .unwrap();
+        service.tick(1, time(0)).unwrap();
+        service
+            .tick(COMPATIBILITY_RETRY_MILLIS * 3, time(900))
+            .unwrap();
+        assert_eq!(native.prepared.get(), 1);
+        assert_eq!(service.snapshot().status, Status::Suspended);
     }
     #[test]
     fn persistent_preflight_pause_is_immediate_and_environment_events_cannot_reset_it() {

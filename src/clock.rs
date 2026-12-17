@@ -32,6 +32,13 @@ pub fn needs_second_ticks(config: &ClockConfig) -> bool {
             })
 }
 
+/// Time until the next displayed second or minute. Keep the UI timer at least 50 ms.
+pub fn next_tick_millis(second_ticks: bool, now: DateTime<Local>) -> u32 {
+    let period = if second_ticks { 1000 } else { 60_000 };
+    let elapsed = now.second() * 1000 + now.timestamp_subsec_millis();
+    (period - elapsed % period).max(50)
+}
+
 /// Separate date/time patterns make lower-case `yyyymmdd` unambiguous:
 /// m is a month in the date field, and a minute in the time field.
 /// Upper-case M is always a month. Quoted text and escaped characters are literal.
@@ -289,6 +296,22 @@ fn substitute(template: &str, mut value: impl FnMut(&str) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn next_tick_tracks_wall_clock_boundaries() {
+        use chrono::TimeZone;
+
+        let minute = Local.with_ymd_and_hms(2026, 1, 2, 12, 34, 0).unwrap();
+        assert_eq!(next_tick_millis(false, minute), 60_000);
+        assert_eq!(next_tick_millis(true, minute), 1000);
+
+        let mid = minute + chrono::Duration::milliseconds(49_250);
+        assert_eq!(next_tick_millis(false, mid), 10_750);
+        assert_eq!(next_tick_millis(true, mid), 750);
+
+        let last_ms = minute + chrono::Duration::milliseconds(59_999);
+        assert_eq!(next_tick_millis(false, last_ms), 50);
+        assert_eq!(next_tick_millis(true, last_ms), 50);
+    }
     #[test]
     fn detailed_patterns_reach_the_taskbar_frame() {
         use chrono::TimeZone;

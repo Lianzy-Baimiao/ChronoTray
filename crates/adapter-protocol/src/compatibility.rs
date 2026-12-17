@@ -20,6 +20,9 @@ const PROFILE_BYTES: &[&[u8]] = &[
     include_bytes!("../profiles/windows11-22000.318-x64-clock.json"),
     #[cfg(feature = "compatibility-lab")]
     include_bytes!("../profiles/lab/windows11-28000.3365-x64-notification.json"),
+    // Clock-only profile: both 26300.10075 screen_rect functions changed shape
+    // and stay unreviewed, so the tray module, ABI, purpose and entries are absent.
+    include_bytes!("../profiles/windows11-26300.10075-x64-clock.json"),
     include_bytes!("../profiles/windows11-28000.1-x64-notification.json"),
 ];
 const MAX_PROFILE: usize = 64 * 1024;
@@ -100,6 +103,8 @@ impl ChildInterface {
 #[serde(rename_all = "snake_case")]
 pub enum Topology {
     SystemTrayFrameV1,
+    SystemTrayFrameInTaskbarRepeaterV1,
+    AdaptiveSystemTrayV1,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -472,7 +477,7 @@ fn decode_profiles(sources: &[&[u8]]) -> Result<Vec<Profile>, String> {
 
 /// Validated, embedded evidence only. Registry order is not a compatibility
 /// preference: callers must select an exact module identity, never a default.
-/// Default builds include nine reviewed profiles, including primary-clock-only
+/// Default builds include ten reviewed profiles, including primary-clock-only
 /// support. `compatibility-lab` adds the later 26H1 candidate pending acceptance.
 pub fn profiles() -> Result<&'static [Profile], String> {
     static PROFILES: OnceLock<Result<Vec<Profile>, String>> = OnceLock::new();
@@ -853,6 +858,7 @@ mod tests {
             "windows11-22000.318-x64-clock",
             #[cfg(feature = "compatibility-lab")]
             "windows11-28000.3365-x64-notification",
+            "windows11-26300.10075-x64-clock",
             "windows11-28000.1-x64-notification",
         ];
         assert_eq!(profiles.len(), expected_ids.len());
@@ -868,6 +874,56 @@ mod tests {
             for changed in changed_identities(&profile.taskbar.identity) {
                 assert!(profile_for_taskbar(&changed).is_err());
             }
+        }
+    }
+    /// The 26300.10075 profile is clock-only by construction: both of its
+    /// screen_rect functions changed instruction shape and stay unreviewed, so
+    /// no tray module, ABI, purpose or entry may be claimed for it.
+    #[test]
+    fn promoted_repeater_clock_profile_claims_no_tray_evidence() {
+        let profile = Profile::decode(include_bytes!(
+            "../profiles/windows11-26300.10075-x64-clock.json"
+        ))
+        .unwrap();
+        assert_eq!(profile.id, "windows11-26300.10075-x64-clock");
+        assert!(profile.tray.is_none());
+        assert!(profile.tray_abi.is_none());
+        assert!(profile.tray_geometry.is_none());
+        assert!(profile.tray_entries.is_none());
+        assert!(profile.tray_evidence().unwrap().is_none());
+        assert!(profile.notification_area.is_none());
+        assert_eq!(profile.modules().len(), 2);
+        assert_eq!(
+            profile.taskbar.sha256,
+            "8018ecdb6be4c1bca8f9e3fac57e75447ec24d26bb71d164e4dba18551dd5f5b"
+        );
+        assert_eq!(
+            profile.shell.sha256,
+            "468fa6e94b0e5597c2d7ceabc41438ccfe69c9a9ec106a9ba9a42867561c6dba"
+        );
+        assert_eq!(profile.host.module, profile.taskbar.identity);
+        assert_eq!(profile.host.element_offset, Some(16));
+        assert_eq!(profile.source.recipe, SourceRecipe::XamlExplorerHostChildV1);
+        assert_eq!(profile.source.factory_vtable_rva, Some(8104952));
+        assert_eq!(
+            profile.topology,
+            Topology::SystemTrayFrameInTaskbarRepeaterV1
+        );
+
+        // Adding an ABI without the rest of the tray evidence stays rejected
+        // instead of degrading to a partial or inherited tray recipe.
+        let mut partial = profile.clone();
+        partial.tray_abi = Some(TrayAbi::SystemTrayCoordinatesX64V1);
+        assert!(partial.tray_evidence().is_err());
+        assert!(partial.validate().is_err());
+
+        // Selection remains bound to this one exact taskbar identity.
+        assert_eq!(
+            profile_for_taskbar(&profile.taskbar.identity).unwrap().id,
+            profile.id
+        );
+        for changed in changed_identities(&profile.taskbar.identity) {
+            assert!(profile_for_taskbar(&changed).is_err());
         }
     }
     #[test]
@@ -918,6 +974,7 @@ mod tests {
                 "windows11-22000.318-x64-clock",
                 #[cfg(feature = "compatibility-lab")]
                 "windows11-28000.3365-x64-notification",
+                "windows11-26300.10075-x64-clock",
                 "windows11-28000.1-x64-notification",
             ]
         );

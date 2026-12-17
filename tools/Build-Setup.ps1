@@ -22,6 +22,8 @@ if (-not $CompilerPath -or -not (Test-Path -LiteralPath $CompilerPath)) {
 }
 if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot 'Invoke-Cargo.ps1') -CargoArguments @('build','--workspace','--release','--locked')
+    $helperOutput = if ($BinaryPath) { Split-Path $BinaryPath -Parent } else { Join-Path $projectRoot 'target\release' }
+    & (Join-Path $PSScriptRoot 'Build-CompatibilityHelper.ps1') -OutputDirectory $helperOutput | Out-Null
 }
 $metadataText = & cargo metadata --format-version 1 --no-deps --locked --manifest-path (Join-Path $projectRoot 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Cargo release version.' }
@@ -37,7 +39,7 @@ $executableVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $p
 if ($executableVersion.ProductVersion -ne $version -or $executableVersion.FileVersion -ne $version) {
     throw "The packaged executable version ($($executableVersion.ProductVersion)) does not match Cargo ($version). Rebuild before packaging."
 }
-$names = @('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll')
+$names = @('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll','LiteTray.Compatibility.exe')
 $hashes = @($names | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $payload $_) -Algorithm SHA256).Hash.ToLowerInvariant() })
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
@@ -49,6 +51,7 @@ $output = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresol
 $arguments = @(
     '/Q', "/DPayloadDir=$payload", "/DAppVersion=$version", "/DBuildId=$buildId",
     "/DExeHash=$($hashes[0])", "/DAdapterHash=$($hashes[1])", "/DHookHash=$($hashes[2])",
+    "/DHelperHash=$($hashes[3])",
     "/O$output", (Join-Path $projectRoot 'installer\LiteTray.iss')
 )
 & $CompilerPath @arguments
@@ -67,7 +70,7 @@ $manifest = [ordered]@{
     binaries = [ordered]@{}
 }
 for ($i = 0; $i -lt $names.Count; $i++) { $manifest.binaries[$names[$i]] = $hashes[$i] }
-for ($i = 1; $i -lt $names.Count; $i++) {
+for ($i = 1; $i -le 2; $i++) {
     $contentName=[IO.Path]::GetFileNameWithoutExtension($names[$i])+'.'+$hashes[$i]+'.dll'
     $manifest.binaries[$contentName] = $hashes[$i]
 }

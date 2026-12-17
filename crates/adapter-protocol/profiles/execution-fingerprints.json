@@ -159,6 +159,20 @@
       "role": "tray",
       "sha256": "0614146181123f2e970797576cd8dcb22b735a00733c6dc853eda5d2f39e4c04",
       "fingerprint": "79bc9be8f8a198d0604daf7db0dc0be01acf9e1aaadebbcbc9d3092993312218"
+    },
+    {
+      "profile_id": "windows11-26300.10075-x64-clock",
+      "role": "taskbar",
+      "sha256": "8018ecdb6be4c1bca8f9e3fac57e75447ec24d26bb71d164e4dba18551dd5f5b",
+      "fingerprint": null,
+      "unavailable_reason": "Execution equivalence is not enabled for this clock-only profile; exact image identity only."
+    },
+    {
+      "profile_id": "windows11-26300.10075-x64-clock",
+      "role": "shell",
+      "sha256": "468fa6e94b0e5597c2d7ceabc41438ccfe69c9a9ec106a9ba9a42867561c6dba",
+      "fingerprint": null,
+      "unavailable_reason": "Execution equivalence is not enabled for this clock-only profile; exact image identity only."
     }
   ],
   "schema": 1

@@ -484,6 +484,7 @@ mod tests {
         );
         assert!(entries.iter().filter(|e| e.fingerprint.is_none()).all(|e| {
             (e.profile_id == "windows11-26300.9711-x64"
+                || e.profile_id == "windows11-26300.10075-x64-clock"
                 || cfg!(feature = "compatibility-lab")
                     && e.profile_id == "windows11-28000.3365-x64-notification")
                 && e.unavailable_reason.as_ref().is_some_and(|v| !v.is_empty())

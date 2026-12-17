@@ -442,6 +442,7 @@ fn check(config: &Config, mirror: bool) -> Value {
         selected.tray.show_control_center = false;
         selected.tray.copied_taskbars_only = true;
         selected.clock.width = 0;
+        selected.clock.compact_two_lines = false;
         selected.tray.selected_devices = desktop
             .monitors
             .iter()
@@ -517,8 +518,17 @@ fn check(config: &Config, mirror: bool) -> Value {
                     .iter()
                     .find(|b| b["hwnd"].as_u64() == Some(route.window))
                     .ok_or("副屏任务栏已变化")?;
-                if !bar["text"].as_array().unwrap().iter().any(|t| {
-                    t["name"] == "TimeInnerTextBlock" && t["text"] == frame.text.top
+                let text = bar["text"].as_array().ok_or("副屏文本采样缺失")?;
+                let expected_time = if text
+                    .iter()
+                    .any(|node| node["name"] == "DateInnerTextBlock" && node["visible"] == false)
+                {
+                    format!("{} · {}", frame.text.top, frame.text.bottom)
+                } else {
+                    frame.text.top.clone()
+                };
+                if !text.iter().any(|t| {
+                    t["name"] == "TimeInnerTextBlock" && t["text"] == expected_time
                         || t["name"] == "DateTimeInnerTextBlock"
                             && t["text"] == format!("{}\n{}", frame.text.top, frame.text.bottom)
                 }) {

@@ -345,6 +345,14 @@ pub(crate) fn run() -> Result<Vec<&'static str>, String> {
             watchdog.stop().is_err() && watchdog.state() == State::Restoring,
             "ambiguous live window still blocks Closed",
         )?;
+        require(
+            watchdog.start(frame()).is_err()
+                && watchdog.start_tray().is_err()
+                && watchdog.prepare_inputs(vec![], |_| true).is_err()
+                && heartbeat(&watchdog, &owner).is_err()
+                && watchdog.state() == State::Restoring,
+            "unresolved recovery cannot activate or prepare replacement input",
+        )?;
         drop(marker);
         watchdog.stop()?;
         watchdog.stop()?;
@@ -353,6 +361,7 @@ pub(crate) fn run() -> Result<Vec<&'static str>, String> {
             "resolved identity conflict permits retry",
         )?;
         checks.push("tray_recovery_live_marker_conflict_blocks_then_verified_retry_closes");
+        checks.push("tray_recovery_obligations_block_capability_restart_until_restored");
     }
     Ok(checks)
 }

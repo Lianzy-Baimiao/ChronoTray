@@ -40,7 +40,7 @@ pub struct Session {
     guards: Vec<crate::discovery::LeaseGuard>,
     bindings: Vec<Rc<crate::island::Binding>>,
     guards_prepared: bool,
-    native_sources: Vec<crate::taskbar_source::Source>,
+    native_sources: Vec<Rc<crate::taskbar_source::Source>>,
     interaction: Option<Rc<crate::tray_interaction::Runtime>>,
 }
 impl Session {
@@ -103,8 +103,9 @@ impl Session {
     }
     pub(crate) fn retain_sources(
         &mut self,
-        sources: Vec<crate::taskbar_source::Source>,
+        sources: Vec<Rc<crate::taskbar_source::Source>>,
     ) -> Result<(), String> {
+        // Keep private hosts alive before installing any native callback.
         if self.state != State::Prepared || !self.native_sources.is_empty() {
             return Err("原生宿主只能在准备阶段保存一次".into());
         }

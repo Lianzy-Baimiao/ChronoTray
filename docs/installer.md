@@ -1,8 +1,10 @@
 # Windows 安装包
 
+作者 lianzy
+
 `dist/LiteTray-<版本>-Setup-x64.exe` 为 LiteTray 的 Windows 11 x64 安装程序，文件名包含软件名、版本和架构。默认简体中文，并根据系统语言支持英文；有程序图标、开始菜单入口、可选桌面快捷方式和 Windows“已安装的应用”卸载入口。
 
-默认安装根目录为 `%LOCALAPPDATA%\Programs\LiteTray`，不请求管理员权限。程序及两份配套 DLL 放入 `versions/<版本>-<内容摘要>/`；三个二进制共同决定摘要，减少 Explorer 保留旧 DLL 时升级覆盖失败的情况。重装会逐文件核对 SHA-256，内容一致的文件不覆盖。
+默认安装根目录为 `%LOCALAPPDATA%\Programs\LiteTray`，不请求管理员权限。从 5.18.0 起，主程序、自动适配助手 `LiteTray.Compatibility.exe` 和两份配套 DLL 放入 `versions/<版本>-<内容摘要>/`。四个文件共同决定摘要，以免升级时覆盖 Explorer 仍在使用的 DLL。重装会逐文件核对 SHA-256，内容一致的文件不覆盖。助手的运行时和依赖许可位于安装根目录的 `Compatibility-Licenses`。
 
 每份 DLL 同时带有 `<原文件名>.<完整 SHA256>.dll` 内容命名副本，宿主只从校验通过的副本加载。它与 `LiteTray.exe` 保持同目录；固定名称 DLL 用来确定当前版本的内容。新旧内容使用不同加载路径，避免原路径文件被改名替换后 Windows 仍返回旧映像。安装包预先包含副本，所以只读安装目录也能运行；开发构建缺少副本时会在同目录原子创建，已有内容文件绝不覆盖。删除旧副本前应等待相应宿主进程退出，不能通过修改或替换内容命名文件来更新。
 

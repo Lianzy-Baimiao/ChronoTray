@@ -1,5 +1,15 @@
 # Third-party implementation references
 
+Maintained by lianzy
+
+## Bundled compatibility analyser
+
+`LiteTray.Compatibility.exe` packages the Python runtime, Capstone and pefile
+with PyInstaller. `Compatibility-Licenses/` contains the original license
+texts from the exact build environment, including the PyInstaller bootloader
+exception. `components.json` records their versions. These notices must
+accompany both the portable package and the installer.
+
 The taskbar-host discovery in `crates/taskbar-adapter/src/inspect.rs` follows the
 ITaskListWndSite / GetTaskbarHost discovery approach documented in these MIT
 licensed Windhawk modules, reimplemented in Rust with module identity, section,

@@ -48,10 +48,10 @@ unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *
         };
         let menu = matches!((&*this.cast::<Native>()).data, Data::Menu(_));
         let flyout = menu || matches!((&*this.cast::<Native>()).data, Data::Flyout);
-        if !equal(IID_IUnknown)
-            && !(menu && equal(IID_IMenuFlyout))
-            && !(flyout && [IID_IFlyoutBase, IID_IFlyoutBase6].into_iter().any(equal))
-        {
+        let supported = equal(IID_IUnknown)
+            || (menu && equal(IID_IMenuFlyout))
+            || (flyout && [IID_IFlyoutBase, IID_IFlyoutBase6].into_iter().any(equal));
+        if !supported {
             return E_NOINTERFACE;
         }
         retain(this);

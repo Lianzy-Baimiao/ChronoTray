@@ -1,6 +1,6 @@
 [package]
 name = "litetray"
-version = "5.17.3"
+version = "5.18.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Native Windows taskbar, clock, calendar and weather companion"
@@ -15,8 +15,8 @@ resolver = "3"
 
 [features]
 default = []
-# Includes the later 26H1 notification candidate pending VM acceptance.
-# Nine reviewed profiles, including the 21H2 primary clock, ship by default.
+# Adds the later 26H1 notification candidate pending live acceptance.
+# Ten reviewed profiles, including the 26300.10075 primary clock, ship by default.
 # Release packages always use the default feature set.
 compatibility-lab = ["litetray-adapter-protocol/compatibility-lab"]
 

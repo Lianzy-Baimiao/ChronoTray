@@ -111,13 +111,6 @@ impl Watchdog {
         self.context
             .with_session(|session| session.prepare_interaction(runtime))
     }
-    pub(crate) fn retain_sources(
-        &self,
-        sources: Vec<crate::taskbar_source::Source>,
-    ) -> Result<(), String> {
-        self.context
-            .with_session(|session| session.retain_sources(sources))
-    }
     pub fn attach(session: Session) -> Result<Self, String> {
         unsafe {
             // Establish the timer before touching any properties. Failure to

@@ -267,6 +267,11 @@ impl State {
                 tr("可尝试启用任务栏功能"),
                 tr("先到时钟设置中启用。下方列出了仍需留意的使用限制。"),
             )
+        } else if snapshot.report.native_clock_unsupported() {
+            (
+                tr("启用后将自动适配"),
+                tr("程序会分析当前系统并逐项尝试启用。实际结果可在时钟设置中查看。"),
+            )
         } else if ready(Feature::ClockAppearance) {
             (
                 tr("可以先试用任务栏时钟"),
@@ -336,7 +341,7 @@ fn feature_status(report: Option<&Report>, feature: Feature) -> &'static str {
                 "仍需实测"
             }
         }
-        FeatureStatus::UnsupportedModules => "暂不支持",
+        FeatureStatus::UnsupportedModules => "待自动适配",
         FeatureStatus::MissingModules => "缺少系统组件",
         FeatureStatus::InspectionFailed => "未能确认",
     })
@@ -353,7 +358,9 @@ fn limitation_text(key: &str) -> &'static str {
 fn feature_note(report: Option<&Report>, feature: Feature) -> &'static str {
     if let Some(item) = feature_result(report, feature) {
         match item.status {
-            FeatureStatus::UnsupportedModules => return tr("当前任务栏版本还没有适配。"),
+            FeatureStatus::UnsupportedModules => {
+                return tr("启用时会自动分析当前系统，检查通过的功能将继续运行。");
+            }
             FeatureStatus::MissingModules => {
                 return tr("未找到所需的 Windows 文件，请稍后重新检查。");
             }
@@ -505,7 +512,7 @@ fn details_text(snapshot: &Snapshot) -> String {
             lines.push(tr(match module.status {
                 inventory::ModuleStatus::Missing => "处理建议：确认系统组件完整，完成 Windows 更新后重新检测。",
                 inventory::ModuleStatus::InvalidImage | inventory::ModuleStatus::ReadFailed => "处理建议：模块读取或结构核验失败；完成系统更新后重新检测，并保留报告中的具体错误。",
-                _ => "处理建议：此模块需要新的实现模板；导出报告可提供身份与失败原因。各功能是否可用以上方检查结果为准。",
+                _ => "此模块尚无内置记录。启用时会获取匹配符号并自动分析，运行结果可在时钟设置中查看。",
             }).into());
         }
     }
@@ -686,7 +693,10 @@ impl App {
                     Feature::ClockAppearance,
                 )
                 .is_some_and(|item| item.status == FeatureStatus::DiskMatchedLiveCheckRequired);
-            let primary = if can_try_clock {
+            let desktop_clock_available = !state.busy
+                && state.error.is_none()
+                && snapshot.is_some_and(|s| s.report.native_clock_unsupported());
+            let primary = if can_try_clock || desktop_clock_available {
                 CLOCK_SETTINGS
             } else if state.busy || state.error.is_some() || snapshot.is_none() {
                 CHECK

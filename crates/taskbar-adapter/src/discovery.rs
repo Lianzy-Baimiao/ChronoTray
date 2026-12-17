@@ -1,6 +1,6 @@
 //! Taskbar-scoped role discovery. Native references never leave this STA.
-//! Production entry requires the exact known frame; isolated checks enter
-//! the shared panel reader using a real Grid/StackPanel they created locally.
+//! Production entry requires a verified XAML root and an unambiguous native
+//! frame. Isolated checks use real Grid/StackPanel controls they created locally.
 use crate::{
     clock::ClockLease,
     property::same_object,
@@ -108,34 +108,26 @@ impl View {
             clock_tree,
         })
     }
-    /// Only this entry is used for a native TaskbarHost root. It deliberately
-    /// has no fallback to recursive substring/name matching.
+    /// Only this entry is used for a native TaskbarHost root. Adaptive discovery
+    /// still requires exact native frame/panel identities inside that same root.
     pub(crate) fn discover(
         root: &Object,
         topology: litetray_adapter_protocol::compatibility::Topology,
     ) -> Result<Self, String> {
-        let litetray_adapter_protocol::compatibility::Topology::SystemTrayFrameV1 = topology;
-        let frames = children(root)?
-            .into_iter()
-            .filter_map(|node| match node.class_name() {
-                Ok(class) if class == "SystemTray.SystemTrayFrame" => Some(Ok(node)),
-                Ok(_) => None,
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if frames.len() != 1 {
-            return Err("未找到唯一的 SystemTray.SystemTrayFrame 直接子控件".into());
-        }
-        let mut panels = Vec::new();
-        for node in children(&frames[0])? {
-            if name(&node)? == "SystemTrayFrameGrid" {
-                panels.push(node);
-            }
-        }
-        if panels.len() != 1 {
-            return Err("未找到唯一的 SystemTrayFrameGrid 直接子控件".into());
-        }
-        let panel = panels.pop().expect("exactly one panel");
+        let panel = if topology
+            == litetray_adapter_protocol::compatibility::Topology::AdaptiveSystemTrayV1
+        {
+            adaptive_panel(root)?
+        } else {
+            // A recognized module can acquire new XAML wrappers without an
+            // ABI change. Fall back inside the same verified root, retaining
+            // the native class, uniqueness and bounded-snapshot checks.
+            profile_panel(root, topology).or_else(|profile_error| {
+                adaptive_panel(root).map_err(|adaptive_error| {
+                    format!("已知托盘路径检查：{profile_error}；自适应托盘检查：{adaptive_error}")
+                })
+            })?
+        };
         if !same_object(&xaml::root_content(&panel)?, root)? {
             return Err("托盘容器不属于给定的 XamlRoot".into());
         }
@@ -347,6 +339,60 @@ impl View {
         }
         Ok(pairs)
     }
+}
+fn profile_panel(
+    root: &Object,
+    topology: litetray_adapter_protocol::compatibility::Topology,
+) -> Result<Object, String> {
+    let path = topology::frame_path(topology, &name(root)?, &root.class_name()?)?;
+    let mut frame = root.clone();
+    for step in path {
+        let mut nodes = children(&frame)?;
+        let identities = nodes
+            .iter()
+            .map(|node| Ok((name(node)?, node.class_name()?)))
+            .collect::<Result<Vec<_>, String>>()?;
+        frame = nodes.remove(step.select(&identities)?);
+    }
+    let mut panels = Vec::new();
+    for node in children(&frame)? {
+        if name(&node)? == "SystemTrayFrameGrid" {
+            panels.push(node);
+        }
+    }
+    if panels.len() != 1 {
+        return Err("未找到唯一的 SystemTrayFrameGrid 直接子控件".into());
+    }
+    Ok(panels.pop().expect("exactly one panel"))
+}
+fn adaptive_panel(root: &Object) -> Result<Object, String> {
+    let (tree, objects) = adaptive_snapshot(root)?;
+    Ok(objects[topology::adaptive_panel(&tree.elements, tree.truncated)?].clone())
+}
+/// Shared with isolated native-control checks. This only collects a bounded
+/// snapshot. Production frame and panel authorization stays in adaptive_panel.
+pub(crate) fn adaptive_snapshot(root: &Object) -> Result<(xaml::Tree, Vec<Object>), String> {
+    if !same_object(&xaml::root_content(root)?, root)? {
+        return Err("自适应托盘发现必须从实际 XamlRoot.Content 开始".into());
+    }
+    let mut objects: Vec<Object> = Vec::new();
+    let tree = xaml::walk(root.clone(), |node, info| {
+        // The diagnostic walker permits unreadable display metadata. A native
+        // selection must not silently omit a frame whose identity read failed.
+        if name(node)? != info.name || node.class_name()? != info.class_name {
+            return Err("自适应托盘快照中的控件身份读取不一致".into());
+        }
+        let object = node.query(&IID_IUnknown)?;
+        if objects.iter().any(|old| old.raw() == object.raw()) {
+            return Err("自适应托盘快照出现重复控件或循环引用".into());
+        }
+        objects.push(object);
+        Ok(())
+    })?;
+    if !same_object(&xaml::root_content(root)?, root)? {
+        return Err("自适应托盘快照期间 XAML 根已变化".into());
+    }
+    Ok((tree, objects))
 }
 impl LeaseGuard {
     pub(crate) fn validate(&self) -> Result<(), String> {

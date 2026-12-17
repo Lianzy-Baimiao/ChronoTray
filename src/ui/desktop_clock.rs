@@ -1,0 +1,786 @@
+//! Ordinary LiteTray windows for displaying the saved clock when the taskbar
+//! implementation is unavailable. All HWNDs and GDI resources belong to this UI thread.
+use super::*;
+use litetray::platform::volume;
+use litetray_adapter_protocol::activation::{Input, Options};
+use litetray_adapter_protocol::clock::{Alignment, Frame, Style};
+use std::collections::hash_map::Entry;
+
+const CLASS: &str = "LiteTray.DesktopClock.1";
+pub(super) const ACTIVATE: u32 = WM_APP + 40;
+const CHECK_FOREGROUND: usize = 1;
+
+#[derive(Default)]
+pub(super) struct DesktopClocks {
+    windows: HashMap<String, ClockWindow>,
+}
+
+impl DesktopClocks {
+    pub(super) fn is_empty(&self) -> bool {
+        self.windows.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.windows.clear();
+    }
+
+    pub(super) fn anchor(&self, sender: HWND) -> Option<popup::Rect> {
+        self.windows
+            .values()
+            .find(|window| window.hwnd == sender)
+            .and_then(|window| window_bounds(window.hwnd))
+    }
+
+    pub(super) unsafe fn sync(
+        &mut self,
+        owner: HWND,
+        config: &config::Config,
+        monitors: &monitors::Snapshot,
+        frame: &Frame,
+        dark: bool,
+    ) -> Result<(), String> {
+        frame.validate()?;
+        let selected = monitors::resolve(&config.tray, monitors);
+        let options = Options {
+            volume_scroll: config.clock.volume_scroll,
+            volume_mute: config.clock.volume_mute,
+            ..Options::default()
+        };
+        self.windows.retain(|device, _| {
+            selected
+                .devices
+                .iter()
+                .any(|id| monitors::same_id(device, id))
+        });
+        for device in selected.devices {
+            let Some(display) = monitors
+                .displays
+                .iter()
+                .find(|m| monitors::same_id(&m.device, &device))
+            else {
+                continue;
+            };
+            let window = match self.windows.entry(device.to_ascii_lowercase()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    entry.insert(unsafe { ClockWindow::create(owner, display)? })
+                }
+            };
+            unsafe {
+                window.update(frame, dark, display, options)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct ClockWindow {
+    hwnd: HWND,
+    // The window procedure borrows this stable allocation. Drop destroys the
+    // window synchronously, before releasing its data or selected fonts.
+    state: Box<RefCell<ClockState>>,
+}
+
+impl Drop for ClockWindow {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+impl ClockWindow {
+    unsafe fn create(owner: HWND, display: &monitors::Display) -> Result<Self, String> {
+        unsafe {
+            let class = wide(CLASS);
+            let instance = GetModuleHandleW(null());
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(clock_proc),
+                hInstance: instance,
+                hCursor: LoadCursorW(null_mut(), IDC_HAND),
+                lpszClassName: class.as_ptr(),
+                ..Default::default()
+            };
+            if RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(format!("注册独立时钟窗口失败（{}）", GetLastError()));
+            }
+            // The tool remains visible when settings are minimized. Normal
+            // maximized windows stay below it and it has no taskbar button.
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                class.as_ptr(),
+                null(),
+                WS_POPUP,
+                display.work[0],
+                display.work[1],
+                1,
+                1,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            if hwnd.is_null() {
+                return Err(format!("创建独立时钟窗口失败（{}）", GetLastError()));
+            }
+            let state = Box::new(RefCell::new(ClockState {
+                owner,
+                display: display.rect,
+                options: Options::default(),
+                frame: None,
+                fonts: None,
+                dark: false,
+            }));
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (&raw const *state) as isize);
+            let window = Self { hwnd, state };
+            // Visibility must track app switches even when the clock format
+            // updates only once a minute. DestroyWindow removes this timer.
+            if SetTimer(hwnd, CHECK_FOREGROUND, 250, None) == 0 {
+                return Err("无法启动独立时钟全屏检测".into());
+            }
+            Ok(window)
+        }
+    }
+
+    unsafe fn update(
+        &self,
+        frame: &Frame,
+        dark: bool,
+        display: &monitors::Display,
+        options: Options,
+    ) -> Result<(), String> {
+        unsafe {
+            let work = display.work;
+            let monitor = MonitorFromPoint(
+                POINT {
+                    x: work[0],
+                    y: work[1],
+                },
+                MONITOR_DEFAULTTONEAREST,
+            );
+            let (mut dpi, mut dpi_y) = (96, 96);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) < 0 {
+                dpi = GetDpiForWindow(self.hwnd).max(96);
+            }
+            let mut state = self.state.borrow_mut();
+            state.display = display.rect;
+            state.options = options;
+            let metrics_changed = state
+                .frame
+                .as_ref()
+                .is_none_or(|old| old.style != frame.style)
+                || state.fonts.as_ref().is_none_or(|fonts| fonts.dpi != dpi);
+            let text_changed = state
+                .frame
+                .as_ref()
+                .is_none_or(|old| old.text != frame.text);
+            if metrics_changed {
+                state.fonts = Some(ClockFonts::new(&frame.style, dpi));
+            }
+            if metrics_changed || text_changed {
+                let dc = GetDC(self.hwnd);
+                if dc.is_null() {
+                    return Err("无法测量独立时钟".into());
+                }
+                state.fonts.as_mut().unwrap().measure(dc, frame);
+                ReleaseDC(self.hwnd, dc);
+            }
+            let repaint = metrics_changed || text_changed || state.dark != dark;
+            if repaint {
+                state.frame = Some(frame.clone());
+                state.dark = dark;
+            }
+            let fonts = state.fonts.as_ref().unwrap();
+            let height = fonts.heights.iter().sum::<i32>() + pixels(8, dpi);
+            let rect = corner_rect(work, fonts.width, height, dpi)?;
+            drop(state);
+            // Setting a title and moving a window synchronously dispatch
+            // messages. The paint state must be ready before either call.
+            if text_changed {
+                let title = [frame.text.top.as_str(), frame.text.bottom.as_str()]
+                    .into_iter()
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\r\n");
+                SetWindowTextW(self.hwnd, wide(&title).as_ptr());
+            }
+            if repaint {
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+            if window_bounds(self.hwnd) != Some(rect) {
+                if SetWindowPos(
+                    self.hwnd,
+                    null_mut(),
+                    rect.left,
+                    rect.top,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                ) == 0
+                {
+                    return Err(format!("定位独立时钟失败（{}）", GetLastError()));
+                }
+                InvalidateRect(self.hwnd, null(), 0);
+            }
+            update_visibility(self.hwnd, display.rect, GetForegroundWindow());
+            Ok(())
+        }
+    }
+}
+
+fn pixels(dip: i32, dpi: u32) -> i32 {
+    (dip * dpi as i32 + 48) / 96
+}
+
+fn corner_rect(
+    [left, top, right, bottom]: [i32; 4],
+    width: i32,
+    height: i32,
+    dpi: u32,
+) -> Result<popup::Rect, String> {
+    let area = popup::Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    area.validate()?;
+    let margin = pixels(4, dpi)
+        .min((right - left) / 4)
+        .min((bottom - top) / 4);
+    let w = width.clamp(1, right - left - margin);
+    let h = height.clamp(1, bottom - top - margin);
+    Ok(popup::Rect {
+        left: right - margin - w,
+        top: bottom - margin - h,
+        right: right - margin,
+        bottom: bottom - margin,
+    })
+}
+
+struct ClockState {
+    owner: HWND,
+    display: [i32; 4],
+    options: Options,
+    frame: Option<Frame>,
+    fonts: Option<ClockFonts>,
+    dark: bool,
+}
+
+fn window_bounds(hwnd: HWND) -> Option<popup::Rect> {
+    let mut r = RECT::default();
+    unsafe {
+        (GetWindowRect(hwnd, &mut r) != 0).then_some(popup::Rect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        })
+    }
+}
+
+fn volume_input(msg: u32, w: WPARAM, options: Options) -> Option<Input> {
+    let input = match msg {
+        WM_MOUSEWHEEL => Input::VolumeWheel(i32::from((w >> 16) as i16)),
+        WM_MBUTTONUP => Input::VolumeMute,
+        _ => return None,
+    };
+    options.allows(input).then_some(input)
+}
+
+unsafe fn update_visibility(hwnd: HWND, screen: [i32; 4], foreground: HWND) {
+    unsafe {
+        let visible = !fullscreen_covers(foreground, screen);
+        if (IsWindowVisible(hwnd) != 0) != visible {
+            ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+}
+
+unsafe fn fullscreen_covers(foreground: HWND, [left, top, right, bottom]: [i32; 4]) -> bool {
+    unsafe {
+        if foreground.is_null()
+            || foreground == GetShellWindow()
+            || foreground == GetDesktopWindow()
+            || IsIconic(foreground) != 0
+            || IsWindowVisible(foreground) == 0
+        {
+            return false;
+        }
+        // Client bounds exclude the invisible resizing frame of a maximized
+        // app. A maximized, framed window on an auto-hide taskbar still keeps
+        // its caption; a borderless full-screen window covers the whole screen.
+        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+        if IsZoomed(foreground) != 0 && style & WS_CAPTION == WS_CAPTION {
+            return false;
+        }
+        let mut name = [0u16; 32];
+        let len = GetClassNameW(foreground, name.as_mut_ptr(), name.len() as i32) as usize;
+        if ["Progman", "WorkerW"]
+            .iter()
+            .any(|class| name[..len].iter().copied().eq(class.encode_utf16()))
+        {
+            return false;
+        }
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        if GetClientRect(foreground, &mut client) == 0
+            || ClientToScreen(foreground, &mut origin) == 0
+        {
+            return false;
+        }
+        origin.x <= left
+            && origin.y <= top
+            && origin.x.saturating_add(client.right) >= right
+            && origin.y.saturating_add(client.bottom) >= bottom
+    }
+}
+
+struct ClockFonts {
+    dpi: u32,
+    handles: [HFONT; 2],
+    width: i32,
+    heights: [i32; 2],
+}
+
+impl Drop for ClockFonts {
+    fn drop(&mut self) {
+        for font in self.handles {
+            unsafe {
+                DeleteObject(font);
+            }
+        }
+    }
+}
+
+impl ClockFonts {
+    unsafe fn new(style: &Style, dpi: u32) -> Self {
+        let handles = [&style.top_style, &style.bottom_style].map(|line| {
+            let size = line.font_size.unwrap_or(style.font_size) as i32;
+            unsafe {
+                make_font(
+                    pixels(size, dpi),
+                    400,
+                    line.font_family.as_deref().unwrap_or(&style.font_family),
+                )
+            }
+        });
+        Self {
+            dpi,
+            handles,
+            width: 0,
+            heights: [0; 2],
+        }
+    }
+
+    unsafe fn measure(&mut self, dc: HDC, frame: &Frame) {
+        unsafe {
+            let mut widest = 0;
+            let mut heights = [0; 2];
+            for (index, line) in [&frame.text.top, &frame.text.bottom]
+                .into_iter()
+                .enumerate()
+            {
+                if !line.is_empty() {
+                    let old = SelectObject(dc, self.handles[index]);
+                    let utf16 = wide(line);
+                    let mut size = SIZE::default();
+                    GetTextExtentPoint32W(dc, utf16.as_ptr(), (utf16.len() - 1) as i32, &mut size);
+                    SelectObject(dc, old);
+                    widest = widest.max(size.cx);
+                    heights[index] =
+                        size.cy + pixels(i32::from(!frame.style.compact_two_lines) * 2, self.dpi);
+                }
+            }
+            self.width = if frame.style.width == 0 {
+                (widest + pixels(20, self.dpi)).max(pixels(40, self.dpi))
+            } else {
+                pixels(frame.style.width as i32, self.dpi)
+            };
+            self.heights = heights;
+        }
+    }
+}
+
+impl ClockState {
+    unsafe fn paint(&self, hwnd: HWND, dc: HDC) {
+        unsafe {
+            let (Some(frame), Some(fonts)) = (&self.frame, &self.fonts) else {
+                return;
+            };
+            let mut rect = RECT::default();
+            GetClientRect(hwnd, &mut rect);
+            let buffer = design::PaintBuffer::new(dc, rect);
+            let dc = buffer.as_ref().map_or(dc, |b| b.dc);
+            let theme = design::Theme::new(self.dark);
+            design::fill(dc, rect, theme.surface);
+            let padding = pixels(8, fonts.dpi);
+            let mut y = (rect.bottom - fonts.heights.iter().sum::<i32>()) / 2;
+            for (index, (line, style, color)) in [
+                (
+                    &frame.text.top,
+                    &frame.style.top_style,
+                    &frame.style.top_color,
+                ),
+                (
+                    &frame.text.bottom,
+                    &frame.style.bottom_style,
+                    &frame.style.bottom_color,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let bounds = RECT {
+                    left: padding,
+                    top: y,
+                    right: rect.right - padding,
+                    bottom: y + fonts.heights[index],
+                };
+                let align = match style.alignment.unwrap_or(frame.style.alignment) {
+                    Alignment::Left => DT_LEFT,
+                    Alignment::Center => DT_CENTER,
+                    _ => DT_RIGHT,
+                };
+                design::text(
+                    dc,
+                    line,
+                    bounds,
+                    fonts.handles[index],
+                    text_color(color.as_deref(), theme),
+                    align | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                );
+                y = bounds.bottom;
+            }
+            if GetFocus() == hwnd {
+                InflateRect(&mut rect, -1, -1);
+                DrawFocusRect(dc, &rect);
+            }
+        }
+    }
+}
+
+fn text_color(color: Option<&str>, theme: design::Theme) -> u32 {
+    let Some(hex) = color.and_then(|value| value.strip_prefix('#')) else {
+        return theme.text;
+    };
+    if theme.high_contrast {
+        return theme.text;
+    }
+    let Ok(value) = u32::from_str_radix(hex, 16) else {
+        return theme.text;
+    };
+    let rgb = rgb((value >> 16) & 255, (value >> 8) & 255, value & 255);
+    if hex.len() == 8 {
+        design::blend(theme.surface, rgb, ((value >> 24) * 100 + 127) / 255)
+    } else {
+        rgb
+    }
+}
+
+unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        let state = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>)
+            .as_ref()
+            .and_then(|state| state.try_borrow().ok());
+        match msg {
+            WM_MOUSEWHEEL | WM_MBUTTONUP => {
+                if let Some(state) = state
+                    && let Some(input) = volume_input(msg, w, state.options)
+                    && let Some(anchor) = window_bounds(hwnd)
+                    && volume::dispatch(input, state.owner as usize, anchor)
+                {
+                    return 0;
+                }
+                DefWindowProcW(hwnd, msg, w, l)
+            }
+            WM_LBUTTONUP | BM_CLICK | WM_KEYDOWN
+                if msg != WM_KEYDOWN
+                    || (matches!(w as u16, VK_RETURN | VK_SPACE) && l & (1 << 30) == 0) =>
+            {
+                if let Some(state) = state {
+                    PostMessageW(state.owner, ACTIVATE, hwnd as WPARAM, 0);
+                }
+                0
+            }
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_TIMER if w == CHECK_FOREGROUND => {
+                if let Some(state) = state.filter(|state| state.frame.is_some()) {
+                    update_visibility(hwnd, state.display, GetForegroundWindow());
+                }
+                0
+            }
+            WM_PAINT | WM_PRINTCLIENT => {
+                let mut paint = PAINTSTRUCT::default();
+                let dc = if msg == WM_PAINT {
+                    BeginPaint(hwnd, &mut paint)
+                } else {
+                    w as HDC
+                };
+                if let Some(state) = state {
+                    state.paint(hwnd, dc);
+                }
+                if msg == WM_PAINT {
+                    EndPaint(hwnd, &paint);
+                }
+                0
+            }
+            WM_ERASEBKGND => 1,
+            WM_SETFOCUS | WM_KILLFOCUS | WM_THEMECHANGED | WM_SETTINGCHANGE => {
+                InvalidateRect(hwnd, null(), 0);
+                DefWindowProcW(hwnd, msg, w, l)
+            }
+            // The clock switch owns lifetime for all selected monitors.
+            WM_CLOSE => 0,
+            WM_NCDESTROY => {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                DefWindowProcW(hwnd, msg, w, l)
+            }
+            _ => DefWindowProcW(hwnd, msg, w, l),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wheel_and_mute_follow_independent_saved_options() {
+        for scroll in [false, true] {
+            for mute in [false, true] {
+                let options = Options {
+                    volume_scroll: scroll,
+                    volume_mute: mute,
+                    ..Options::default()
+                };
+                for delta in [i16::MIN, -120, -30, 0, 30, 120, i16::MAX] {
+                    // Modifier flags belong to the low word.
+                    let w = (usize::from(delta as u16) << 16) | 8;
+                    assert_eq!(
+                        volume_input(WM_MOUSEWHEEL, w, options),
+                        (scroll && delta != 0).then_some(Input::VolumeWheel(i32::from(delta))),
+                    );
+                }
+                assert_eq!(
+                    volume_input(WM_MBUTTONUP, 0, options),
+                    mute.then_some(Input::VolumeMute)
+                );
+                for msg in [WM_MBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_KEYDOWN] {
+                    assert_eq!(volume_input(msg, 0, options), None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn placement_stays_inside_negative_and_small_work_areas() {
+        for dpi in [96, 120, 144, 192] {
+            for work in [[-1920, -1080, 0, -48], [-2, -1, -1, 0], [24, 40, 60, 88]] {
+                let r = corner_rect(work, pixels(600, dpi), pixels(80, dpi), dpi).unwrap();
+                assert!(r.left >= work[0] && r.top >= work[1]);
+                assert!(r.right <= work[2] && r.bottom <= work[3]);
+                r.validate().unwrap();
+            }
+        }
+        assert!(corner_rect([10, 0, 0, 80], 12, 12, 96).is_err());
+    }
+
+    #[test]
+    fn clock_windows_follow_display_selection_update_text_route_input_and_close() {
+        super::super::visual_checks::on_isolated_desktop(|| unsafe {
+            let owner = CreateWindowExW(
+                0,
+                wide("STATIC").as_ptr(),
+                null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!owner.is_null());
+            let display = |device: &str, primary, work| monitors::Display {
+                device: device.to_owned(),
+                primary,
+                rect: work,
+                work,
+                targets: vec![],
+            };
+            let mut snapshot = monitors::Snapshot {
+                displays: vec![
+                    display("primary", true, [0, 0, 900, 600]),
+                    display("second", false, [-900, -100, 0, 500]),
+                ],
+                warnings: vec![],
+            };
+            let mut frame = clock::frame(&Default::default(), "", Local::now());
+            frame.text.top = "12:34:56".into();
+            frame.text.bottom = "Calendar".into();
+            frame.style.width = 160;
+            let mut clocks = DesktopClocks::default();
+            let mut config = config::Config::default();
+            let foreground = GetForegroundWindow();
+            clocks
+                .sync(owner, &config, &snapshot, &frame, false)
+                .unwrap();
+            assert_eq!(clocks.windows.len(), 2);
+            let primary = clocks.windows["primary"].hwnd;
+            let second = clocks.windows["second"].hwnd;
+            assert_ne!(IsWindowVisible(primary), 0);
+            assert_eq!(GetForegroundWindow(), foreground);
+            let style = GetWindowLongW(primary, GWL_EXSTYLE) as u32;
+            assert_ne!(style & WS_EX_TOPMOST, 0);
+            assert_ne!(style & WS_EX_TOOLWINDOW, 0);
+            assert_ne!(style & WS_EX_NOACTIVATE, 0);
+            assert_eq!(style & WS_EX_APPWINDOW, 0);
+            assert_eq!(window_text(primary), "12:34:56\r\nCalendar");
+            // Compare actual WM_PRINTCLIENT glyphs against blank lines of the
+            // same height and width. A title-only or all-black window fails.
+            let capture = || {
+                let path = std::env::temp_dir()
+                    .join(format!("litetray-clock-pixels-{}.bmp", std::process::id()));
+                super::super::visual_checks::write_window(primary, &path);
+                let bmp = std::fs::read(&path).unwrap();
+                std::fs::remove_file(path).unwrap();
+                bmp
+            };
+            let capture_text = capture();
+            let mut blank = frame.clone();
+            blank.text.top = " ".into();
+            blank.text.bottom = " ".into();
+            clocks
+                .sync(owner, &config, &snapshot, &blank, false)
+                .unwrap();
+            let capture_blank = capture();
+            assert_eq!(capture_text.len(), capture_blank.len());
+            let width = i32::from_le_bytes(capture_text[18..22].try_into().unwrap()) as usize;
+            let height = -i32::from_le_bytes(capture_text[22..26].try_into().unwrap()) as usize;
+            let mut changed = [0, 0];
+            for (index, (pixel, blank_pixel)) in capture_text[54..]
+                .chunks_exact(4)
+                .zip(capture_blank[54..].chunks_exact(4))
+                .enumerate()
+            {
+                if pixel[..3] != blank_pixel[..3] {
+                    changed[usize::from(index / width >= height / 2)] += 1;
+                }
+            }
+            assert!(
+                changed.iter().all(|&count| count >= 12),
+                "clock glyph pixels per line: {changed:?}"
+            );
+            clocks
+                .sync(owner, &config, &snapshot, &frame, false)
+                .unwrap();
+            assert!(clocks.anchor(second).unwrap().right <= 0);
+            assert!(clocks.anchor(owner).is_none());
+            let mut activation = MSG::default();
+            for (message, key) in [
+                (WM_LBUTTONUP, 0),
+                (WM_KEYDOWN, VK_RETURN),
+                (WM_KEYDOWN, VK_SPACE),
+            ] {
+                SendMessageW(second, message, usize::from(key), 0);
+                assert_ne!(
+                    PeekMessageW(&mut activation, owner, ACTIVATE, ACTIVATE, PM_REMOVE),
+                    0
+                );
+                assert_eq!(activation.wParam, second as usize);
+            }
+            SendMessageW(second, WM_KEYDOWN, VK_RETURN.into(), 1 << 30);
+            assert_eq!(
+                PeekMessageW(&mut activation, owner, ACTIVATE, ACTIVATE, PM_REMOVE),
+                0
+            );
+            let before = clocks.anchor(primary).unwrap();
+            snapshot.displays.swap(0, 1);
+            config.tray.scope = MonitorScope::Primary;
+            frame.text.top = "12:34:57".into();
+            frame.text.bottom.clear();
+            frame.style.width = 220;
+            clocks
+                .sync(owner, &config, &snapshot, &frame, true)
+                .unwrap();
+            assert_eq!(clocks.windows.len(), 1);
+            assert_eq!(clocks.windows["primary"].hwnd, primary);
+            assert_eq!(IsWindow(second), 0);
+            assert!(clocks.anchor(second).is_none());
+            let after = clocks.anchor(primary).unwrap();
+            assert_eq!(before.right, after.right);
+            assert!(after.left < before.left && after.top > before.top);
+            assert_eq!(window_text(primary), "12:34:57");
+            assert_eq!(GetForegroundWindow(), foreground);
+            clocks.clear();
+            assert!(clocks.is_empty());
+            assert_eq!(IsWindow(primary), 0);
+            assert!(clocks.anchor(primary).is_none());
+            DestroyWindow(owner);
+        });
+    }
+
+    #[test]
+    fn maximized_apps_keep_the_clock_and_fullscreen_only_hides_the_covered_screen() {
+        super::super::visual_checks::on_isolated_desktop(|| unsafe {
+            let screen = [0, 0, 900, 600];
+            let other = [-900, 0, 0, 600];
+            let foreground = GetForegroundWindow();
+            let window = |style, height| {
+                CreateWindowExW(
+                    0,
+                    wide("STATIC").as_ptr(),
+                    null(),
+                    style,
+                    0,
+                    0,
+                    900,
+                    height,
+                    null_mut(),
+                    null_mut(),
+                    GetModuleHandleW(null()),
+                    null(),
+                )
+            };
+            let app = window(WS_OVERLAPPEDWINDOW, 600);
+            let fullscreen = window(WS_POPUP, 600);
+            let maximized = window(WS_POPUP, 552);
+            for hwnd in [app, fullscreen, maximized] {
+                assert!(!hwnd.is_null());
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            let clock = ClockWindow::create(
+                app,
+                &monitors::Display {
+                    device: "primary".into(),
+                    primary: true,
+                    rect: screen,
+                    work: [0, 0, 900, 552],
+                    targets: vec![],
+                },
+            )
+            .unwrap();
+            // A framed window or a borderless maximized window has client
+            // content smaller than the screen. Neither suppresses the clock.
+            for office in [app, maximized] {
+                assert!(!fullscreen_covers(office, screen));
+                update_visibility(clock.hwnd, screen, office);
+                assert_ne!(IsWindowVisible(clock.hwnd), 0);
+            }
+            assert!(fullscreen_covers(fullscreen, screen));
+            update_visibility(clock.hwnd, screen, fullscreen);
+            assert_eq!(IsWindowVisible(clock.hwnd), 0);
+            assert!(!fullscreen_covers(fullscreen, other));
+            update_visibility(clock.hwnd, other, fullscreen);
+            assert_ne!(IsWindowVisible(clock.hwnd), 0);
+            assert_eq!(GetForegroundWindow(), foreground);
+            drop(clock);
+            for hwnd in [maximized, fullscreen, app] {
+                DestroyWindow(hwnd);
+            }
+        });
+    }
+}

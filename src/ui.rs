@@ -5,6 +5,7 @@ mod calendar;
 mod compatibility;
 mod dashboard;
 mod design;
+mod desktop_clock;
 mod forecast;
 mod holiday_data;
 mod icons;
@@ -173,6 +174,8 @@ struct App {
     panel_cache: Vec<HWND>,
     panel: HWND,
     preview: Option<Rc<clock_preview::Preview>>,
+    desktop_clocks: desktop_clock::DesktopClocks,
+    desktop_clock_error: Option<String>,
     taskbar: Option<Rc<taskbar_clock::Service>>,
     pending_activation: Option<litetray_adapter_protocol::activation::Activation>,
     children: Vec<HWND>,
@@ -362,6 +365,8 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
+            desktop_clocks: Default::default(),
+            desktop_clock_error: None,
             taskbar: Some(Rc::new(taskbar_clock::service(
                 hwnd,
                 config.clone(),
@@ -836,11 +841,13 @@ impl App {
     }
     unsafe fn combo(&mut self, items: &[&str], index: usize, id: u16, x: i32, y: i32, w: i32) {
         unsafe {
+            // Keep the requested dropdown height while inserting rows. Automatic
+            // integral-height sizing repeats native layout for each added item.
             let hwnd = self.control(
                 "COMBOBOX",
                 "",
                 id,
-                WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
+                WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32 | CBS_NOINTEGRALHEIGHT as u32,
                 x,
                 y,
                 w,
@@ -1051,7 +1058,7 @@ impl App {
                     widgets::caption_font(caption, self.dpi);
                     y += 28;
                     for &page in pages {
-                        self.button(PAGES[page], NAV + page as u16, 16, y, 190);
+                        self.button(PAGES[page], NAV + page as u16, 16, y, 196);
                         y += 36;
                     }
                     y += 10;
@@ -1565,9 +1572,11 @@ impl App {
                 return layout_changed;
             }
             self.monitor_snapshot = snapshot;
+            self.sync_desktop_clocks();
             if self.page == 2 {
                 self.render();
             }
+            self.schedule_tick();
             layout_changed
         }
     }
@@ -1623,28 +1632,77 @@ impl App {
             }
             self.next_weather = Instant::now();
             self.start_weather(true);
+            self.schedule_tick();
             Ok(())
         }
     }
+    fn clock_weather(&self) -> Option<&weather::WeatherResult> {
+        self.weather.as_ref().filter(|result| {
+            self.saved.weather.enabled
+                && result.weather.as_ref().is_none_or(|w| {
+                    w.city == self.saved.weather.city
+                        && w.latitude == self.saved.weather.latitude
+                        && w.longitude == self.saved.weather.longitude
+                })
+        })
+    }
+
+    fn clock_enabled(&self) -> bool {
+        self.taskbar
+            .as_ref()
+            .map(|service| service.snapshot())
+            .filter(|state| state.status != litetray::taskbar_service::Status::Busy)
+            .map_or(self.saved.tray.clock_enabled, |state| state.clock_enabled)
+    }
+
+    unsafe fn sync_desktop_clocks(&mut self) {
+        use litetray::taskbar_service::Status;
+        let snapshot = self.taskbar.as_ref().map(|service| service.snapshot());
+        if snapshot
+            .as_ref()
+            .is_some_and(|state| state.status == Status::Busy)
+        {
+            return;
+        }
+        // Runtime disable still applies if persisting the preference failed.
+        if !snapshot.is_some_and(|state| state.clock_enabled && state.status == Status::Unsupported)
+        {
+            self.desktop_clocks.clear();
+            self.desktop_clock_error = None;
+            return;
+        }
+        let frame =
+            clock::frame_with_weather(&self.saved.clock, self.clock_weather(), Local::now());
+        self.desktop_clock_error = unsafe {
+            self.desktop_clocks.sync(
+                self.hwnd,
+                &self.saved,
+                &self.monitor_snapshot,
+                &frame,
+                self.dark(),
+            )
+        }
+        .err();
+    }
+
+    fn desktop_clock_message(&self) -> &'static str {
+        if self.desktop_clock_error.is_some() {
+            "独立时钟显示失败，请在时钟设置中查看详情。"
+        } else if self.desktop_clocks.is_empty() {
+            "所选屏幕当前不可用，可在多屏托盘设置中更改显示范围。"
+        } else {
+            "独立时钟显示在所选屏幕的任务栏上方，点击可打开 LiteTray 日历。"
+        }
+    }
+
     unsafe fn update_views(&mut self) {
         #[cfg(test)]
         let _timing = navigation_timing::scope(navigation_timing::Phase::UpdateViews);
         unsafe {
             agenda::tick(self.field(agenda::ID));
             self.update_clock_samples();
-            let weather = self
-                .saved
-                .weather
-                .enabled
-                .then_some(self.weather.as_ref())
-                .flatten()
-                .filter(|r| {
-                    r.weather.as_ref().is_none_or(|w| {
-                        w.city == self.saved.weather.city
-                            && w.latitude == self.saved.weather.latitude
-                            && w.longitude == self.saved.weather.longitude
-                    })
-                });
+            self.sync_desktop_clocks();
+            let weather = self.clock_weather();
             if self.page == 0 {
                 self.update_home_clock_controls();
                 dashboard::update(
@@ -1681,8 +1739,28 @@ impl App {
                                 | litetray::taskbar_service::Status::Busy
                         )),
                     );
-                    EnableWindow(self.field(213), i32::from(self.saved.tray.clock_enabled));
-                    let status = state.text();
+                    set_text(
+                        self.field(213),
+                        if state.status == litetray::taskbar_service::Status::Unsupported
+                            && state.clock_enabled
+                        {
+                            "关闭独立时钟"
+                        } else {
+                            "恢复系统时钟"
+                        },
+                    );
+                    EnableWindow(self.field(213), i32::from(state.clock_enabled));
+                    let status = if state.status == litetray::taskbar_service::Status::Unsupported
+                        && state.clock_enabled
+                    {
+                        let message = tr(self.desktop_clock_message());
+                        match self.desktop_clock_error.as_ref().or(state.reason.as_ref()) {
+                            Some(reason) => format!("{message}\r\n{reason}"),
+                            None => message.to_owned(),
+                        }
+                    } else {
+                        state.text()
+                    };
                     if self.taskbar_status.as_ref() != Some(&status) {
                         self.taskbar_status = Some(status.clone());
                         self.set_status(status);
@@ -1831,14 +1909,17 @@ impl App {
         unsafe {
             let visible = IsWindowVisible(self.hwnd) != 0
                 || self.panel_cache.iter().any(|&p| IsWindowVisible(p) != 0)
+                || !self.desktop_clocks.is_empty()
                 || self.preview.as_ref().is_some_and(|p| p.visible());
-            let interval = if visible
-                && (clock::needs_second_ticks(&self.draft.clock)
-                    || clock::needs_second_ticks(&self.saved.clock))
-            {
-                1000
+            let now = Local::now();
+            let interval = if visible {
+                clock::next_tick_millis(
+                    clock::needs_second_ticks(&self.draft.clock)
+                        || clock::needs_second_ticks(&self.saved.clock),
+                    now,
+                )
             } else {
-                60000
+                60_000
             };
             // An existing native preview owns a leased clock session even
             // while hidden; keep updates within its heartbeat budget.
@@ -1848,7 +1929,7 @@ impl App {
                 interval
             };
             let interval = if let Some(service) = &self.taskbar {
-                interval.min(service.tick_millis(Local::now()))
+                interval.min(service.tick_millis(now))
             } else {
                 interval
             };
@@ -2220,7 +2301,7 @@ impl App {
                         .taskbar
                         .as_ref()
                         .map(|service| service.snapshot().status);
-                    match settings::home_clock_action(self.saved.tray.clock_enabled, state) {
+                    match settings::home_clock_action(self.clock_enabled(), state) {
                         settings::HomeClockAction::Enable => self.enable_home_clock(),
                         settings::HomeClockAction::Restore => {
                             self.command(213);
@@ -2517,29 +2598,27 @@ impl App {
                     let _ = std::fs::create_dir_all(config::data_dir());
                     open_target(&config::data_dir().to_string_lossy());
                 }
-                504 => {
-                    if !self.diagnostics_busy {
-                        self.diagnostics_busy = true;
-                        self.set_status(if i18n::english() {
-                            "Exporting compatibility diagnostics…"
-                        } else {
-                            "正在导出兼容性诊断…"
-                        });
-                        let path = config::data_dir().join("diagnostics.json");
-                        let tray = self.saved.tray.clone();
-                        let sender = self.tx.clone();
-                        let window = self.hwnd as usize;
-                        thread::spawn(move || {
-                            let result = diagnostics::export(&tray)
-                                .and_then(|report| {
-                                    serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())
-                                })
-                                .and_then(|bytes| config::atomic_write(&path, &bytes))
-                                .map(|_| path);
-                            let _ = sender.send(Event::Diagnostics(result));
-                            PostMessageW(window as HWND, WM_RESULT, 0, 0);
-                        });
-                    }
+                504 if !self.diagnostics_busy => {
+                    self.diagnostics_busy = true;
+                    self.set_status(if i18n::english() {
+                        "Exporting compatibility diagnostics…"
+                    } else {
+                        "正在导出兼容性诊断…"
+                    });
+                    let path = config::data_dir().join("diagnostics.json");
+                    let tray = self.saved.tray.clone();
+                    let sender = self.tx.clone();
+                    let window = self.hwnd as usize;
+                    thread::spawn(move || {
+                        let result = diagnostics::export(&tray)
+                            .and_then(|report| {
+                                serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())
+                            })
+                            .and_then(|bytes| config::atomic_write(&path, &bytes))
+                            .map(|_| path);
+                        let _ = sender.send(Event::Diagnostics(result));
+                        PostMessageW(window as HWND, WM_RESULT, 0, 0);
+                    });
                 }
                 OPEN_RELEASE => {
                     let link = if let Some(UpdateStatus::Available(r)) = &self.update {
@@ -2863,6 +2942,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     app.command(209);
                     Some(0)
                 }
+                desktop_clock::ACTIVATE => {
+                    if let Some(anchor) = app.desktop_clocks.anchor(w as HWND) {
+                        app.show_panel_at(anchor);
+                    }
+                    Some(0)
+                }
                 WM_COPYDATA => {
                     use litetray_adapter_protocol::activation::{EVENT_TAG, MAX_EVENT};
                     if l == 0 || app.pending_activation.is_some() {
@@ -3032,6 +3117,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         || app.preview.is_some()
                     {
                         app.update_views();
+                    } else {
+                        // The disk check can finish while every UI surface is hidden.
+                        app.sync_desktop_clocks();
                     }
                     if Instant::now() >= app.next_weather {
                         app.start_weather(false);
@@ -3136,6 +3224,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(0)
                 }
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => {
+                    if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
+                        SetTimer(hwnd, 2, 500, None);
+                    }
                     design::invalidate_theme();
                     {
                         let fields = app.input_snapshot();

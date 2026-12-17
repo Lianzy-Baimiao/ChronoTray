@@ -302,9 +302,11 @@ pub(crate) fn walk(
             };
             visit(&node, &info)?;
             elements.push(info);
-            // Application task buttons are unrelated to the tray. Avoid collecting
-            // app titles and do not let their large trees consume the inspection budget.
-            if !in_tray && (name == "TaskbarFrameRepeater" || class_name.contains("TaskList")) {
+            // New taskbars place the tray inside TaskbarFrameRepeater. Traverse
+            // that container while excluding unrelated application-button trees.
+            if !in_tray
+                && litetray_adapter_protocol::topology::unrelated_taskbar_branch(&class_name)
+            {
                 continue;
             }
             let mut count = 0;

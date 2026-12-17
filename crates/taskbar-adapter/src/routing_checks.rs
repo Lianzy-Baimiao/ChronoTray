@@ -335,6 +335,7 @@ pub(crate) fn run(owner: Owner, frame: Frame) -> Result<Vec<&'static str>, Strin
         "empty session cannot activate",
     )?;
     checks.push("routing_empty_session_cannot_activate");
+    checks.extend(available_capability_checks(owner.clone(), frame.clone())?);
     checks.extend(binding_checks(owner.clone(), frame.clone())?);
     checks.extend(interactive_routing_checks(owner.clone(), frame.clone())?);
     checks.extend(runtime_guard_checks(owner.clone(), frame.clone())?);
@@ -349,6 +350,235 @@ struct GuardFixture {
     routes: [Route; 2],
     source: ModelFixture,
     target: ModelFixture,
+}
+fn available_capability_checks(owner: Owner, frame: Frame) -> Result<Vec<&'static str>, String> {
+    let mut checks = Vec::new();
+    {
+        let fixture = GuardFixture::new(owner.clone(), frame.clone())?;
+        let missing = ModelFixture::new(owner.clone(), frame.clone(), MARKUP)?;
+        let control = fixture.target.find("ControlCenterButton")?;
+        set_context(
+            &fixture.source.find("ControlCenterButton")?,
+            "Available source",
+        )?;
+        set_context(&control, "Existing target")?;
+        let original = read(&control, &Field::DataContext.property()?)?;
+        let routes = [
+            fixture.routes[0].clone(),
+            fixture.routes[1].clone(),
+            route(&missing, true, "C"),
+        ];
+        let views = [
+            BoundView::capture(
+                routes[0].clone(),
+                &fixture.source_view,
+                fixture.source.source()?,
+            )?,
+            BoundView::capture(
+                routes[1].clone(),
+                &fixture.target_view,
+                fixture.target.source()?,
+            )?,
+        ];
+        let plan = Plan::build(&routes, &["B".into(), "C".into()], options())?;
+        let (session, accepted, notices) =
+            routing::prepare_available(&plan, &views, owner.clone(), unsafe { GetTickCount64() })?;
+        require(
+            accepted.targets.len() == 1
+                && accepted.targets[0].route == routes[1]
+                && accepted.targets[0].clock
+                && !accepted.targets[0].models.is_empty()
+                && notices.iter().any(|notice| notice.contains('C'))
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == "Original time"
+                && !visible(&control)?,
+            "missing target preserves the other target without preparation writes",
+        )?;
+        let watchdog = Watchdog::attach(session)?;
+        watchdog.start(frame.clone())?;
+        require(
+            text(&fixture.target.find("TimeInnerTextBlock")?)? == frame.text.top
+                && visible(&control)?
+                && text(&missing.find("TimeInnerTextBlock")?)? == "Original time"
+                && !equal_optional(
+                    read(&control, &Field::DataContext.property()?)?.as_ref(),
+                    original.as_ref(),
+                )?,
+            "accepted target applies its clock and model while omitted target remains untouched",
+        )?;
+        checks.push("routing_available_target_survives_other_missing_target");
+        watchdog.stop()?;
+        require(
+            watchdog.state() == State::Closed
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == "Original time"
+                && !visible(&control)?
+                && equal_optional(
+                    read(&control, &Field::DataContext.property()?)?.as_ref(),
+                    original.as_ref(),
+                )?,
+            "normal exit restores every accepted clock model and visibility original",
+        )?;
+        checks.push("routing_available_session_exit_restores_exact_originals");
+
+        let plan = Plan::build(&routes, &["B".into()], options())?;
+        let (session, accepted, notices) =
+            routing::prepare_available(&plan, &views[1..], owner.clone(), unsafe {
+                GetTickCount64()
+            })?;
+        require(
+            accepted.source.is_none()
+                && accepted.targets.len() == 1
+                && accepted.targets[0].clock
+                && accepted.targets[0].models.is_empty()
+                && accepted.targets[0].visibility.is_empty()
+                && !notices.is_empty(),
+            "missing tray source retains an independent target clock",
+        )?;
+        let watchdog = Watchdog::attach(session)?;
+        watchdog.start(frame.clone())?;
+        require(
+            text(&fixture.target.find("TimeInnerTextBlock")?)? == frame.text.top
+                && !visible(&control)?
+                && equal_optional(
+                    read(&control, &Field::DataContext.property()?)?.as_ref(),
+                    original.as_ref(),
+                )?,
+            "clock fallback does not borrow a tray source or change its models",
+        )?;
+        watchdog.stop()?;
+        checks.push("routing_missing_tray_source_preserves_target_clock");
+    }
+    {
+        let fixture = GuardFixture::new(owner.clone(), frame.clone())?;
+        set_visible(&fixture.target.find("ClockText")?, false)?;
+        fixture.target.layout()?;
+        let view = View::from_panel(&fixture.target.find("SystemTrayFrameGrid")?)?;
+        let views = [
+            BoundView::capture(
+                fixture.routes[0].clone(),
+                &fixture.source_view,
+                fixture.source.source()?,
+            )?,
+            BoundView::capture(fixture.routes[1].clone(), &view, fixture.target.source()?)?,
+        ];
+        let plan = Plan::build(&fixture.routes, &["B".into()], options())?;
+        let (session, accepted, notices) =
+            routing::prepare_available(&plan, &views, owner.clone(), unsafe { GetTickCount64() })?;
+        require(
+            accepted.targets.len() == 1
+                && !accepted.targets[0].clock
+                && !accepted.targets[0].models.is_empty()
+                && !notices.is_empty(),
+            "unavailable clock retains usable tray surfaces",
+        )?;
+        let watchdog = Watchdog::attach(session)?;
+        watchdog.start_tray()?;
+        require(
+            visible(&fixture.target.find("ControlCenterButton")?)?
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == "Original time",
+            "tray fallback activates independently of clock text",
+        )?;
+        watchdog.stop()?;
+        require(
+            !visible(&fixture.target.find("ControlCenterButton")?)?,
+            "tray fallback restores",
+        )?;
+        checks.push("routing_unavailable_clock_preserves_usable_tray");
+    }
+    {
+        let markup = MARKUP.replace("ControlCenterButton", "FutureControlCenter");
+        let fixture = ModelFixture::new(owner.clone(), frame.clone(), &markup)?;
+        let view = View::from_panel(&fixture.find("SystemTrayFrameGrid")?)?;
+        let route = route(&fixture, false, "A");
+        let views = [BoundView::capture(route.clone(), &view, fixture.source()?)?];
+        let mut selected = options();
+        selected.control_center = false;
+        let plan = Plan::build(&[route], &["A".into()], selected)?;
+        let (session, accepted, notices) =
+            routing::prepare_available(&plan, &views, owner.clone(), unsafe { GetTickCount64() })?;
+        require(
+            accepted.source.is_none()
+                && accepted.targets.len() == 1
+                && accepted.targets[0].clock
+                && accepted.targets[0].visibility.is_empty()
+                && !notices.is_empty(),
+            "missing primary visibility role retains usable primary clock",
+        )?;
+        let watchdog = Watchdog::attach(session)?;
+        watchdog.start(frame.clone())?;
+        require(
+            text(&fixture.find("TimeInnerTextBlock")?)? == frame.text.top,
+            "primary clock fallback applies",
+        )?;
+        watchdog.stop()?;
+        require(
+            text(&fixture.find("TimeInnerTextBlock")?)? == "Original time",
+            "primary clock fallback restores",
+        )?;
+        checks.push("routing_missing_visibility_role_preserves_primary_clock");
+    }
+    {
+        let fixture = GuardFixture::new(owner.clone(), frame.clone())?;
+        let views = [
+            BoundView::capture(
+                fixture.routes[0].clone(),
+                &fixture.source_view,
+                fixture.source.source()?,
+            )?,
+            BoundView::capture(
+                fixture.routes[1].clone(),
+                &fixture.target_view,
+                fixture.target.source()?,
+            )?,
+        ];
+        let mut selected = options();
+        selected.tray = false;
+        let plan = Plan::build(&fixture.routes, &["A".into(), "B".into()], selected)?;
+        let (session, accepted, notices) =
+            routing::prepare_available(&plan, &views, owner.clone(), unsafe { GetTickCount64() })?;
+        require(
+            notices.is_empty(),
+            "both available clocks require no fallback",
+        )?;
+        let watchdog = Watchdog::attach(session)?;
+        let mut inputs = vec![
+            fixture
+                .source
+                .input("ClockText", fixture.routes[0].window)?,
+            fixture
+                .target
+                .input("ClockText", fixture.routes[1].window)?,
+        ];
+        inputs[1].island = std::ptr::null_mut();
+        require(
+            watchdog.prepare_inputs(inputs, |_| true).is_err()
+                && watchdog.state() == State::Closed
+                && watchdog.input_probe(fixture.routes[0].window).is_err()
+                && watchdog.start(frame.clone()).is_err()
+                && text(&fixture.source.find("TimeInnerTextBlock")?)? == "Original time"
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == "Original time",
+            "partial native input preparation restores before a new fallback session",
+        )?;
+        drop(watchdog);
+        let session = routing::prepare(&accepted, &views, owner.clone(), unsafe {
+            GetTickCount64()
+        })?;
+        let watchdog = Watchdog::attach(session)?;
+        watchdog.start(frame.clone())?;
+        require(
+            text(&fixture.source.find("TimeInnerTextBlock")?)? == frame.text.top
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == frame.text.top
+                && watchdog.input_probe(fixture.routes[0].window).is_err(),
+            "fresh session starts both clocks after failed input cleanup",
+        )?;
+        watchdog.stop()?;
+        require(
+            text(&fixture.source.find("TimeInnerTextBlock")?)? == "Original time"
+                && text(&fixture.target.find("TimeInnerTextBlock")?)? == "Original time",
+            "fallback session restores both originals",
+        )?;
+        checks.push("routing_input_prepare_failure_restores_before_clock_fallback");
+    }
+    Ok(checks)
 }
 fn binding_checks(owner: Owner, frame: Frame) -> Result<Vec<&'static str>, String> {
     use crate::island::Binding;
