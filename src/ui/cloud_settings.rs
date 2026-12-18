@@ -139,15 +139,15 @@ impl App {
                 wide(tr("留空沿用已保存的凭据")).as_ptr() as isize,
             );
             self.button("测试连接", TEST, x, 295, 142);
-            self.button("清除凭据", FORGET, x + 154, 295, 154);
-            self.divider(x, 354, w);
-            self.section("同步内容", x, 377, w);
+            self.button("清除凭据", FORGET, x + 154, 295, 180);
+            self.divider(x, 346, w);
+            self.section("同步内容", x, 362, w);
             self.check(
                 "事项、待办、生日、纪念日、倒数日和闹钟",
                 c.cloud.entries,
                 ENTRIES,
                 x,
-                416,
+                396,
                 w,
             );
             self.check(
@@ -155,21 +155,21 @@ impl App {
                 c.cloud.preferences,
                 PREFERENCES,
                 x,
-                452,
+                430,
                 w,
             );
-            self.label("首次同步会合并事项，已有的云端设置优先。", x, 495, w, 38);
-            self.divider(x, 538, w);
+            self.label("首次同步会合并事项，已有的云端设置优先。", x, 468, w, 38);
+            self.divider(x, 510, w);
             self.check(
                 "自动同步 · 每 5 分钟",
                 c.cloud.automatic,
                 AUTOMATIC,
                 x,
-                565,
+                531,
                 w - 192,
             );
-            self.button("立即同步", SYNC, x + w - 170, 562, 170);
-            self.control("STATIC", "", MESSAGE, SS_LEFT as u32, x, 611, w, 48);
+            self.button("立即同步", SYNC, x + w - 170, 528, 170);
+            self.control("STATIC", "", MESSAGE, SS_LEFT as u32, x, 574, w, 44);
             self.refresh_cloud();
         }
     }
