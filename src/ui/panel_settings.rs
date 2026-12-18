@@ -187,6 +187,7 @@ struct Canvas {
     frame: Option<(PanelContent, i32, i32, design::PaintBuffer)>,
     content: PanelContent,
     stacked: bool,
+    preview_bounds: RECT,
     regions: [Option<RECT>; ROWS as usize],
     editable: bool,
 }
@@ -275,6 +276,13 @@ unsafe extern "system" fn canvas_proc(
             match msg {
                 WM_LBUTTONDOWN => {
                     let Some(from) = canvas_row(hwnd, x, y) else {
+                        let mut preview = false;
+                        with_canvas(hwnd, |canvas| {
+                            preview = contains(canvas.preview_bounds, x, y);
+                        });
+                        if preview {
+                            return DefSubclassProc(hwnd, msg, w, l);
+                        }
                         return interface::drag_background(hwnd, l);
                     };
                     SetFocus(hwnd);
@@ -348,22 +356,21 @@ impl App {
         }
     }
 
-    pub(super) unsafe fn create_canvas(
-        &mut self,
-        c: &Config,
-        x: i32,
-        y: i32,
-        width: i32,
-        height: i32,
-    ) {
+    /// Both editors share the same inset as page::finish. Use the actual
+    /// viewport so navigation position and font scale also affect the preview.
+    pub(super) unsafe fn create_canvas(&mut self, c: &Config, width: i32) -> i32 {
         unsafe {
+            let mut viewport = RECT::default();
+            GetClientRect(self.page_host, &mut viewport);
+            let height =
+                (viewport.bottom * 96 / interface::layout_dpi(self.dpi) as i32 - 40).max(566);
             let button = self.control(
                 "BUTTON",
                 "打开实际预览",
                 PREVIEW,
                 WS_TABSTOP | BS_OWNERDRAW as u32,
-                x,
-                y,
+                224,
+                80,
                 width,
                 height,
             );
@@ -372,6 +379,7 @@ impl App {
                 frame: None,
                 content: c.interface.panel_content,
                 stacked: c.interface.calendar_layout == CalendarLayout::Stacked,
+                preview_bounds: RECT::default(),
                 regions: [None; ROWS as usize],
                 editable: self.page == settings::PANEL,
             }));
@@ -379,6 +387,7 @@ impl App {
             if SetWindowSubclass(button, Some(canvas_proc), CANVAS_ID, ptr as usize) == 0 {
                 drop(Box::from_raw(ptr));
             }
+            height
         }
     }
     pub(super) unsafe fn update_canvas(&self) {
@@ -403,13 +412,15 @@ impl App {
     pub(super) unsafe fn panel_settings(&mut self, c: &Config, width: i32) {
         unsafe {
             let total = width - 260;
-            let half = (total * 36 / 100).clamp(304, 364);
+            let half = (total * 39 / 100).clamp(320, 416);
             let left = 224 + total - half;
-            self.create_canvas(c, 224, 80, total - half - 28, 566);
+            let height = self.create_canvas(c, total - half - 28);
+            let extra = (height - 566).min(144);
+            let modules_end = extra * 2 / 3;
             self.section("弹层模块", left, 86, half - 144);
             self.button("恢复默认", RESET, left + half - 138, 80, 138);
             for (row, item) in c.interface.panel_content.0.iter().enumerate() {
-                let y = 132 + row as i32 * 46;
+                let y = 132 + row as i32 * (46 * 6 + modules_end) / 6;
                 let index = row as u16;
                 self.check(
                     name(item.module),
@@ -446,25 +457,33 @@ impl App {
                     EnableWindow(button, enabled as i32);
                 }
             }
-            self.divider(left, 414, half);
-            self.label("排列方式", left, 444, half - 174, 26);
+            self.divider(left, 414 + modules_end, half);
+            let layout_y = 438 + extra * 3 / 4;
+            self.label("排列方式", left, layout_y + 6, half - 174, 26);
             self.combo(
                 &["左右布局", "上下布局"],
                 c.interface.calendar_layout as usize,
                 LAYOUT,
                 left + half - 166,
-                438,
+                layout_y,
                 166,
             );
-            self.divider(left, 496, half);
-            self.section("月份视图", left, 518, half);
-            self.check("日期格显示农历", c.clock.show_lunar, 204, left, 564, half);
+            self.divider(left, 496 + extra * 5 / 6, half);
+            self.section("月份视图", left, 518 + extra * 5 / 6, half);
+            self.check(
+                "日期格显示农历",
+                c.clock.show_lunar,
+                204,
+                left,
+                564 + extra * 11 / 12,
+                half,
+            );
             self.check(
                 "悬停日期显示黄历",
                 c.clock.show_almanac,
                 220,
                 left,
-                608,
+                608 + extra,
                 half,
             );
         }
@@ -640,9 +659,9 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
             }
             let layout = Layout::arrange(content, canvas.stacked);
             let w = r.right - r.left;
-            let h = r.bottom - r.top - s(40);
-            let scale = ((w - s(24)) as f64 / layout.width as f64)
-                .min((h - s(24)) as f64 / layout.height as f64)
+            let h = r.bottom - r.top - s(34);
+            let scale = ((w - s(14)) as f64 / layout.width as f64)
+                .min((h - s(14)) as f64 / layout.height as f64)
                 .min(dpi as f64 / 96.);
             let px = |n: i32| (n as f64 * scale).round() as i32;
             let left = r.left + (w - px(layout.width)) / 2;
@@ -713,7 +732,11 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
                 design::rounded(dc, line, t.accent, t.accent, s(3));
             }
             let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
-            let caption = design::rect(r.left, r.top + h - s(2), w, s(30));
+            let caption = design::rect(r.left, border.bottom + s(4), w, s(30));
+            canvas.preview_bounds = RECT {
+                bottom: caption.bottom,
+                ..border
+            };
             design::text(
                 dc,
                 if let Some(drag) = gesture {

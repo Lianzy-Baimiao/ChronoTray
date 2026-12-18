@@ -4227,6 +4227,31 @@ fn home_clock_labels_follow_language_and_saved_disabled_choice() {
 }
 
 #[test]
+fn appearance_preview_opens_the_flyout_on_mouse_click() {
+    on_isolated_desktop(|| unsafe {
+        let profile = proxy_checks::Profile::new();
+        let mut app = app_for_check(true, 120, &profile.directory.join("agenda.json"));
+        app.page = appearance_settings::PAGE;
+        app.render();
+        ShowWindow(app.hwnd, SW_SHOW);
+        app.prewarm_canvas();
+        let preview = app.field(appearance_settings::PREVIEW);
+        let mut rect = RECT::default();
+        assert_ne!(GetClientRect(preview, &mut rect), 0);
+        let point = (((rect.bottom / 2) << 16) | (rect.right / 2)) as isize;
+        STATE.with(|state| *state.borrow_mut() = Some(app));
+        SendMessageW(preview, WM_LBUTTONDOWN, 1, point);
+        assert_eq!(GetCapture(), preview);
+        SendMessageW(preview, WM_LBUTTONUP, 0, point);
+        let mut app = STATE.with(|state| state.borrow_mut().take().unwrap());
+        assert_ne!(IsWindowVisible(app.panel), 0);
+        DestroyWindow(app.panel);
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+    });
+}
+
+#[test]
 fn preview_margins_match_settings_surface() {
     on_isolated_desktop(|| unsafe {
         let profile = proxy_checks::Profile::new();
@@ -4252,6 +4277,10 @@ fn preview_margins_match_settings_surface() {
                     let preview = app.field(appearance_settings::PREVIEW);
                     let mut rect = RECT::default();
                     assert_ne!(GetClientRect(preview, &mut rect), 0);
+                    let mut viewport = RECT::default();
+                    assert_ne!(GetClientRect(app.page_host, &mut viewport), 0);
+                    let inset = viewport.bottom - rect.bottom;
+                    assert!((inset - app.scale(40)).abs() <= app.scale(2));
                     let frame = design::PaintBuffer::offscreen(rect.right, rect.bottom).unwrap();
                     SendMessageW(
                         preview,

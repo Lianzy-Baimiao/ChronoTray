@@ -22,7 +22,6 @@ pub(super) const NAVIGATION: u16 = 567;
 pub(super) const PREVIEW_TIMER: usize = 87;
 // TBM_GETPOS is WM_USER itself; Windows metadata omits zero-offset messages.
 pub(super) const TBM_GETPOS: u32 = WM_USER;
-const STYLE_CARD_HEIGHT: i32 = 46;
 const ROW: i32 = 40;
 
 pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
@@ -59,7 +58,11 @@ pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool 
         let label = window_text(item.hwndItem);
         let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
         let mut bounds = r;
-        if style.is_none() {
+        if let Some(material) = style {
+            bounds.top = r.bottom - s(32);
+            let sample = design::rect(s(12), s(9), r.right - s(24), bounds.top - s(9));
+            draw_material_sample(item.hDC, sample, material, t, dpi);
+        } else {
             let glyph = if id == CODE { "\u{e943}" } else { "\u{e787}" };
             let icon = make_font(s(17), 400, "Segoe MDL2 Assets");
             design::text(
@@ -85,6 +88,67 @@ pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool 
     }
 }
 
+unsafe fn draw_material_sample(
+    dc: HDC,
+    area: RECT,
+    material: InterfaceStyle,
+    theme: design::Theme,
+    dpi: i32,
+) {
+    unsafe {
+        let s = |n: i32| n * dpi / 96;
+        let width = (area.right - area.left).min(s(100));
+        let height = (area.bottom - area.top).min(s(54));
+        let x = (area.left + area.right - width) / 2;
+        let y = (area.top + area.bottom - height) / 2;
+        let window = design::rect(x, y, width, height);
+        let mut inset = window;
+        InflateRect(&mut inset, -s(6), -s(6));
+        let accent = theme.accent;
+        let edge = theme.control_border;
+        match material {
+            InterfaceStyle::RefinedNative => {
+                design::rounded(dc, window, theme.surface, edge, s(8));
+                design::rounded(dc, inset, theme.control, edge, s(6));
+            }
+            InterfaceStyle::SoftSkeuomorphic => {
+                design::rounded(dc, window, theme.control, edge, s(10));
+                let mut shadow = inset;
+                OffsetRect(&mut shadow, s(1), s(2));
+                let shade = design::blend(theme.surface, 0, 32);
+                design::rounded(dc, shadow, shade, shade, s(8));
+                design::rounded(
+                    dc,
+                    inset,
+                    theme.surface,
+                    design::blend(theme.control, theme.text, 26),
+                    s(8),
+                );
+            }
+            InterfaceStyle::LiquidGlass => {
+                let tint = design::blend(theme.surface, accent, 46);
+                let cool = design::blend(theme.surface, theme.secondary(), 44);
+                design::rounded(dc, window, tint, tint, s(10));
+                let right = design::rect(x + width / 2, y, width - width / 2, height);
+                design::rounded(dc, right, cool, cool, s(10));
+                let pane = design::blend(tint, theme.surface, 50);
+                design::rounded(
+                    dc,
+                    inset,
+                    pane,
+                    design::blend(theme.surface, theme.text, 48),
+                    s(8),
+                );
+            }
+        }
+        let mid = y + height / 2;
+        let dot = design::rect(inset.left + s(6), mid - s(4), s(8), s(8));
+        design::rounded(dc, dot, accent, accent, s(8));
+        let line = design::rect(dot.right + s(5), mid - s(1), width / 3, s(2));
+        design::fill(dc, line, theme.muted);
+    }
+}
+
 fn appearance_choice(appearance: Appearance) -> usize {
     match appearance {
         Appearance::System => 0,
@@ -97,11 +161,26 @@ impl App {
     pub(super) unsafe fn interface_settings(&mut self, c: &Config, width: i32) {
         unsafe {
             let total = width - 260;
-            let inspector = (total * 40 / 100).clamp(382, 412);
+            let inspector = (total * 48 / 100).clamp(382, 482);
             let left = 224 + total - inspector;
             let field = inspector - 136;
             let input = left + 136;
-            self.create_canvas(c, 224, 80, total - inspector - 28, 566);
+            let height = self.create_canvas(c, total - inspector - 28);
+            let enabled = c.interface.style == InterfaceStyle::LiquidGlass;
+            let available = height.min(720) - if enabled { 2 * ROW } else { 0 };
+            let gap = ((available - 480) / 12).clamp(0, 15);
+            let skin_y = 122 + gap;
+            let palette_y = skin_y + 54 + gap;
+            let mode_y = palette_y + 40 + gap;
+            let divider_y = mode_y + 46 + gap;
+            let navigation_y = divider_y + 12 + gap;
+            let step = 40 + gap;
+            let corner_y = navigation_y + step;
+            let font_y = corner_y + step;
+            let size_y = font_y + step;
+            let material_divider = size_y + 46 + gap;
+            let heading_y = material_divider + 10 + gap;
+            let sample_y = heading_y + 32 + gap;
             self.section("界面风格", left, 86, inspector - 150);
             self.button("恢复界面默认", RESET, left + inspector - 146, 80, 146);
             let half = (inspector - 10) / 2;
@@ -115,7 +194,7 @@ impl App {
                     id,
                     WS_TABSTOP | BS_OWNERDRAW as u32,
                     x,
-                    126,
+                    skin_y,
                     half,
                     42,
                 );
@@ -123,44 +202,44 @@ impl App {
                     SetPropW(button, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
                 }
             }
-            self.label("配色", left, 192, 130, 24);
+            self.label("配色", left, palette_y + 6, 130, 24);
             self.combo(
                 &["墨蓝", "雾紫", "暖炭"],
                 c.interface.palette as usize,
                 PALETTE_CHOICE,
                 input,
-                186,
+                palette_y,
                 field,
             );
-            self.label("颜色模式", left, 238, 130, 24);
+            self.label("颜色模式", left, mode_y + 6, 130, 24);
             self.combo(
                 &["跟随 Windows", "浅色", "深色"],
                 appearance_choice(c.appearance),
                 501,
                 input,
-                232,
+                mode_y,
                 field,
             );
-            self.divider(left, 284, inspector);
-            self.label("设置导航", left, 310, 130, 24);
+            self.divider(left, divider_y, inspector);
+            self.label("设置导航", left, navigation_y + 6, 130, 24);
             self.combo(
                 &["左侧导航", "顶部导航"],
                 c.interface.navigation as usize,
                 NAVIGATION,
                 input,
-                304,
+                navigation_y,
                 field,
             );
-            self.label("边角形状", left, 352, 130, 24);
+            self.label("边角形状", left, corner_y + 6, 130, 24);
             self.combo(
                 &["圆角", "直角"],
                 usize::from(c.interface.corners == CornerStyle::Square),
                 CORNERS,
                 input,
-                346,
+                corner_y,
                 field,
             );
-            self.label("界面字体", left, 394, 130, 24);
+            self.label("界面字体", left, font_y + 6, 130, 24);
             self.font_combo(
                 Some(if c.interface.skin == Skin::Code {
                     "等宽字体 · Consolas"
@@ -170,7 +249,7 @@ impl App {
                 c.interface.font_family.as_deref(),
                 FONT,
                 input,
-                388,
+                font_y,
                 field,
             );
             SendMessageW(
@@ -180,7 +259,7 @@ impl App {
                 0,
             );
             SendMessageW(self.field(FONT), CB_SETMINVISIBLE, 10, 0);
-            self.label("界面字号", left, 436, 130, 24);
+            self.label("界面字号", left, size_y + 6, 130, 24);
             let sizes = (InterfaceConfig::MIN_FONT_SIZE..=InterfaceConfig::MAX_FONT_SIZE)
                 .map(|size| size.to_string())
                 .collect::<Vec<_>>();
@@ -189,11 +268,11 @@ impl App {
                 (c.interface.font_size - InterfaceConfig::MIN_FONT_SIZE) as usize,
                 SIZE,
                 input,
-                430,
+                size_y,
                 field,
             );
-            self.divider(left, 476, inspector);
-            self.section("窗口材质", left, 486, 128);
+            self.divider(left, material_divider, inspector);
+            self.section("窗口材质", left, heading_y, 128);
             let third = (inspector - 12) / 3;
             for (index, style) in InterfaceStyle::ALL.into_iter().enumerate() {
                 let hwnd = self.control(
@@ -202,15 +281,14 @@ impl App {
                     FIRST_STYLE + index as u16,
                     WS_TABSTOP | BS_OWNERDRAW as u32,
                     left + index as i32 * (third + 6),
-                    520,
+                    sample_y,
                     third,
-                    STYLE_CARD_HEIGHT,
+                    80 + available - sample_y,
                 );
                 if c.interface.style == style {
                     SetPropW(hwnd, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
                 }
             }
-            let enabled = c.interface.style == InterfaceStyle::LiquidGlass;
             for (index, (id, label_id, value, label)) in [
                 (
                     TRANSPARENCY,
@@ -228,7 +306,7 @@ impl App {
             .into_iter()
             .enumerate()
             {
-                let y = 570 + index as i32 * ROW;
+                let y = 80 + available + index as i32 * ROW;
                 // A native trackbar takes its accessible name from the
                 // preceding label. Keep each label next to its own control
                 // in creation order as well as in the visual layout.
@@ -254,7 +332,7 @@ impl App {
                 EFFECT_STATUS,
                 SS_RIGHT as u32,
                 input,
-                491,
+                heading_y + 5,
                 field,
                 20,
             );
