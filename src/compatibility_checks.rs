@@ -117,10 +117,10 @@ fn recognize_from<'a>(
     profiles: &[&'a Profile],
     role: Role,
     path: &str,
-    bytes: &[u8],
+    inspected: &InspectedImage<'_>,
 ) -> Result<Recognized<'a>, String> {
-    let image = pe::identity(bytes)?;
-    let identity = identity(&image);
+    let image = inspected.identity();
+    let identity = identity(image);
     let mut matching = profiles.iter().filter(|profile| {
         role.module(profile).is_some_and(|module| {
             module.relative_path == path && module.matches(&image.sha256, &identity)

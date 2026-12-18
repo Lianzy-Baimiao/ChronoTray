@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 mod recognition;
 pub use recognition::{
-    MatchBasis, Recognized, Resolved, ResolvedTray, Role, assemble, execution_fingerprint,
-    recognize,
+    InspectedImage, MatchBasis, Recognized, Resolved, ResolvedTray, Role, assemble,
+    execution_fingerprint, recognize, recognize_inspected,
 };
 
 const PROFILE_BYTES: &[&[u8]] = &[

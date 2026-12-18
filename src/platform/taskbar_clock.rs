@@ -30,6 +30,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 pub const WM_ACTIVATED: u32 = WM_APP + 12;
+pub const WM_PREPARED: u32 = WM_APP + 14;
 const PERIODIC_RPC_MILLIS: u32 = 250;
 #[path = "taskbar_live_checks.rs"]
 mod live_checks;
@@ -76,31 +77,50 @@ impl taskbar_service::Backend for Native {
         let journal = self.journal.clone();
         let retry = self.retry.swap(false, Ordering::AcqRel);
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let prepared = (|| {
-                let mut prepared = prepare_for_service_with_retry(&config, retry)?;
-                let image = super::dll::prepare_current().map_err(PreparationFailure::temporary)?;
-                let mut key = crate::taskbar_safety::identity(
-                    &image.sha256,
-                    &prepared.layout,
-                    prepared.clocks,
-                    prepared.mirror_icons,
-                )
-                .map_err(PreparationFailure::suspended)?;
-                if let Some(evidence) = &prepared.adaptive {
-                    use sha2::{Digest, Sha256};
-                    key = format!("{:x}", Sha256::digest(format!("{key}{}", evidence.sha256)));
-                }
-                prepared.permit = Some(
-                    journal
-                        .arm(&key, retry)
-                        .map_err(PreparationFailure::suspended)?,
+        let main = self.main as usize;
+        let started = std::time::Instant::now();
+        let worker = std::thread::Builder::new()
+            .name("taskbar-preflight".into())
+            .spawn(move || {
+                let prepared = (|| {
+                    let mut prepared = prepare_for_service_with_retry(&config, retry)?;
+                    let image =
+                        super::dll::prepare_current().map_err(PreparationFailure::temporary)?;
+                    let mut key = crate::taskbar_safety::identity(
+                        &image.sha256,
+                        &prepared.layout,
+                        prepared.clocks,
+                        prepared.mirror_icons,
+                    )
+                    .map_err(PreparationFailure::suspended)?;
+                    if let Some(evidence) = &prepared.adaptive {
+                        use sha2::{Digest, Sha256};
+                        key = format!("{:x}", Sha256::digest(format!("{key}{}", evidence.sha256)));
+                    }
+                    prepared.permit = Some(
+                        journal
+                            .arm(&key, retry)
+                            .map_err(PreparationFailure::suspended)?,
+                    );
+                    prepared.image = Some(image);
+                    Ok(prepared)
+                })();
+                crate::event_log::record(
+                    "preflight",
+                    &format!("{} ms", started.elapsed().as_millis()),
                 );
-                prepared.image = Some(image);
-                Ok(prepared)
-            })();
-            let _ = tx.send(prepared);
-        });
+                // Only wake the UI. The channel and service revision own the result.
+                if tx.send(prepared).is_ok() && main != 0 {
+                    unsafe { PostMessageW(main as HWND, WM_PREPARED, 0, 0) };
+                }
+            });
+        if let Err(error) = worker {
+            if retry {
+                self.retry.store(true, Ordering::Release);
+            }
+            crate::event_log::record("preflight worker failed", &error.to_string());
+            // The disconnected receiver uses the ordinary temporary failure budget.
+        }
         rx
     }
     fn retry(&self) {

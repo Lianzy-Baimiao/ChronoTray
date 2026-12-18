@@ -91,6 +91,7 @@ const WM_PREVIEW_CLOCK: u32 = WM_APP + 6;
 const WM_SHOW_SECONDARY: u32 = WM_APP + 7;
 const WM_PREPARE_PANELS: u32 = WM_APP + 8;
 const WM_APPLY_INTERFACE: u32 = WM_APP + 9;
+const WM_TASKBAR_CONFIGURED: u32 = WM_APP + 10;
 /// Builds kept settings pages one at a time once the window has been idle.
 /// Timer messages arrive only when no input or paint is waiting.
 const PREBUILD_TIMER: usize = 75;
@@ -428,6 +429,11 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             build: diagnostics::windows_build(),
         };
         TASKBAR.with(|v| *v.borrow_mut() = app.taskbar.clone());
+        // Start disk checks alongside view creation. A result is consumed only
+        // on the UI thread, after the message loop starts.
+        if let Some(service) = &app.taskbar {
+            let _ = service.tick(taskbar_now(), Local::now());
+        }
         app.recreate_resources();
         SetWindowPos(
             hwnd,
@@ -450,6 +456,9 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             attempts: vec![],
             cache_error: None,
         });
+        if let Some(service) = &app.taskbar {
+            service.set_weather(app.clock_weather());
+        }
         app.render();
         app.add_tray();
         app.start_weather(false);
@@ -1614,6 +1623,7 @@ impl App {
                 Ok(_) => "设置已保存".into(),
                 Err(error) => format!("设置已保存；任务栏恢复尚未完成：{error}"),
             };
+            PostMessageW(self.hwnd, WM_TASKBAR_CONFIGURED, 0, 0);
             self.engine = Default::default();
             {
                 // Saving rebuilds every control; show only the finished frame.
@@ -1707,19 +1717,30 @@ impl App {
             if matches!(self.page, 1 | 7 | 10) && IsWindowVisible(self.hwnd) != 0 {
                 InvalidateRect(self.field(widgets::PREVIEW), null(), 0);
             }
-            self.sync_desktop_clocks();
-            self.refresh_compatibility_status();
-            let weather = self.clock_weather();
-            self.update_home_clock_controls();
+            self.update_taskbar_views();
             if let Some(preview) = &self.preview {
                 let _ = preview.update(&clock::frame_with_weather(
                     &self.draft.clock,
-                    weather,
+                    self.clock_weather(),
                     Local::now(),
                 ));
             }
+            for &panel in &self.panel_cache {
+                self.update_panel(GetDlgItem(panel, dashboard::ID as i32));
+                let timer = panel::timer(panel);
+                if !timer.is_null() && IsWindowVisible(panel) != 0 {
+                    agenda::tick(timer);
+                }
+            }
+        }
+    }
+    unsafe fn update_taskbar_views(&mut self) {
+        unsafe {
+            self.sync_desktop_clocks();
+            self.refresh_compatibility_status();
+            self.update_home_clock_controls();
             if let Some(taskbar) = &self.taskbar {
-                taskbar.set_weather(weather);
+                taskbar.set_weather(self.clock_weather());
                 if self.page == 1 {
                     let state = taskbar.snapshot();
                     set_text(
@@ -1764,13 +1785,6 @@ impl App {
                         self.taskbar_status = Some(status.clone());
                         self.set_status(status);
                     }
-                }
-            }
-            for &panel in &self.panel_cache {
-                self.update_panel(GetDlgItem(panel, dashboard::ID as i32));
-                let timer = panel::timer(panel);
-                if !timer.is_null() && IsWindowVisible(panel) != 0 {
-                    agenda::tick(timer);
                 }
             }
         }
@@ -2577,6 +2591,7 @@ impl App {
                         .as_ref()
                         .map(|s| s.configure(saved.clone(), taskbar_now()))
                         .transpose();
+                    PostMessageW(self.hwnd, WM_TASKBAR_CONFIGURED, 0, 0);
                     match config::save(&config::data_dir().join("config.json"), &saved) {
                         Ok(()) => {
                             self.saved = saved;
@@ -2790,6 +2805,22 @@ impl App {
 fn taskbar_now() -> u64 {
     unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
 }
+unsafe fn schedule_environment_check(hwnd: HWND, devices_only: bool) {
+    let delay = TASKBAR.with(|p| {
+        let service = p.borrow();
+        let Some(service) = service.as_ref() else {
+            return 500;
+        };
+        if devices_only {
+            service.devices_changed();
+        } else {
+            service.invalidate();
+        }
+        // Allow for GetTickCount64's coarse resolution on early WM_TIMER delivery.
+        service.defer_environment_check(taskbar_now()) + 16
+    });
+    unsafe { SetTimer(hwnd, 2, delay, None) };
+}
 /// Inspect only the owner of our profile-specific settings window. This uses
 /// limited process metadata access, never shell injection or process memory.
 unsafe fn running_executable(window: HWND) -> Result<String, String> {
@@ -2859,10 +2890,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             litetray::event_log::record("invalidate", "TaskbarCreated");
             TRAY_READD.with(|pending| pending.set(true));
             PANELS_INVALIDATED.with(|pending| pending.set(true));
-            if let Some(service) = TASKBAR.with(|p| p.borrow().clone()) {
-                service.invalidate();
-            }
-            SetTimer(hwnd, 2, 500, None);
+            schedule_environment_check(hwnd, false);
         }
         if msg == WM_POWERBROADCAST
             && matches!(
@@ -2875,10 +2903,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         {
             litetray::event_log::record("invalidate", &format!("power resume 0x{w:x}"));
             PANELS_INVALIDATED.with(|pending| pending.set(true));
-            if let Some(service) = TASKBAR.with(|p| p.borrow().clone()) {
-                service.invalidate();
-            }
-            SetTimer(hwnd, 2, 500, None);
+            schedule_environment_check(hwnd, false);
         }
         if msg == WM_DISPLAYCHANGE
             || msg == WM_DEVICECHANGE
@@ -2902,26 +2927,33 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     format!("WM_DEVICECHANGE 0x{w:x}")
                 },
             );
-            if let Some(service) = TASKBAR.with(|p| p.borrow().clone()) {
-                if msg == WM_DISPLAYCHANGE {
-                    service.invalidate();
-                } else {
-                    service.devices_changed();
-                }
-            }
             // Debounce bursts; a modal settings borrow leaves this timer alive
             // so the next dispatch can refresh without dropping draft choices.
-            SetTimer(hwnd, 2, 500, None);
+            schedule_environment_check(hwnd, msg == WM_DEVICECHANGE);
             return 0;
         }
         if msg == WM_SHOWWINDOW && w != 0 {
             schedule_prebuild(hwnd);
         }
-        if msg == WM_TIMER && w == 1 {
-            let taskbar = TASKBAR.with(|p| p.borrow().clone());
-            if let Some(taskbar) = taskbar {
-                let _ = taskbar.tick(taskbar_now(), Local::now());
+        let taskbar_wakeup = matches!(msg, taskbar_clock::WM_PREPARED | WM_TASKBAR_CONFIGURED);
+        let mut taskbar_changed = false;
+        if (taskbar_wakeup || msg == WM_TIMER && matches!(w, 1 | 2))
+            && let Some(service) = TASKBAR.with(|p| p.borrow().clone())
+        {
+            let due = match msg {
+                taskbar_clock::WM_PREPARED => service.preparation_pending(),
+                WM_TASKBAR_CONFIGURED => matches!(
+                    service.snapshot().status,
+                    litetray::taskbar_service::Status::Waiting
+                        | litetray::taskbar_service::Status::Restoring
+                ),
+                _ => w == 1 || service.environment_pending(),
+            };
+            if due {
+                taskbar_changed = service.tick(taskbar_now(), Local::now()).is_ok();
             }
+        }
+        if msg == WM_TIMER && w == 1 {
             let preview = PREVIEW.with(|p| p.borrow().clone());
             if let Some(preview) = preview {
                 let _ = preview.heartbeat();
@@ -2966,6 +2998,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 return None;
             };
             let app = state.as_mut()?;
+            if taskbar_changed && (taskbar_wakeup || w == 2) {
+                app.update_taskbar_views();
+                app.schedule_tick();
+            }
+            if taskbar_wakeup {
+                return Some(0);
+            }
             if msg == app.taskbar_created {
                 TRAY_READD.with(|pending| pending.set(false));
                 app.add_tray();

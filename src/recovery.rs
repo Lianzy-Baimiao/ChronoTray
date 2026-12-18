@@ -14,6 +14,7 @@ pub struct Recovery {
     phase: Phase,
     failures: u8,
     restore_failures: u8,
+    clean_environment_change: bool,
     reason: Option<String>,
 }
 impl Recovery {
@@ -24,6 +25,7 @@ impl Recovery {
             phase: Phase::Restoring,
             failures: 0,
             restore_failures: 0,
+            clean_environment_change: false,
             reason: Some(reason.chars().take(1024).collect()),
         }
     }
@@ -33,6 +35,7 @@ impl Recovery {
             phase: Phase::Waiting { until: now },
             failures: 0,
             restore_failures: 0,
+            clean_environment_change: false,
             reason: None,
         }
     }
@@ -41,6 +44,7 @@ impl Recovery {
             phase: Phase::Running { since: now },
             failures: 0,
             restore_failures: 0,
+            clean_environment_change: false,
             reason: None,
         }
     }
@@ -78,12 +82,17 @@ impl Recovery {
         }
     }
     pub fn restored(&mut self, now: u64) {
-        if matches!(self.phase, Phase::Restoring | Phase::RestoreBlocked) {
+        // A healthy display change already waited for the desktop to settle.
+        // Only a confirmed clean handoff can skip the retry delay.
+        if std::mem::take(&mut self.clean_environment_change) {
+            self.phase = Phase::Waiting { until: now };
+        } else if matches!(self.phase, Phase::Restoring | Phase::RestoreBlocked) {
             self.wait_or_suspend(now);
         }
     }
     pub fn restore_failed(&mut self, reason: &str) {
         if self.phase == Phase::Restoring {
+            self.clean_environment_change = false;
             self.restore_failures = self.restore_failures.saturating_add(1);
             self.reason = Some(reason.chars().take(1024).collect());
             if self.restore_failures >= MAX_FAILURES {
@@ -114,6 +123,8 @@ impl Recovery {
         }
         if connected {
             if self.phase != Phase::Restoring {
+                self.clean_environment_change =
+                    matches!(self.phase, Phase::Running { .. }) && self.failures == 0;
                 self.restore_failures = 0;
             }
             self.phase = Phase::Restoring;
@@ -134,6 +145,7 @@ impl Recovery {
         };
     }
     pub fn retry(&mut self, now: u64) {
+        self.clean_environment_change = false;
         self.failures = 0;
         self.restore_failures = 0;
         self.phase = match self.phase {

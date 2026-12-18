@@ -14,6 +14,8 @@ use std::{
 
 const RESTORATION_CHECK_MILLIS: u64 = 5000;
 const COMPATIBILITY_RETRY_MILLIS: u64 = 300_000;
+const ENVIRONMENT_QUIET_MILLIS: u64 = 350;
+const MAX_ENVIRONMENT_WAIT_MILLIS: u64 = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestoreProgress {
@@ -143,6 +145,7 @@ struct Driver<B: Backend> {
     unsupported_modules: bool,
     connection: Option<B::Session>,
     pending: Option<Pending<B::Prepared>>,
+    awaiting_stop_confirmation: bool,
     restoration_check_after: Option<u64>,
     compatibility_check_after: Option<u64>,
 }
@@ -194,6 +197,7 @@ pub struct Service<B: Backend> {
     driver: RefCell<Option<Driver<B>>>,
     invalidated: Cell<bool>,
     devices_changed: Cell<bool>,
+    environment_window: Cell<Option<(u64, u64)>>,
     stop_requested: Cell<bool>,
 }
 impl<B: Backend> Service<B> {
@@ -210,11 +214,13 @@ impl<B: Backend> Service<B> {
                 unsupported_modules: false,
                 connection: None,
                 pending: None,
+                awaiting_stop_confirmation: false,
                 restoration_check_after: None,
                 compatibility_check_after: None,
             })),
             invalidated: Cell::new(false),
             devices_changed: Cell::new(false),
+            environment_window: Cell::new(None),
             stop_requested: Cell::new(false),
         })
     }
@@ -280,6 +286,28 @@ impl<B: Backend> Service<B> {
     pub fn devices_changed(&self) {
         self.devices_changed.set(true);
     }
+    /// A heartbeat or worker completion may arrive before the display timer.
+    /// Bound the delay so even a continuous notification stream permits recovery.
+    pub fn defer_environment_check(&self, now: u64) -> u32 {
+        let limit = self.environment_window.get().map_or_else(
+            || now.saturating_add(MAX_ENVIRONMENT_WAIT_MILLIS),
+            |(_, limit)| limit,
+        );
+        let until = now.saturating_add(ENVIRONMENT_QUIET_MILLIS).min(limit);
+        self.environment_window.set(Some((until, limit)));
+        until.saturating_sub(now).max(1) as u32
+    }
+    pub fn environment_pending(&self) -> bool {
+        self.invalidated.get() || self.devices_changed.get()
+    }
+    /// A timer may have already drained the result before its wakeup arrives.
+    /// Keep stale revisions eligible for draining so the next check can start.
+    pub fn preparation_pending(&self) -> bool {
+        self.driver
+            .borrow()
+            .as_ref()
+            .is_some_and(|driver| driver.pending.is_some())
+    }
     pub fn retry(&self, now: u64) -> Result<(), String> {
         self.with_driver(now, |driver| {
             self.backend.retry();
@@ -298,6 +326,19 @@ impl<B: Backend> Service<B> {
     }
     pub fn tick(&self, now: u64, wall_time: DateTime<Local>) -> Result<(), String> {
         self.with_driver(now, |driver| {
+            if self
+                .environment_window
+                .get()
+                .is_some_and(|(until, _)| now < until)
+            {
+                // Generic device changes may be unrelated. Keep the clock alive
+                // while waiting, but never activate routes already invalidated.
+                if !self.invalidated.get() {
+                    driver.tick(&self.backend, now, wall_time);
+                }
+                return Ok(());
+            }
+            self.environment_window.set(None);
             let invalidated = self.invalidated.replace(false);
             let check_devices = self.devices_changed.replace(false);
             if invalidated && driver.enabled {
@@ -398,6 +439,9 @@ impl<B: Backend> Service<B> {
         if (!driver.enabled && driver.connection.is_none()) || driver.unsupported_modules {
             return 60_000;
         }
+        if driver.awaiting_stop_confirmation {
+            return 200;
+        }
         if matches!(driver.recovery.phase(), Phase::Running { .. }) {
             clock::next_tick_millis(clock::needs_second_ticks(&driver.config.clock), wall_time)
                 .min(5000)
@@ -449,6 +493,7 @@ impl<B: Backend> Driver<B> {
         self.restore(now, false)
     }
     fn restore(&mut self, now: u64, periodic: bool) -> Result<(), String> {
+        self.awaiting_stop_confirmation = false;
         if let Some(connection) = &self.connection {
             let result = if periodic {
                 connection.restore_step()
@@ -467,6 +512,10 @@ impl<B: Backend> Driver<B> {
             }
             if result == Ok(RestoreProgress::Confirmed) {
                 self.finish_restoration(now);
+            } else {
+                // Stop was acknowledged. Schedule a single read-only check;
+                // failures still use the ordinary restore cadence and budget.
+                self.awaiting_stop_confirmation = true;
             }
         }
         Ok(())
@@ -640,6 +689,7 @@ mod tests {
         fail_start: Cell<bool>,
         fail_update: Cell<bool>,
         fail_restore: Cell<bool>,
+        stop_pending: Cell<bool>,
         restored: Cell<bool>,
         restoration_checks: Cell<usize>,
         environment_changed: Cell<bool>,
@@ -733,6 +783,12 @@ mod tests {
             } else {
                 Ok(())
             }
+        }
+        fn restore_step(&self) -> Result<RestoreProgress, String> {
+            if self.0.stop_pending.replace(false) {
+                return Ok(RestoreProgress::Pending);
+            }
+            self.stop().map(|()| RestoreProgress::Confirmed)
         }
         fn restoration_confirmed(&self) -> bool {
             self.0
@@ -976,7 +1032,7 @@ mod tests {
         for _ in 0..5 {
             service.invalidate();
             service.tick(now, time(0)).unwrap();
-            assert_eq!(service.snapshot().status, Status::Waiting);
+            assert_eq!(service.snapshot().status, Status::Preparing);
             now += 10_000;
             service.tick(now, time(0)).unwrap();
             complete(&native, Ok(()));
@@ -1110,6 +1166,59 @@ mod tests {
         assert_eq!(service.snapshot().status, Status::Disabled);
     }
     #[test]
+    fn display_burst_holds_completed_worker_until_quiet_and_discards_stale_route() {
+        let (service, native, _) = fixture();
+        service.tick(0, time(0)).unwrap();
+        complete(&native, Ok(()));
+        for now in [20, 310, 620] {
+            service.invalidate();
+            service.defer_environment_check(now);
+            service.tick(now + 1, time(0)).unwrap();
+            assert!(service.preparation_pending());
+            assert!(service.environment_pending());
+            assert_eq!(native.connects.get(), 0);
+            assert_eq!(native.prepared.get(), 1);
+        }
+        native.route_generation.set(1);
+        service.tick(970, time(1)).unwrap();
+        assert!(!service.environment_pending());
+        assert_eq!(native.prepared.get(), 2);
+        complete(&native, Ok(()));
+        service.tick(971, time(1)).unwrap();
+        assert!(!service.preparation_pending());
+        assert_eq!(*native.connected_routes.borrow(), [1]);
+    }
+    #[test]
+    fn device_burst_keeps_heartbeats_and_bounds_the_debounce_window() {
+        let (service, native, _) = fixture();
+        connect(&service, &native);
+        for now in (100..2100).step_by(100) {
+            service.devices_changed();
+            service.defer_environment_check(now);
+            service.tick(now, time(1)).unwrap();
+        }
+        assert_eq!(native.environment_checks.get(), 0);
+        assert_eq!(native.frames.borrow().len(), 21);
+        service.tick(2100, time(2)).unwrap();
+        assert_eq!(native.environment_checks.get(), 1);
+        assert_eq!(native.stops.get(), 0);
+        assert!(!service.environment_pending());
+    }
+    #[test]
+    fn fast_stop_confirmation_does_not_accelerate_restore_failures() {
+        let (service, native, _) = fixture();
+        connect(&service, &native);
+        native.stop_pending.set(true);
+        service.invalidate();
+        service.tick(10, time(0)).unwrap();
+        assert_eq!(service.tick_millis(time(0)), 200);
+        native.fail_restore.set(true);
+        service.tick(210, time(0)).unwrap();
+        assert_eq!(service.tick_millis(time(0)), 1000);
+        assert_eq!(service.snapshot().status, Status::Restoring);
+        assert_eq!(native.prepared.get(), 1);
+    }
+    #[test]
     fn invalidations_coalesce_and_discard_old_preflight_results() {
         let (service, native, _) = fixture();
         service.tick(0, time(0)).unwrap();
@@ -1151,11 +1260,10 @@ mod tests {
         service.devices_changed();
         service.tick(20, time(1)).unwrap();
         assert_eq!(native.stops.get(), 1);
-        assert_eq!(service.snapshot().status, Status::Waiting);
-        service.tick(1020, time(2)).unwrap();
+        assert_eq!(service.snapshot().status, Status::Preparing);
         assert_eq!(native.prepared.get(), 2);
         complete(&native, Ok(()));
-        service.tick(1021, time(2)).unwrap();
+        service.tick(21, time(1)).unwrap();
         assert_eq!(native.connects.get(), 2);
     }
     #[test]
@@ -1171,7 +1279,7 @@ mod tests {
         service.tick(3, time(0)).unwrap();
         assert_eq!(native.environment_checks.get(), 1);
         assert_eq!(native.stops.get(), 1, "stale routes must be restored");
-        assert_eq!(service.snapshot().status, Status::Waiting);
+        assert_eq!(service.snapshot().status, Status::Preparing);
     }
     #[test]
     fn explorer_notifications_always_restore_even_if_devices_match() {

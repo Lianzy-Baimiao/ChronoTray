@@ -179,14 +179,39 @@ fn same_recipe(role: Role, a: &Profile, b: &Profile) -> bool {
     }
 }
 
-/// Match the whole module first, then its unchanged execution/data image. The
-/// returned module always carries the actual file hash and PE/PDB identity.
+/// Bind the computed identity to the immutable bytes used for matching.
+pub struct InspectedImage<'a> {
+    bytes: &'a [u8],
+    identity: pe::ImageIdentity,
+}
+impl<'a> InspectedImage<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, String> {
+        Ok(Self {
+            bytes,
+            identity: pe::identity(bytes)?,
+        })
+    }
+    pub fn identity(&self) -> &pe::ImageIdentity {
+        &self.identity
+    }
+}
+
 pub fn recognize(
     role: Role,
     relative_path: &str,
     bytes: &[u8],
 ) -> Result<Recognized<'static>, String> {
-    let image = pe::identity(bytes)?;
+    recognize_inspected(role, relative_path, &InspectedImage::new(bytes)?)
+}
+
+/// Match the whole module first, then its unchanged execution/data image. The
+/// returned module always carries the actual file hash and PE/PDB identity.
+pub fn recognize_inspected(
+    role: Role,
+    relative_path: &str,
+    inspected: &InspectedImage<'_>,
+) -> Result<Recognized<'static>, String> {
+    let image = inspected.identity();
     let identity = ModuleIdentity {
         machine: image.machine,
         timestamp: image.timestamp,
@@ -215,7 +240,7 @@ pub fn recognize(
         })
         .collect::<Vec<_>>();
     let basis = if matches.is_empty() {
-        let digest = execution_fingerprint(bytes)?;
+        let digest = execution_fingerprint(inspected.bytes)?;
         let fingerprints = fingerprints()?;
         matches = candidates
             .into_iter()
@@ -246,7 +271,7 @@ pub fn recognize(
         module: Module {
             name: reference.name.clone(),
             relative_path: reference.relative_path.clone(),
-            sha256: image.sha256,
+            sha256: image.sha256.clone(),
             identity,
         },
         evidence,

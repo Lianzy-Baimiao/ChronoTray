@@ -3,7 +3,9 @@
 use crate::pe::{self, ImageIdentity};
 use litetray_adapter_protocol::{
     HostLayout, ModuleIdentity,
-    compatibility::{self, MatchBasis, Module, Profile, Recognized, Resolved, Role, TrayAbi},
+    compatibility::{
+        self, InspectedImage, MatchBasis, Module, Profile, Recognized, Resolved, Role, TrayAbi,
+    },
 };
 use serde::Serialize;
 use std::{fs::File, io::Read, path::Path};
@@ -290,10 +292,11 @@ impl DiskImage {
     fn recognize<'a>(
         mut self,
         role: Role,
-        select: &impl Fn(Role, &str, &[u8]) -> Result<Recognized<'a>, String>,
+        select: &impl Fn(Role, &str, &InspectedImage<'_>) -> Result<Recognized<'a>, String>,
     ) -> (ModuleReport, Option<Recognized<'a>>) {
-        if let Some(image) = &self.report.image {
-            match select(role, &self.report.relative_path, &self.bytes) {
+        if let Some(inspected) = self.report.inspect(&self.bytes) {
+            let image = inspected.identity();
+            match select(role, &self.report.relative_path, &inspected) {
                 Ok(recognized) => {
                     if !recognized.module.matches(&image.sha256, &identity(image)) {
                         self.report.status = ModuleStatus::InvalidImage;
@@ -364,7 +367,25 @@ impl DiskImage {
         (self.report, None)
     }
 }
-fn inspect(root: &Path, relative: &str) -> DiskImage {
+impl ModuleReport {
+    fn inspect<'a>(&mut self, bytes: &'a [u8]) -> Option<InspectedImage<'a>> {
+        if self.status != ModuleStatus::UnknownImage {
+            return None;
+        }
+        match InspectedImage::new(bytes) {
+            Ok(image) => {
+                self.image = Some(image.identity().clone());
+                Some(image)
+            }
+            Err(error) => {
+                self.status = ModuleStatus::InvalidImage;
+                self.reason = Some(error);
+                None
+            }
+        }
+    }
+}
+fn read_image(root: &Path, relative: &str) -> DiskImage {
     let mut report = ModuleReport {
         name: relative.rsplit('/').next().unwrap_or(relative).into(),
         relative_path: relative.into(),
@@ -388,16 +409,7 @@ fn inspect(root: &Path, relative: &str) -> DiskImage {
             };
         }
     };
-    match pe::identity(&bytes) {
-        Err(error) => {
-            report.status = ModuleStatus::InvalidImage;
-            report.reason = Some(error);
-        }
-        Ok(image) => {
-            report.status = ModuleStatus::UnknownImage;
-            report.image = Some(image);
-        }
-    }
+    report.status = ModuleStatus::UnknownImage;
     DiskImage { report, bytes }
 }
 fn features(modules: &[ModuleReport]) -> Vec<FeatureReport> {
@@ -487,20 +499,20 @@ impl Inventory {
 fn collect_selected<'a>(
     system_root: &Path,
     os_build: Option<u32>,
-    select: impl Fn(Role, &str, &[u8]) -> Result<Recognized<'a>, String>,
+    select: impl Fn(Role, &str, &InspectedImage<'_>) -> Result<Recognized<'a>, String>,
 ) -> Inventory {
     // Every role is recognized from its own bytes. A template contributes only
     // the fields owned by that module; OS labels and registry order play no part.
     let (taskbar_report, taskbar) =
-        inspect(system_root, MODULE_PATHS[0]).recognize(Role::Taskbar, &select);
+        read_image(system_root, MODULE_PATHS[0]).recognize(Role::Taskbar, &select);
     let (shell_report, shell) =
-        inspect(system_root, MODULE_PATHS[1]).recognize(Role::Shell, &select);
+        read_image(system_root, MODULE_PATHS[1]).recognize(Role::Shell, &select);
     let mut trays: Vec<_> = [
         MODULE_PATHS[2],
         "SystemApps/MicrosoftWindows.Client.Core_cw5n1h2txyewy/Taskbar.View.dll",
     ]
     .into_iter()
-    .map(|path| inspect(system_root, path).recognize(Role::Tray, &select))
+    .map(|path| read_image(system_root, path).recognize(Role::Tray, &select))
     .collect();
     let matched_trays: Vec<_> = trays
         .iter()
@@ -569,16 +581,11 @@ fn collect_selected<'a>(
         tray_abi: plan.tray.as_ref().map(|tray| tray.abi),
         tray_geometry: plan.tray.as_ref().map(|tray| tray.geometry),
     });
-    let other_images = [
-        "explorer.exe",
-        "SystemApps/MicrosoftWindows.Client.CBS_cw5n1h2txyewy/Taskbar.View.dll",
-        "SystemApps/MicrosoftWindows.Client.CBS_cw5n1h2txyewy/ExplorerExtensions.dll",
-    ]
-    .into_iter()
-    .map(|path| inspect(system_root, path).report)
-    .chain(trays.into_iter().map(|(report, _)| report))
-    .filter(|m| m.status != ModuleStatus::Missing)
-    .collect();
+    let other_images = trays
+        .into_iter()
+        .map(|(report, _)| report)
+        .filter(|m| m.status != ModuleStatus::Missing)
+        .collect();
     let report = Report {
         schema: 2,
         scope: "disk_only",
@@ -604,11 +611,26 @@ fn inventory(system_root: &Path, os_build: Option<u32>) -> Result<Inventory, Str
     Ok(collect_selected(
         system_root,
         os_build,
-        compatibility::recognize,
+        compatibility::recognize_inspected,
     ))
 }
 pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, String> {
-    Ok(inventory(system_root, os_build)?.report)
+    let mut report = inventory(system_root, os_build)?.report;
+    // Only exported diagnostics need these additional shell images.
+    let extra = [
+        "explorer.exe",
+        "SystemApps/MicrosoftWindows.Client.CBS_cw5n1h2txyewy/Taskbar.View.dll",
+        "SystemApps/MicrosoftWindows.Client.CBS_cw5n1h2txyewy/ExplorerExtensions.dll",
+    ]
+    .into_iter()
+    .map(|path| {
+        let mut image = read_image(system_root, path);
+        image.report.inspect(&image.bytes);
+        image.report
+    })
+    .filter(|m| m.status != ModuleStatus::Missing);
+    report.other_images.splice(..0, extra);
+    Ok(report)
 }
 pub fn preflight(system_root: &Path, clocks: bool, tray: bool) -> Result<HostLayout, String> {
     inventory(system_root, None)?.host_layout(clocks, tray)
@@ -696,7 +718,18 @@ mod tests {
         let root = std::env::temp_dir().join(format!("litetray-compat-{}", std::process::id()));
         std::fs::create_dir_all(root.join("System32")).unwrap();
         std::fs::write(root.join("System32/taskbar.dll"), b"invalid PE").unwrap();
+        std::fs::write(root.join("explorer.exe"), pe::fixture()).unwrap();
+        assert!(
+            inventory(&root, None)
+                .unwrap()
+                .report
+                .other_images
+                .is_empty()
+        );
         let report = collect(&root, Some(26300)).unwrap();
+        assert_eq!(report.other_images.len(), 1);
+        assert_eq!(report.other_images[0].name, "explorer.exe");
+        assert!(report.other_images[0].image.is_some());
         assert_eq!(report.modules[0].status, ModuleStatus::InvalidImage);
         assert_eq!(report.modules[1].status, ModuleStatus::Missing);
         assert!(report.require(true, true).is_err());
@@ -708,6 +741,7 @@ mod tests {
         assert!(report.profile_selection_reason.is_some());
         assert_eq!(report.features[0].status, FeatureStatus::InspectionFailed);
         std::fs::remove_file(root.join("System32/taskbar.dll")).unwrap();
+        std::fs::remove_file(root.join("explorer.exe")).unwrap();
         std::fs::remove_dir(root.join("System32")).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
