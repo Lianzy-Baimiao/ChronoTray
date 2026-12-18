@@ -120,6 +120,8 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
         // ShowWindow/restore can synchronously send WM_SIZE and WM_ACTIVATE.
         // No App borrow is held here, so native callbacks can finish layout.
         let foreground = GetForegroundWindow();
+        let from_active_panel =
+            !source.is_null() && (foreground == source || GetActiveWindow() == source);
         let minimized = IsIconic(hwnd) != 0;
         let previous = ACTIVATING_FROM.replace(source);
         ShowWindow(hwnd, if minimized { SW_RESTORE } else { SW_SHOW });
@@ -132,9 +134,10 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
         }
         if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
             SetForegroundWindow(hwnd);
-            if foreground == source && !source.is_null() {
+            if from_active_panel {
                 // SW_SHOW can leave a previously visible window behind other
                 // windows. Raise it once, without making it always-on-top.
+                SetActiveWindow(hwnd);
                 BringWindowToTop(hwnd);
             }
         }
