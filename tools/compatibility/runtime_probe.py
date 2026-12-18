@@ -11,7 +11,7 @@ import sys
 import uuid
 
 from evidence import EvidenceError, Image, MASKS, acquire_pdb, enumerate_symbols, pdb_identity, require, within
-from layouts import host_layout, source_layout, tray_layout
+from layouts import TRAY_SYMBOLS, host_layout, source_layout, tray_layout
 from runtime_abi import validate_host_abi
 
 SCHEMA = "litetray.adaptive.v1"
@@ -51,6 +51,19 @@ class CheckedImage(Image):
     def __init__(self, role, root, relative):
         super().__init__(role, root, relative)
         self.reads = []
+
+    def symbol_masks(self, symbols):
+        masks = super().symbol_masks(symbols)
+        if self.role == "tray":
+            # Both supported tray layouts require this exact method. Avoid a
+            # full symbol scan of a second module with no tray implementation.
+            required = TRAY_SYMBOLS[0][1]
+            first = "*GetInvocationPointRelativeToScreen*"
+            yield first
+            require(any(name == required for name, _ in symbols),
+                    "Missing required tray invocation point")
+            masks = (mask for mask in masks if mask != first)
+        yield from masks
 
     def bytes(self, rva, count, executable=True):
         data = super().bytes(rva, count, executable)

@@ -9,9 +9,10 @@ import unittest
 from unittest.mock import patch
 
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
-from evidence import EvidenceError
+from evidence import EvidenceError, MASKS
+from layouts import TRAY_SYMBOLS
 from runtime_abi import owner_getter, shared_copy, validate_release
-from runtime_probe import (MAX_CHECK_BYTES, MAX_CHECK_SIZE, MODULE_PATHS, TRAY_PATHS, add_tray, clock_profile,
+from runtime_probe import (CheckedImage, MAX_CHECK_BYTES, MAX_CHECK_SIZE, MODULE_PATHS, TRAY_PATHS, add_tray, clock_profile,
                            collect_checks, image_checks, probe, runtime_pdb, write_report)
 
 
@@ -63,6 +64,21 @@ def release_fixture(after_strong_compare="", before_destroy="", before_prologue=
 
 
 class RuntimeChecks(unittest.TestCase):
+    def test_tray_enumeration_needs_exact_invocation_point_before_other_masks(self):
+        tray = CheckedImage.__new__(CheckedImage)
+        tray.role = "tray"
+        name = TRAY_SYMBOLS[0][1]
+        symbols = {(name + "Other", 0x1040): {}}
+        masks = tray.symbol_masks(symbols)
+        self.assertEqual(next(masks), "*GetInvocationPointRelativeToScreen*")
+        with self.assertRaisesRegex(EvidenceError, "invocation point"):
+            next(masks)
+
+        masks = tray.symbol_masks(symbols)
+        first = next(masks)
+        symbols[name, 0x1050] = {}
+        self.assertCountEqual([first, *masks], MASKS["tray"])
+
     def test_automatic_probe_quarantines_invalid_symbols_before_reacquiring(self):
         with TemporaryDirectory() as directory:
             cache = Path(directory)

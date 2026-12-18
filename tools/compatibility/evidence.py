@@ -99,10 +99,11 @@ class Image:
         self.path = within(root, relative)
         self.relative = self.path.relative_to(root.resolve()).as_posix()
         self.data = bounded_file(self.path, MAX_IMAGE)
-        self.pe = pefile.PE(data=self.data)
+        self.pe = pefile.PE(data=self.data, fast_load=True)
         require(self.pe.FILE_HEADER.Machine == 0x8664 and self.pe.OPTIONAL_HEADER.Magic == 0x20B,
                 "Only native x64 PE32+ images have a reviewed analysis recipe")
         require(0 < len(self.pe.sections) <= 96, "Invalid PE section count")
+        self.pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DEBUG"]])
         entries = [entry.struct for entry in getattr(self.pe, "DIRECTORY_ENTRY_DEBUG", [])
                    if entry.struct.Type == 2]
         require(len(entries) == 1, "Expected exactly one CodeView identity")
@@ -129,6 +130,16 @@ class Image:
         self.sha256 = hashlib.sha256(self.data).hexdigest()
         self.symbols = []
         self.symbol_proof = None
+
+    def symbol_masks(self, symbols):
+        return MASKS[self.role]
+
+    def load_layout_directories(self):
+        # Unwind, import and relocation tables are only needed by layout analysis.
+        directories = ("EXCEPTION", "IMPORT", "DELAY_IMPORT", "BASERELOC")
+        self.pe.parse_data_directories(directories=[
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_" + name] for name in directories
+        ])
 
     def module(self):
         return {"name": self.path.name, "relative_path": self.relative,
@@ -432,7 +443,7 @@ def enumerate_symbols(image: Image, pdb: Path):
                 callback_errors.append(str(error))
                 return False
 
-        for mask in MASKS[image.role]:
+        for mask in image.symbol_masks(symbols):
             succeeded = dbg.SymEnumSymbols(session, base, mask.encode("ascii"), collect, None)
             require(succeeded and not callback_errors,
                     f"Symbol enumeration failed ({mask}): {callback_errors or ct.get_last_error()}")
@@ -451,3 +462,4 @@ def enumerate_symbols(image: Image, pdb: Path):
                               "enumerated_symbols": len(symbols)}
     finally:
         dbg.SymCleanup(session)
+    image.load_layout_directories()
