@@ -498,6 +498,8 @@ fn unknown_tray_degrades_only_requested_tray_and_never_enables_an_unrequested_cl
     );
     let partial = result.report.negotiate(true, true).unwrap();
     assert!(partial.clocks && !partial.tray);
+    assert!(partial.needs_tray_probe(true));
+    assert!(!partial.needs_tray_probe(false));
     assert!(!result.report.native_clock_unsupported());
     assert!(partial.notice.unwrap().contains("托盘复制暂未启用"));
     assert!(result.report.negotiate(false, true).is_err());
@@ -528,6 +530,7 @@ fn notification_clock_scope_depends_on_implementation_and_preserves_tray_notice(
     assert!(clock_only.notice.as_ref().unwrap().contains("仅支持主屏"));
     let partial = report.negotiate(true, true).unwrap();
     assert!(partial.clocks && partial.clock_primary_only && !partial.tray);
+    assert!(!partial.needs_tray_probe(true));
     let notice = partial.notice.unwrap();
     assert!(notice.contains("托盘复制暂未启用") && notice.contains("副屏时钟暂未支持"));
     assert!(report.negotiate(false, true).is_err());

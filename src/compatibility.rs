@@ -111,6 +111,12 @@ pub struct Capabilities {
     pub notice: Option<String>,
 }
 impl Capabilities {
+    /// The separate notification area owns the primary clock and cannot be
+    /// combined with a tray implementation from the ordinary taskbar host.
+    pub(crate) fn needs_tray_probe(&self, requested: bool) -> bool {
+        requested && !self.tray && !self.clock_primary_only
+    }
+
     /// Narrow the caller's selected routes without adding another display or
     /// changing its saved preference. Native identity checks still run later.
     pub fn select_routes(

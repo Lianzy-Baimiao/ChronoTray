@@ -250,7 +250,7 @@ pub(crate) fn prepare(
         result => result,
     };
     if let Some(Ok((layout, capabilities))) = &known
-        && (!tray || capabilities.tray)
+        && !capabilities.needs_tray_probe(tray)
     {
         return Ok(Prepared {
             layout: layout.clone(),
@@ -261,7 +261,9 @@ pub(crate) fn prepare(
     let analysed = probe(root, tray, refresh).and_then(|(reference, evidence)| {
         let profile = evidence.profile()?;
         let enabled_tray = tray && profile.tray.is_some();
-        if !clocks && !enabled_tray {
+        // An analysis that adds no tray support must not displace a verified
+        // built-in clock. Keep its layout and include the analyser's reason.
+        if !enabled_tray && (!clocks || matches!(known, Some(Ok(_)))) {
             return Err(evidence
                 .capabilities
                 .tray
