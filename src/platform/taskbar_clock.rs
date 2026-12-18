@@ -469,7 +469,22 @@ impl Connection {
             if bytes.len() > MAX_REQUEST {
                 return Err("时钟准备请求过大".into());
             }
-            let sent = send(taskbar, connection.receiver, PREPARE_TAG, &bytes, 5000);
+            const PREPARE_MILLIS: u32 = 5000;
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_millis(u64::from(PREPARE_MILLIS));
+            super::adapter::dispatch_replies(connection.receiver);
+            let sent = send(
+                taskbar,
+                connection.receiver,
+                PREPARE_TAG,
+                &bytes,
+                PREPARE_MILLIS,
+            );
+            if sent.is_ok() {
+                super::adapter::wait_for_reply(connection.receiver, deadline, || {
+                    connection.context.reply.borrow().is_some()
+                })?;
+            }
             drop(hook);
             // A late/timeout reply can leave only Prepared originals. Destroying
             // this receiver invalidates its owner and the watchdog restores it.

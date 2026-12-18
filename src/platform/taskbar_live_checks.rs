@@ -127,20 +127,33 @@ fn require_restored(before: &ClockObservation, after: &ClockObservation) -> Resu
     }
     Ok(())
 }
-fn inspect_primary(pid: u32, tid: u32, hwnd: u64) -> Result<InspectResponse, String> {
-    let desktop = diagnostics::collect();
-    let primary = desktop
-        .primary_taskbar()
-        .map_err(|error| format!("Explorer 主任务栏发现无效：{error}"))?;
-    if primary.hwnd as u64 != hwnd || primary.process_id != pid || primary.thread_id != tid {
-        return Err("Explorer 主任务栏进程、线程或窗口在检查期间已变化".into());
+struct PrimaryInspection {
+    pid: u32,
+    tid: u32,
+    hwnd: u64,
+    layout: HostLayout,
+    adaptive: Option<litetray_adapter_protocol::adaptive::Reference>,
+}
+impl PrimaryInspection {
+    fn inspect(&self) -> Result<InspectResponse, String> {
+        let (pid, tid, hwnd) = (self.pid, self.tid, self.hwnd);
+        let desktop = diagnostics::collect();
+        let primary = desktop
+            .primary_taskbar()
+            .map_err(|error| format!("Explorer 主任务栏发现无效：{error}"))?;
+        if primary.hwnd as u64 != hwnd || primary.process_id != pid || primary.thread_id != tid {
+            return Err("Explorer 主任务栏进程、线程或窗口在检查期间已变化".into());
+        }
+        let snapshot = crate::platform::adapter::inspect_with_layout(
+            self.layout.clone(),
+            self.adaptive.clone(),
+        )?;
+        if snapshot.process_id != pid || snapshot.thread_id != tid {
+            return Err("Explorer 检查响应来自其他进程或线程".into());
+        }
+        primary_bar(&snapshot, hwnd)?;
+        Ok(snapshot)
     }
-    let snapshot = crate::platform::adapter::inspect()?;
-    if snapshot.process_id != pid || snapshot.thread_id != tid {
-        return Err("Explorer 检查响应来自其他进程或线程".into());
-    }
-    primary_bar(&snapshot, hwnd)?;
-    Ok(snapshot)
 }
 fn stop_test_connection(connection: &Option<Connection>) -> Result<(), String> {
     let Some(connection) = connection else {
@@ -186,21 +199,11 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
     let mut baseline: Option<ClockObservation> = None;
     let mut identity = None;
     let outcome = (|| -> Result<(), String> {
-        // Avoid an ordinary minute/date rollover during the short snapshot
-        // comparison. Native seconds remain an explicit conservative failure.
-        let settle = Instant::now();
-        while chrono::Timelike::second(&chrono::Local::now()) >= 47 {
-            if settle.elapsed() > Duration::from_secs(14) {
-                return Err("等待稳定的原生时间采样窗口超时，未接管任务栏".into());
-            }
-            pump(Duration::from_millis(100));
-        }
         let desktop = diagnostics::collect();
         let primary = desktop
             .primary_taskbar()
             .map_err(|error| format!("未找到唯一的原生主任务栏，未接管：{error}"))?;
         let (pid, tid, hwnd) = (primary.process_id, primary.thread_id, primary.hwnd as u64);
-        identity = Some((pid, tid, hwnd));
         report["explorer_before"] = json!({"process_id":pid,"thread_id":tid,"taskbar":hwnd});
         report["monitor_count"] = json!(desktop.monitors.len());
         report["tray"]["replication"] = json!(if !include_tray {
@@ -214,7 +217,7 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         selected.tray.scope = MonitorScope::Primary;
         selected.tray.selected_devices.clear();
         selected.tray.clock_enabled = true;
-        selected.tray.enabled = false;
+        selected.tray.enabled = include_tray;
         selected.tray.show_icons = true;
         selected.tray.show_control_center = false;
         selected.tray.copied_taskbars_only = true;
@@ -223,16 +226,40 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         selected.clock.volume_mute = true;
         selected.clock.width = 240;
         selected.clock.compact_two_lines = false;
-        let prepared = preflight(&selected)?;
+        // Resolve the requested capabilities once before timing the samples.
+        // The adapter independently validates the modules on each inspection.
+        let mut prepared = preflight(&selected)?;
         if prepared.routes.len() != 1
             || prepared.routes[0].secondary
             || prepared.routes[0].window != hwnd
+            || prepared.source.is_some()
+            || !prepared.clocks
         {
             return Err("测试路由未限定为原生主屏，未接管".into());
         }
+        let tray_available = prepared.mirror_icons;
+        prepared.mirror_icons = false;
+        identity = Some(PrimaryInspection {
+            pid,
+            tid,
+            hwnd,
+            layout: prepared.layout.clone(),
+            adaptive: prepared.adaptive.clone(),
+        });
+        let primary = identity.as_ref().expect("validated primary");
+        // Adaptive inspections verify the full report inside Explorer each
+        // time. Leave room for all samples without weakening text equality.
+        let reserve = if primary.adaptive.is_some() { 50 } else { 13 };
+        let settle = Instant::now();
+        while chrono::Timelike::second(&chrono::Local::now()) >= 60 - reserve {
+            if settle.elapsed() > Duration::from_secs(u64::from(reserve + 1)) {
+                return Err("等待稳定的原生时间采样窗口超时，未接管任务栏".into());
+            }
+            pump(Duration::from_millis(100));
+        }
         report["routes"] = json!(prepared.routes);
         report["explorer_accessed"] = json!(true);
-        let before = inspect_primary(pid, tid, hwnd)?;
+        let before = primary.inspect()?;
         let original = observe_clock(&before, hwnd)?;
         if observed_text(&original.time).is_empty()
             || observed_text(&original.time).contains("LT LIVE")
@@ -268,7 +295,7 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
             }
             active.update(frame.clone())?;
             pump(Duration::from_millis(1100));
-            let sample = inspect_primary(pid, tid, hwnd)?;
+            let sample = primary.inspect()?;
             let observed = observe_clock(&sample, hwnd)?;
             report["samples"]
                 .as_array_mut()
@@ -282,7 +309,7 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         stop_test_connection(&connection)?;
         report["clock"]["stop_acknowledged"] = json!(true);
         pump(Duration::from_millis(300));
-        let after = inspect_primary(pid, tid, hwnd)?;
+        let after = primary.inspect()?;
         let observed = observe_clock(&after, hwnd)?;
         report["clock"]["after"] = json!(observed);
         report["after_clock"] = json!(after);
@@ -301,7 +328,9 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         // Primary-only + copied_taskbars_only produces no model-sharing target.
         // mirror_icons still validates and prepares the native tray runtime and
         // its five known surfaces. Keep it Prepared; never claim replication.
-        selected.tray.enabled = true;
+        if !tray_available {
+            return Err("当前系统未识别托盘接口".into());
+        }
         let tray_preflight = preflight(&selected)?;
         if tray_preflight.routes.len() != 1
             || tray_preflight.routes[0].window != hwnd
@@ -315,7 +344,7 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         if tray.status()? != SessionStatus::Prepared {
             return Err("托盘接口准备未确认 Prepared".into());
         }
-        let prepared_snapshot = inspect_primary(pid, tid, hwnd)?;
+        let prepared_snapshot = primary.inspect()?;
         let bar = primary_bar(&prepared_snapshot, hwnd)?;
         let selection = bar
             .topology
@@ -359,18 +388,21 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
     }
     pump(Duration::from_millis(300));
     let inspected_identity = identity.filter(|_| report["explorer_accessed"] == true);
-    let final_result = if let Some((pid, tid, hwnd)) = inspected_identity {
-        inspect_primary(pid, tid, hwnd).and_then(|snapshot| {
-            let observed = observe_clock(&snapshot, hwnd)?;
-            report["after"] = json!(snapshot);
-            report["explorer_after"] = json!({"process_id":pid,"thread_id":tid,"taskbar":hwnd});
-            if let Some(original) = &baseline {
-                require_restored(original, &observed)?;
-            }
+    report["explorer_identity_preserved"] = json!(false);
+    let final_result = if let Some(primary) = inspected_identity {
+        primary.inspect().and_then(|snapshot| {
+            report["explorer_after"] =
+                json!({"process_id":primary.pid,"thread_id":primary.tid,"taskbar":primary.hwnd});
             if let Some(active) = &connection
                 && unsafe { WaitForSingleObject(active.process, 0) } != WAIT_TIMEOUT
             {
                 return Err("Explorer 原进程已退出".into());
+            }
+            report["explorer_identity_preserved"] = json!(true);
+            let observed = observe_clock(&snapshot, primary.hwnd)?;
+            report["after"] = json!(snapshot);
+            if let Some(original) = &baseline {
+                require_restored(original, &observed)?;
             }
             Ok(())
         })
@@ -380,8 +412,6 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
     if let Err(error) = &final_result {
         report["final_inspection_error"] = json!(error);
     }
-    report["explorer_identity_preserved"] =
-        json!(inspected_identity.is_some() && final_result.is_ok());
     match outcome.and(cleanup).and(final_result) {
         Ok(()) => {
             report["passed"] = json!(true);

@@ -233,7 +233,7 @@ pub fn inspect() -> Result<InspectResponse, String> {
     let prepared = super::adaptive::prepare(&system, true, false, false).map_err(|f| f.error)?;
     inspect_with_layout(prepared.layout, prepared.evidence)
 }
-fn inspect_with_layout(
+pub(super) fn inspect_with_layout(
     layout: HostLayout,
     adaptive: Option<litetray_adapter_protocol::adaptive::Reference>,
 ) -> Result<InspectResponse, String> {
@@ -321,7 +321,7 @@ fn inspect_with_layout(
         Ok(response)
     }
 }
-unsafe fn dispatch_inspection_replies(receiver: HWND) {
+pub(super) unsafe fn dispatch_replies(receiver: HWND) {
     unsafe {
         let mut pending = std::mem::zeroed();
         PeekMessageW(
@@ -341,12 +341,12 @@ unsafe fn send_inspection(
     timeout_millis: u32,
 ) -> Result<InspectResponse, String> {
     unsafe {
-        let started = std::time::Instant::now();
-        let timeout = std::time::Duration::from_millis(u64::from(timeout_millis));
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(u64::from(timeout_millis));
         // A cold symbol probe can leave this thread without a message check
         // for over five seconds. Poll before sending so the adapter's
         // SMTO_ABORTIFHUNG reply can reach us during the synchronous call.
-        dispatch_inspection_replies(receiver);
+        dispatch_replies(receiver);
         let mut result = 0;
         let sent = SendMessageTimeoutW(
             taskbar,
@@ -361,22 +361,25 @@ unsafe fn send_inspection(
             return Err("任务栏检查超时或访问受限，未启用接管".into());
         }
 
-        // ReplyMessage can release the original send before the hook finishes
-        // collecting its snapshot. Keep the session alive and dispatch sent
-        // messages until a validated response arrives within the same budget.
-        loop {
-            let response = REPLY.with(|reply| {
-                let mut stored = reply.borrow_mut();
-                if matches!(stored.as_ref(), Some(Ok(_))) {
-                    stored.take()
-                } else {
-                    None
-                }
-            });
-            if let Some(response) = response {
-                return response;
-            }
-            let remaining = timeout.saturating_sub(started.elapsed());
+        wait_for_reply(receiver, deadline, || {
+            REPLY.with(|reply| matches!(reply.borrow().as_ref(), Some(Ok(_))))
+        })?;
+        REPLY
+            .with(|reply| reply.borrow_mut().take())
+            .ok_or("任务栏未返回兼容响应，未启用接管")?
+    }
+}
+
+// ReplyMessage can release the sender while the hook is still preparing its
+// response. Dispatch only sent messages within the original request budget.
+pub(super) unsafe fn wait_for_reply(
+    receiver: HWND,
+    deadline: std::time::Instant,
+    received: impl Fn() -> bool,
+) -> Result<(), String> {
+    unsafe {
+        while !received() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             if remaining.is_zero() {
                 break;
             }
@@ -393,11 +396,9 @@ unsafe fn send_inspection(
                     std::io::Error::last_os_error()
                 ));
             }
-            dispatch_inspection_replies(receiver);
+            dispatch_replies(receiver);
         }
-        REPLY
-            .with(|reply| reply.borrow_mut().take())
-            .ok_or("任务栏未返回兼容响应，未启用接管")?
+        Ok(())
     }
 }
 unsafe extern "system" fn receive(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {

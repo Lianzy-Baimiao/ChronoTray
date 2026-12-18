@@ -339,6 +339,13 @@ pub(crate) unsafe fn request(taskbar: HWND, sender: HWND, data: isize) {
         );
         match &reply.error {
             Some(error) => crate::events::record("prepare refused", error),
+            None if sent == 0 => {
+                crate::events::record("prepare reply failed", "receiver unavailable or timed out")
+            }
+            None if accepted != 1 => crate::events::record(
+                "prepare reply rejected",
+                "receiver did not accept the session",
+            ),
             None => crate::events::record("prepared", "session awaiting start"),
         }
         if (sent == 0 || accepted != 1)
