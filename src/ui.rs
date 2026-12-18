@@ -1,3 +1,4 @@
+mod about;
 mod agenda;
 mod almanac_tip;
 mod appearance_settings;
@@ -2795,6 +2796,11 @@ impl App {
                     open_target(&link);
                 }
                 607 => open_target("https://github.com/Lianzy-Baimiao/LiteTray"),
+                _ if self.page == 5 => {
+                    if let Some(url) = about::destination(id) {
+                        open_target(url);
+                    }
+                }
                 _ => {}
             }
             false
@@ -3636,6 +3642,9 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                 if p.active == NAV + 4 && settings::draw_action(item, t, hover, keyboard_focus) {
                     return Some(1);
                 }
+                if p.active == NAV + 5 && about::draw_link(item, t, p.dark, hover, keyboard_focus) {
+                    return Some(1);
+                }
                 let quiet = matches!(
                     id,
                     settings::DISCARD
@@ -3773,7 +3782,7 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
         }
     }
 }
-fn rgb(r: u32, g: u32, b: u32) -> u32 {
+const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
 unsafe fn make_font(height: i32, weight: i32, family: &str) -> HFONT {

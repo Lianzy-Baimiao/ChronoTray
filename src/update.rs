@@ -1,6 +1,7 @@
 use crate::{
     config::{UpdateConfig, validate_repository},
     http::JsonHttp,
+    i18n::tr,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -27,18 +28,23 @@ impl UpdateStatus {
     pub fn text(&self) -> String {
         match self {
             Self::Available(r) => format!(
-                "发现新版本 {}{}{}",
+                "{} {}{}{}",
+                tr("发现新版本"),
                 r.version,
-                if r.prerelease { "（预览版）" } else { "" },
+                if r.prerelease {
+                    tr("（预览版）")
+                } else {
+                    ""
+                },
                 if r.tag_only {
-                    " · 目前只有 Tag，尚无安装包"
+                    tr(" · 目前只有 Tag，尚无安装包")
                 } else {
                     ""
                 }
             ),
-            Self::UpToDate { current } => format!("已是最新版本 {current}"),
-            Self::NoReleases => "仓库已连接，尚未发布可用版本".into(),
-            Self::RepositoryUnavailable(s) => s.clone(),
+            Self::UpToDate { current } => format!("{} {current}", tr("已是最新版本")),
+            Self::NoReleases => tr("仓库已连接，尚未发布可用版本").into(),
+            Self::RepositoryUnavailable(s) => tr(s).into(),
         }
     }
 }

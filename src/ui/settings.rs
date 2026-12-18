@@ -1551,38 +1551,4 @@ impl App {
             self.button("重置样式", 805, x + w - 140, 596, 140);
         }
     }
-
-    pub(super) unsafe fn about_settings(&mut self, c: &Config, width: i32) {
-        unsafe {
-            let (x, w) = content_column(width, 664);
-            let icon = self.control("STATIC", "", 0, SS_ICON as u32, x, 114, 48, 48);
-            SendMessageW(
-                icon,
-                STM_SETICON,
-                app_icon::load(interface::layout_dpi(self.dpi) * 3 / 2, true) as usize,
-                0,
-            );
-            let title = self.label("LiteTray", x + 64, 106, w - 364, 34);
-            SendMessageW(title, WM_SETFONT, self.title_font as usize, 0);
-            self.caption(&revision_label(), x + 64, 144, w - 364, 26);
-            self.button("项目主页", 607, x + w - 270, 120, 128);
-            self.button("查看版本", OPEN_RELEASE, x + w - 128, 120, 128);
-            self.divider(x, 202, w);
-            self.section("应用更新", x, 236, w - 198);
-            self.button("检查更新", UPDATE, x + w - 164, 230, 164);
-            self.check("启动时检查更新", c.updates.check_on_startup, 603, x, 288, w);
-            self.check("接收预览版本", c.updates.include_prerelease, 602, x, 338, w);
-            let status = self.control(
-                "STATIC",
-                &self.update_message(),
-                608,
-                SS_LEFT as u32,
-                x,
-                394,
-                w,
-                114,
-            );
-            SetPropW(status, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-        }
-    }
 }
