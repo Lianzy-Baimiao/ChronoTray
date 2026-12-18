@@ -1004,6 +1004,157 @@ unsafe fn dispatch_settings_requests() {
         }
     }
 }
+#[test]
+fn weather_refresh_reports_progress_and_results_on_the_flyout() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            true,
+            96,
+            &std::env::temp_dir().join("litetray-weather-refresh-unused.json"),
+        );
+        app.saved.weather.enabled = true;
+        app.saved.interface.skin = config::Skin::Code;
+        app.saved.interface.corners = config::CornerStyle::Square;
+        app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
+        app.draft = app.saved.clone();
+        app.recreate_resources();
+        let now = Utc::now();
+        let fixture = serde_json::json!({"utc_offset_seconds": 28800, "current": {
+            "time": now.timestamp(), "temperature_2m": 25, "weather_code": 2
+        }});
+        let mut result = weather::WeatherResult {
+            weather: Some(
+                weather::parse(
+                    config::Provider::OpenMeteo,
+                    &fixture,
+                    &app.saved.weather,
+                    now,
+                )
+                .unwrap(),
+            ),
+            cached: false,
+            fallback: false,
+            attempts: vec![],
+            cache_error: None,
+        };
+        app.weather = Some(result.clone());
+        app.prewarm_panels();
+        let hwnd = app.hwnd;
+        let popup = app.panel_cache[0];
+        app.panel = popup;
+        let view = GetDlgItem(popup, dashboard::ID as i32);
+        let button = GetDlgItem(view, REFRESH as i32);
+        ShowWindow(popup, SW_SHOWNOACTIVATE);
+        assert_ne!(IsWindowVisible(button), 0);
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let enqueue = |data: &weather::WeatherResult| {
+            STATE.with(|s| {
+                let state = s.borrow();
+                let app = state.as_ref().unwrap();
+                app.tx
+                    .send(Event::Weather(Box::new((
+                        app.saved.weather.clone(),
+                        app.saved.proxy.clone(),
+                        data.clone(),
+                    ))))
+                    .unwrap();
+            });
+        };
+        let finish = |data: &weather::WeatherResult| {
+            enqueue(data);
+            SendMessageW(hwnd, WM_RESULT, 0, 0);
+        };
+        // Join an automatic request so the real button path needs no network.
+        let click = || {
+            STATE.with(|s| s.borrow_mut().as_mut().unwrap().weather_busy = true);
+            for _ in 0..2 {
+                SendMessageW(button, BM_CLICK, 0, 0);
+                dispatch_settings_requests();
+                assert_eq!(window_text(button), "刷新中…");
+            }
+        };
+        finish(&result);
+        assert_eq!(window_text(button), "刷新天气");
+        click();
+        ShowWindow(popup, SW_HIDE);
+        finish(&result);
+        ShowWindow(popup, SW_SHOWNOACTIVATE);
+        assert_eq!(window_text(button), "已刷新");
+        click();
+        result.fallback = true;
+        finish(&result);
+        assert_eq!(window_text(button), "已刷新 · 备用来源");
+        click();
+        result.fallback = false;
+        result.cached = true;
+        finish(&result);
+        assert_eq!(window_text(button), "刷新失败 · 显示缓存");
+        click();
+        result.weather = None;
+        finish(&result);
+        assert_eq!(window_text(button), "刷新失败 · 请重试");
+        // A nested message loop can run while the settings window owns App.
+        let retry = |timer| {
+            let end = Instant::now() + Duration::from_secs(1);
+            let mut msg: MSG = std::mem::zeroed();
+            loop {
+                assert!(Instant::now() < end, "missing retry {timer}");
+                if PeekMessageW(&mut msg, hwnd, WM_TIMER, WM_TIMER, PM_REMOVE) != 0
+                    && msg.wParam == timer
+                {
+                    DispatchMessageW(&msg);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(4));
+            }
+        };
+        STATE.with(|s| {
+            let mut held = s.borrow_mut();
+            held.as_mut().unwrap().weather_busy = true;
+            SendMessageW(button, BM_CLICK, 0, 0);
+            dispatch_settings_requests();
+        });
+        retry(weather_refresh::CLICK_RETRY);
+        assert_eq!(window_text(button), "刷新中…");
+        enqueue(&result);
+        STATE.with(|s| {
+            let _held = s.borrow_mut();
+            SendMessageW(hwnd, WM_RESULT, 0, 0);
+        });
+        retry(weather_refresh::RESULT_RETRY);
+        assert_eq!(window_text(button), "刷新失败 · 请重试");
+        STATE.with(|s| {
+            let mut state = s.borrow_mut();
+            let app = state.as_mut().unwrap();
+            assert!(!app.weather_busy);
+            if let Feedback::Finished(_, until) = &mut app.weather_feedback {
+                *until = Instant::now() + Duration::from_millis(100);
+            }
+        });
+        SendMessageW(hwnd, WM_TIMER, weather_refresh::TIMER, 0);
+        retry(weather_refresh::TIMER);
+        assert_eq!(window_text(button), "刷新天气");
+        STATE.with(|s| {
+            let mut state = s.borrow_mut();
+            let app = state.as_mut().unwrap();
+            app.saved.proxy.mode = config::ProxyMode::Manual;
+            app.saved.proxy.port = 0;
+        });
+        i18n::set_language(Language::En);
+        SendMessageW(button, BM_CLICK, 0, 0);
+        dispatch_settings_requests();
+        assert_eq!(window_text(button), "Refresh failed · Try again");
+        assert_eq!(button, GetDlgItem(view, REFRESH as i32));
+        STATE.with(|s| {
+            let mut app = s.borrow_mut().take().unwrap();
+            app.close_panel();
+            DestroyWindow(hwnd);
+            app.release_resources();
+        });
+        RoUninitialize();
+    });
+}
+
 unsafe fn settings_first_click_case(busy: bool, minimized: bool) -> (bool, bool) {
     unsafe {
         let mut app = app_for_check(
@@ -4761,6 +4912,7 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             tx,
             rx,
             weather_busy: false,
+            weather_feedback: Feedback::Idle,
             update_busy: false,
             diagnostics_busy: false,
             compatibility: compatibility::State {

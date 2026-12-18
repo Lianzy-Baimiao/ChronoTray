@@ -35,6 +35,7 @@ struct View {
     city: String,
     enabled: bool,
     busy: bool,
+    feedback: Feedback,
     lunar: bool,
     history: history::Catalog,
     almanac: bool,
@@ -79,6 +80,7 @@ impl View {
             city: String::new(),
             enabled: true,
             busy: false,
+            feedback: Feedback::Idle,
             lunar: true,
             history: Default::default(),
             almanac: true,
@@ -527,8 +529,9 @@ pub(super) unsafe fn update(
         update_with_calendar(
             hwnd,
             config,
-            weather,
+            weather.as_ref(),
             busy,
+            Feedback::Idle,
             config.clock.show_lunar,
             config.clock.show_almanac,
         )
@@ -538,8 +541,9 @@ pub(super) unsafe fn update(
 pub(super) unsafe fn update_with_calendar(
     hwnd: HWND,
     config: &Config,
-    weather: &Option<weather::WeatherResult>,
+    weather: Option<&weather::WeatherResult>,
     busy: bool,
+    feedback: Feedback,
     lunar: bool,
     almanac: bool,
 ) {
@@ -551,20 +555,23 @@ pub(super) unsafe fn update_with_calendar(
         let Ok(mut view) = cell.try_borrow_mut() else {
             return;
         };
+        let previous_feedback = view.feedback;
+        view.feedback = feedback;
         let weather_changed = view.city != config.weather.city
             || view.enabled != config.weather.enabled
-            || view.busy != busy
-            || &view.weather != weather;
+            || view.weather.as_ref() != weather
+            || (view.busy != busy && weather.is_none_or(|r| r.weather.is_none()));
         let lunar_changed = view.lunar != lunar;
         let day_changed = view.today != Local::now().date_naive();
         view.city = config.weather.city.clone();
         view.enabled = config.weather.enabled;
         view.busy = busy;
-        view.weather = weather.clone();
-        let hourly_changed = view.forecast.sync(
-            weather.as_ref().and_then(|r| r.weather.as_ref()),
-            Utc::now(),
-        );
+        if weather_changed {
+            view.weather = weather.cloned();
+        }
+        let hourly_changed = view
+            .forecast
+            .sync(weather.and_then(|r| r.weather.as_ref()), Utc::now());
         view.lunar = lunar;
         view.almanac = almanac;
         if !view.almanac {
@@ -601,6 +608,17 @@ pub(super) unsafe fn update_with_calendar(
         }
         let factor = view.factor;
         let geo = view.geometry();
+        if previous_feedback != feedback {
+            let button = GetDlgItem(hwnd, REFRESH as i32);
+            if !button.is_null() {
+                if previous_feedback == Feedback::Idle || feedback == Feedback::Idle {
+                    update_button_tips(hwnd, &mut view);
+                }
+                set_text(button, feedback.label());
+                InvalidateRect(button, null(), 0);
+                invalidate_part(hwnd, factor, refresh_bounds(geo));
+            }
+        }
         if geo.has(Weather) && (weather_changed || hourly_changed) {
             update_detail_tips(hwnd, &mut view);
         }
@@ -677,7 +695,15 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
             32,
             true,
         ),
-        spec("刷新天气".into(), REFRESH, right + 574, 18, 36, 34, true),
+        spec(
+            v.feedback.label().into(),
+            REFRESH,
+            right + 574,
+            18,
+            36,
+            34,
+            true,
+        ),
         spec(
             if v.flyout { "设置" } else { "展开" }.into(),
             if v.flyout { 40 } else { CALENDAR },
@@ -863,6 +889,20 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
     }
     buttons
 }
+unsafe fn update_button_tips(hwnd: HWND, v: &mut View) {
+    unsafe {
+        // Avoid covering the inline result with the native refresh tooltip.
+        v.tips = None;
+        let mut tips = icons::Tips::new(hwnd);
+        for b in button_specs(v) {
+            if button_icon(b.id).is_some() && (b.id != REFRESH || v.feedback == Feedback::Idle) {
+                tips.add(hwnd, GetDlgItem(hwnd, b.id as i32), &b.name);
+            }
+        }
+        v.tips = Some(tips);
+    }
+}
+
 /// Hover exposes clipped rows, full forecasts and observation times.
 unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
     unsafe {
@@ -1163,13 +1203,7 @@ unsafe fn layout(hwnd: HWND) {
         }
         v.displayed = Some(v.calendar);
         if v.tips.is_none() {
-            let mut tips = icons::Tips::new(hwnd);
-            for b in button_specs(v) {
-                if button_icon(b.id).is_some() {
-                    tips.add(hwnd, GetDlgItem(hwnd, b.id as i32), &b.name);
-                }
-            }
-            v.tips = Some(tips);
+            update_button_tips(hwnd, v);
         }
         let editor = v.editor;
         let dark = v.dark;
@@ -1237,16 +1271,18 @@ unsafe fn layout(hwnd: HWND) {
     }
 }
 
-unsafe fn invalidate_part(hwnd: HWND, factor: f64, r: RECT) {
+fn scaled_bounds(factor: f64, r: RECT) -> RECT {
     let s = |n: i32| (n as f64 * factor).round() as i32;
-    let bounds = RECT {
+    RECT {
         left: s(r.left),
         top: s(r.top),
         right: s(r.right),
         bottom: s(r.bottom),
-    };
+    }
+}
+unsafe fn invalidate_part(hwnd: HWND, factor: f64, r: RECT) {
     unsafe {
-        InvalidateRect(hwnd, &bounds, 0);
+        InvalidateRect(hwnd, &scaled_bounds(factor, r), 0);
     }
 }
 unsafe extern "system" fn button_proc(
@@ -1387,9 +1423,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 }
                 0
             }
-            WM_COMMAND if w & 0xffff == 40 && w >> 16 == BN_CLICKED as usize => {
-                // Opening settings does not depend on the calendar's paint or
-                // data state. Never discard this command during a view borrow.
+            WM_COMMAND if matches!(w as u16, 40 | REFRESH) && w >> 16 == BN_CLICKED as usize => {
+                // These toolbar commands do not depend on calendar state.
                 PostMessageW(GetParent(hwnd), WM_COMMAND, w, l);
                 0
             }
@@ -1755,7 +1790,12 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
         fill(item.hDC, item.rcItem, t.surface);
         let color = if selected {
             t.accent
-        } else if pressed || hover || timer_open || id == WEATHER_SETTINGS {
+        } else if pressed
+            || hover
+            || timer_open
+            || id == WEATHER_SETTINGS
+            || (id == REFRESH && v.feedback.is_refreshing())
+        {
             t.tint
         } else {
             t.surface
@@ -1812,6 +1852,11 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             return;
         }
         if let Some(icon) = button_icon(id) {
+            let (icon, ink) = if id == REFRESH {
+                v.feedback.appearance(t)
+            } else {
+                (icon, t.text)
+            };
             let side = s(19);
             icons::draw(
                 item.hDC,
@@ -1822,7 +1867,7 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                     side,
                     side,
                 ),
-                t.text,
+                ink,
                 color,
             );
             return;
@@ -1834,7 +1879,6 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                 PREV => "‹".into(),
                 NEXT => "›".into(),
                 TODAY => "今天".into(),
-                REFRESH => "刷新天气".into(),
                 WEATHER_SETTINGS => "天气设置".into(),
                 40 => "设置".into(),
                 CALENDAR => "展开".into(),
@@ -1937,6 +1981,10 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
         }
     }
 }
+fn refresh_bounds(geo: Layout) -> RECT {
+    rect(geo.width - 236, 53, 216, 18)
+}
+
 unsafe fn paint(hwnd: HWND, v: &View) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -2030,6 +2078,16 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 20,
                 0,
                 t.muted,
+            );
+        }
+        if v.feedback != Feedback::Idle && v.enabled && geo.has(Weather) {
+            text(
+                dc,
+                v.feedback.label(),
+                scaled_bounds(v.factor, refresh_bounds(geo)),
+                v.fonts[1],
+                v.feedback.appearance(t).1,
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER,
             );
         }
         let separator = if code && !t.high_contrast {
@@ -3541,6 +3599,7 @@ mod visual_checks {
                     city: "示例 · 深圳".into(),
                     enabled: true,
                     busy: false,
+                    feedback: Feedback::Idle,
                     lunar: true,
                     history: Default::default(),
                     almanac: true,

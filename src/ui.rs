@@ -37,6 +37,7 @@ mod visual_checks;
 mod volume_tip;
 mod weather_icons;
 mod weather_location;
+mod weather_refresh;
 mod widgets;
 use chrono::{Local, Utc};
 use litetray::{
@@ -63,6 +64,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use weather_refresh::Feedback;
 use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
 use windows_sys::Win32::{
     Foundation::*,
@@ -226,6 +228,7 @@ struct App {
     tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
     weather_busy: bool,
+    weather_feedback: Feedback,
     update_busy: bool,
     diagnostics_busy: bool,
     compatibility: compatibility::State,
@@ -426,6 +429,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             tx,
             rx,
             weather_busy: false,
+            weather_feedback: Feedback::Idle,
             update_busy: false,
             diagnostics_busy: false,
             compatibility: Default::default(),
@@ -1594,6 +1598,7 @@ impl App {
     }
     unsafe fn apply_saved_settings(&mut self) {
         unsafe {
+            self.clear_weather_feedback();
             if self.location.active.is_none()
                 && self
                     .location
@@ -1788,7 +1793,11 @@ impl App {
             let client = match http::Client::with_proxy(config.timeout_seconds, &proxy) {
                 Ok(client) => client,
                 Err(error) => {
-                    self.set_status(tr(&error));
+                    if self.weather_feedback.is_refreshing() {
+                        self.finish_weather_feedback(None);
+                    } else {
+                        self.set_status(tr(&error));
+                    }
                     return;
                 }
             };
@@ -1896,6 +1905,7 @@ impl App {
                         if self.page == 3 {
                             self.set_status(result.status());
                         }
+                        self.finish_weather_feedback(Some(&result));
                         self.weather = Some(result);
                         self.update_views();
                     }
@@ -2099,8 +2109,9 @@ impl App {
             dashboard::update_with_calendar(
                 view,
                 &self.saved,
-                &self.weather,
+                self.clock_weather(),
                 self.weather_busy,
+                self.weather_feedback,
                 clock.show_lunar,
                 clock.show_almanac,
             )
@@ -2631,10 +2642,7 @@ impl App {
                         self.set_status(format!("{}{}", tr("保存失败："), tr(&e)));
                     }
                 }
-                REFRESH => {
-                    self.set_status("正在刷新天气…");
-                    self.start_weather(true);
-                }
+                REFRESH => self.refresh_weather(),
                 UPDATE => self.start_update(UpdateTrigger::Manual),
                 CALENDAR => self.show_panel(),
                 209 => {
@@ -2991,6 +2999,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         let mut quit = false;
         let handled = STATE.with(|state| {
             let Ok(mut state) = state.try_borrow_mut() else {
+                // A nested modal loop can dispatch a click or the worker's only
+                // wake-up while the main loop is still using App.
+                if msg == WM_RESULT {
+                    SetTimer(hwnd, weather_refresh::RESULT_RETRY, 16, None);
+                } else if msg == WM_COMMAND && w == REFRESH as usize {
+                    SetTimer(hwnd, weather_refresh::CLICK_RETRY, 16, None);
+                }
                 return None;
             };
             let app = state.as_mut()?;
@@ -3152,6 +3167,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 }
                 WM_APPLY_INTERFACE => {
                     app.apply_interface_preview();
+                    Some(0)
+                }
+                WM_TIMER if w == weather_refresh::TIMER => {
+                    app.tick_weather_feedback();
+                    Some(0)
+                }
+                WM_TIMER if w == weather_refresh::CLICK_RETRY => {
+                    KillTimer(hwnd, w);
+                    app.refresh_weather();
+                    Some(0)
+                }
+                WM_TIMER if w == weather_refresh::RESULT_RETRY => {
+                    KillTimer(hwnd, w);
+                    app.receive();
                     Some(0)
                 }
                 WM_TIMER if w == appearance_settings::PREVIEW_TIMER => {

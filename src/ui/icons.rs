@@ -12,6 +12,9 @@ pub(super) enum Icon {
     Detach,
     Close,
     Refresh,
+    Refreshing(f32),
+    Check,
+    Alert,
     Plus,
     Timer,
     List,
@@ -31,7 +34,9 @@ impl Icon {
             Self::About => include_str!("../../assets/icons/about.svg"),
             Self::Detach => include_str!("../../assets/icons/detach.svg"),
             Self::Close => include_str!("../../assets/icons/close.svg"),
-            Self::Refresh => include_str!("../../assets/icons/refresh.svg"),
+            Self::Refresh | Self::Refreshing(_) => include_str!("../../assets/icons/refresh.svg"),
+            Self::Check => include_str!("../../assets/icons/check.svg"),
+            Self::Alert => include_str!("../../assets/icons/alert.svg"),
             Self::Plus => include_str!("../../assets/icons/plus.svg"),
             Self::Timer => include_str!("../../assets/icons/timer.svg"),
             Self::List => include_str!("../../assets/icons/list.svg"),
@@ -76,7 +81,25 @@ pub(super) unsafe fn draw(dc: HDC, icon: Icon, bounds: RECT, foreground: u32, ba
             null(),
         );
         let old_pen = SelectObject(mem, pen);
-        stroke_svg_path(mem, icon.source(), scale);
+        if let Icon::Refreshing(angle) = icon {
+            let (sin, cos) = angle.sin_cos();
+            let center = pixels as f32 / 2.;
+            let transform = XFORM {
+                eM11: cos,
+                eM12: sin,
+                eM21: -sin,
+                eM22: cos,
+                eDx: center * (1. - cos + sin),
+                eDy: center * (1. - cos - sin),
+            };
+            let state = SaveDC(mem);
+            SetGraphicsMode(mem, GM_ADVANCED);
+            SetWorldTransform(mem, &transform);
+            stroke_svg_path(mem, icon.source(), scale);
+            RestoreDC(mem, state);
+        } else {
+            stroke_svg_path(mem, icon.source(), scale);
+        }
         let saved = SaveDC(dc);
         SetStretchBltMode(dc, HALFTONE);
         SetBrushOrgEx(dc, 0, 0, null_mut());
