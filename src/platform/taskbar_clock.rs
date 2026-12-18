@@ -23,6 +23,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -32,6 +33,15 @@ use windows_sys::Win32::{
 pub const WM_ACTIVATED: u32 = WM_APP + 12;
 pub const WM_PREPARED: u32 = WM_APP + 14;
 const PERIODIC_RPC_MILLIS: u32 = 250;
+// Keep even the last retry well inside the 15 s session lease, including
+// the normal five-second heartbeat and the time spent waiting for replies.
+const UPDATE_RETRY_MILLIS: [u64; 3] = [200, 600, 1000];
+
+#[derive(Clone, Copy)]
+struct UpdateRetry {
+    after: Instant,
+    attempt: usize,
+}
 #[path = "taskbar_live_checks.rs"]
 mod live_checks;
 pub use live_checks::{
@@ -295,6 +305,7 @@ pub struct Connection {
     context: Rc<Context>,
     sequence: Cell<u64>,
     last: RefCell<Option<Frame>>,
+    retry: Cell<Option<UpdateRetry>>,
     busy: Cell<bool>,
     failure: RefCell<Option<String>>,
     restored: Cell<bool>,
@@ -371,6 +382,7 @@ impl Connection {
                 context,
                 sequence: Cell::new(0),
                 last: RefCell::new(None),
+                retry: Cell::new(None),
                 busy: Cell::new(false),
                 failure: RefCell::new(None),
                 restored: Cell::new(false),
@@ -647,6 +659,11 @@ impl Connection {
         }
         let _call = self.enter()?;
         frame.validate()?;
+        // Other UI timers can fire before the scheduled clock retry.
+        let retry = self.retry.get();
+        if periodic && retry.is_some_and(|retry| Instant::now() < retry.after) {
+            return Ok(UpdateProgress::Retry);
+        }
         let change = if !self.clocks {
             Change::Heartbeat
         } else {
@@ -664,9 +681,17 @@ impl Connection {
             // WM_COPYDATA may have been delivered before timeout. Invalidate
             // the last frame so the next dispatch sends current state with a
             // fresh sequence, even if the clock changed back in the meantime.
-            if periodic && matches!(error, CommandError::TimedOut(_)) && self.last.take().is_some()
+            let attempt = retry.map_or(0, |retry| retry.attempt);
+            if periodic
+                && matches!(error, CommandError::TimedOut(_))
+                && let Some(&delay) = UPDATE_RETRY_MILLIS.get(attempt)
             {
-                crate::event_log::record("update timeout", "retrying the latest frame");
+                self.last.take();
+                self.retry.set(Some(UpdateRetry {
+                    after: Instant::now() + Duration::from_millis(delay),
+                    attempt: attempt + 1,
+                }));
+                crate::event_log::record("update timeout", &format!("retry in {delay} ms"));
                 return Ok(UpdateProgress::Retry);
             }
             let error = String::from(error);
@@ -675,6 +700,7 @@ impl Connection {
             *self.failure.borrow_mut() = Some(error.clone());
             return Err(error);
         }
+        self.retry.set(None);
         *self.last.borrow_mut() = Some(frame);
         Ok(UpdateProgress::Applied)
     }
@@ -1049,6 +1075,7 @@ mod restoration_checks {
                         }),
                         sequence: Cell::new(0),
                         last: RefCell::new(None),
+                        retry: Cell::new(None),
                         busy: Cell::new(false),
                         failure: RefCell::new(None),
                         restored: Cell::new(false),
@@ -1130,13 +1157,15 @@ mod restoration_checks {
 
     #[test]
     fn stalled_endpoint_cannot_combine_tick_and_stop_waits_in_one_ui_dispatch() {
-        exercise_stalled_endpoint(false);
+        exercise_stalled_endpoint(None);
     }
     #[test]
     fn transient_timeout_retries_without_stopping_the_clock() {
-        exercise_stalled_endpoint(true);
+        for attempts in 1..=UPDATE_RETRY_MILLIS.len() {
+            exercise_stalled_endpoint(Some(attempts));
+        }
     }
-    fn exercise_stalled_endpoint(transient: bool) {
+    fn exercise_stalled_endpoint(release_after: Option<usize>) {
         use std::{
             sync::{
                 Arc,
@@ -1147,8 +1176,10 @@ mod restoration_checks {
         };
         struct Control {
             stall_next_tick: AtomicBool,
+            updates: AtomicUsize,
             stops: AtomicUsize,
             entered: mpsc::Sender<()>,
+            released: mpsc::Sender<()>,
         }
         struct Endpoint {
             control: Arc<Control>,
@@ -1196,8 +1227,12 @@ mod restoration_checks {
                                 let gate = state.gate.borrow_mut().take();
                                 let _ = state.control.entered.send(());
                                 if let Some(gate) = gate {
-                                    let _ = gate.recv_timeout(Duration::from_secs(5));
+                                    let _ = gate.recv_timeout(Duration::from_secs(10));
+                                    let _ = state.control.released.send(());
                                 }
+                            }
+                            Change::Update { .. } => {
+                                state.control.updates.fetch_add(1, Ordering::Relaxed);
                             }
                             _ => {}
                         }
@@ -1234,11 +1269,14 @@ mod restoration_checks {
         }
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
+        let (released_tx, released_rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
         let control = Arc::new(Control {
             stall_next_tick: AtomicBool::new(false),
+            updates: AtomicUsize::new(0),
             stops: AtomicUsize::new(0),
             entered: entered_tx,
+            released: released_tx,
         });
         let thread_control = control.clone();
         let endpoint_thread = std::thread::spawn(move || unsafe {
@@ -1303,18 +1341,36 @@ mod restoration_checks {
         let entered = entered_rx.try_recv().is_ok();
         let first_status = service.snapshot().status;
         let retry_delay = service.tick_millis(wall_time);
-        if transient {
-            let _ = release_tx.send(());
+        let release = || {
+            release_tx.send(()).unwrap();
+            released_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        };
+        let mut elapsed_ms = 0;
+        for (index, delay) in UPDATE_RETRY_MILLIS.into_iter().enumerate() {
+            let ready = release_after == Some(index + 1);
+            if ready {
+                release();
+            }
+            // An unrelated UI timer must not consume a retry early.
+            service.tick(21 + elapsed_ms, wall_time).unwrap();
+            assert_eq!(control.updates.load(Ordering::Relaxed), 0);
+            std::thread::sleep(Duration::from_millis(delay + 20));
+            elapsed_ms = started.elapsed().as_millis() as u64;
+            service.tick(20 + elapsed_ms, wall_time).unwrap();
+            if ready {
+                break;
+            }
         }
-        service.tick(470, wall_time).unwrap();
         let phase_after_fault = service.snapshot().status;
-        let _ = release_tx.send(());
-        service.tick(750, wall_time).unwrap();
+        if release_after.is_none() {
+            release();
+        }
+        service.tick(750 + elapsed_ms, wall_time).unwrap();
         let phase_after_stop_ack = service.snapshot().status;
-        service.tick(751, wall_time).unwrap();
+        service.tick(751 + elapsed_ms, wall_time).unwrap();
         let phase_after_confirmation = service.snapshot().status;
         let periodic_stops = control.stops.load(Ordering::Relaxed);
-        let stopped = service.stop(1000);
+        let stopped = service.stop(1000 + elapsed_ms);
         drop(service);
         drop(fixture);
         unsafe { PostMessageW(endpoint as HWND, WM_CLOSE, 0, 0) };
@@ -1326,7 +1382,8 @@ mod restoration_checks {
         );
         assert_eq!(first_status, taskbar_service::Status::Running);
         assert_eq!(retry_delay, 200);
-        if transient {
+        if release_after.is_some() {
+            assert_eq!(control.updates.load(Ordering::Relaxed), 1);
             assert_eq!(phase_after_fault, taskbar_service::Status::Running);
             assert_eq!(phase_after_confirmation, taskbar_service::Status::Running);
             assert_eq!(periodic_stops, 0);
@@ -1685,6 +1742,7 @@ mod activation_checks {
                 context,
                 sequence: Cell::new(0),
                 last: RefCell::new(None),
+                retry: Cell::new(None),
                 busy: Cell::new(false),
                 failure: RefCell::new(None),
                 restored: Cell::new(false),
