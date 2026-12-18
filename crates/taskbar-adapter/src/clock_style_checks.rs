@@ -129,6 +129,7 @@ pub(crate) fn run() -> Result<Vec<&'static str>, String> {
     let mut checks = vec![
         "clock_style_colors_alignment_and_literal_tooltip",
         "clock_empty_tooltip_template_hides_native_until_stop",
+        "combined_native_clock_refreshes_secondary_tooltip_and_restores_latest",
         "clock_tooltips_scope_excludes_notification_bell",
         "clock_tooltips_restore_binding_local_null_and_unset",
         "clock_tooltips_custom_template_survives_native_suppression",
@@ -477,6 +478,36 @@ fn scoped_tooltips() -> Result<(), String> {
             && tip(&lines)? == "Native layout tip"
             && text(&time)? == "System time",
         "ancestor tooltip conflict preserves the external writer and restores the clock",
+    )?;
+    drop(lease);
+    frame.text.tooltip = Some("Custom clock tip".into());
+    let mut lease = ClockLease::capture_combined(&time, &lines, true)?
+        .with_tooltip_targets(&input, &targets[..4])?;
+    lease.update(&frame, true)?;
+    for tip_text in ["Native 12:35", "Native 12:36"] {
+        unsafe {
+            check(
+                (dependency.table::<IDependencyObject_Vtbl>().SetValue)(
+                    dependency.raw(),
+                    property.query(&IID_IDependencyProperty)?.raw(),
+                    boxed_text(tip_text)?.raw(),
+                ),
+                "Combined clock minute tooltip refresh",
+            )?;
+        }
+        lease.verify_ownership()?;
+        lease.update(&frame, false)?;
+        require(
+            read(&clock, &property)?.is_none()
+                && tip(&input)? == "Custom clock tip"
+                && text(&time)? == "12:34\nLiteTray",
+            "native tooltip refresh preserves combined clock and custom tooltip",
+        )?;
+    }
+    lease.restore()?;
+    require(
+        lease.clean() && tip(&clock)? == "Native 12:36" && text(&time)? == "System time",
+        "combined clock restores most recent native tooltip",
     )
 }
 

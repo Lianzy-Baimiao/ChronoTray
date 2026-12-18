@@ -3,7 +3,7 @@
 //! native tooltip, while a nonempty template shows the user's literal text.
 use crate::{
     clock::{boxed_text, load},
-    property::{Property, property, same_object},
+    property::{Original, Property, property, same_object},
     tray::read,
     xaml::{Object, check, factory},
     xaml_abi::*,
@@ -50,11 +50,11 @@ impl Override {
         self.capture()?;
         self.lease.as_mut().expect("captured").set_nullable(value)
     }
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self, property: &str) -> Result<(), String> {
         if let Some(lease) = &self.lease
             && !lease.owns_current()?
         {
-            return Err("时钟颜色、对齐或提示已被其他组件修改".into());
+            return Err(format!("时钟{property}已被其他组件修改"));
         }
         Ok(())
     }
@@ -63,6 +63,7 @@ pub(crate) struct Decorations {
     // A combined native TextBlock has no independent bottom-row properties.
     values: [Option<Override>; 5],
     suppressed_tooltips: Vec<Override>,
+    pub(crate) refresh_combined_tooltips: bool,
     last: Option<Applied>,
 }
 #[derive(PartialEq)]
@@ -123,6 +124,7 @@ impl Decorations {
                 Some(Override::new(container, tooltip)),
             ],
             suppressed_tooltips: Vec::new(),
+            refresh_combined_tooltips: false,
             last: None,
         })
     }
@@ -253,14 +255,32 @@ impl Decorations {
         self.last = Some(next);
         Ok(())
     }
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        for value in self
-            .values
-            .iter()
-            .flatten()
-            .chain(&self.suppressed_tooltips)
-        {
-            value.validate()?;
+    pub(crate) fn validate(&mut self) -> Result<(), String> {
+        let names = ["上行颜色", "下行颜色", "上行对齐", "下行对齐", "主提示"];
+        for (value, name) in self.values.iter().zip(names) {
+            if let Some(value) = value {
+                value.validate(name)?;
+            }
+        }
+        for value in &mut self.suppressed_tooltips {
+            let Some(lease) = &mut value.lease else {
+                continue;
+            };
+            if lease.owns_current()? {
+                continue;
+            }
+            // The single-TextBlock clock on 22000 rewrites its native tooltip
+            // every minute. Keep the latest local value for stop, but never
+            // take over a new binding or the user's primary tooltip.
+            if self.refresh_combined_tooltips && self.last.is_some() && lease.dirty {
+                let latest = Property::capture(&value.target, value.property.clone())?;
+                if matches!(latest.original, Original::Local(Some(_))) {
+                    *lease = latest;
+                    lease.set_nullable(None)?;
+                    continue;
+                }
+            }
+            return Err("时钟附加提示已被其他组件修改".into());
         }
         Ok(())
     }

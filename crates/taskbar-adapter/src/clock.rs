@@ -110,6 +110,7 @@ impl ClockLease {
         let mut lease = Self::capture_rows(&[text], container)?;
         if native {
             lease.native_text = Some(vec![crate::clock_text::TextLayer::prepare(text)?]);
+            lease.decorations.refresh_combined_tooltips = true;
         }
         Ok(lease)
     }
