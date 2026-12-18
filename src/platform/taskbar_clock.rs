@@ -5,7 +5,7 @@ use crate::{
     config::{ClickAction, Config},
     platform::{diagnostics, wide},
     taskbar_safety::{Journal, Permit},
-    taskbar_service::{self, ConnectFailure, PreparationFailure},
+    taskbar_service::{self, ConnectFailure, PreparationFailure, UpdateProgress},
 };
 use litetray_adapter_protocol::{
     HostLayout, MAX_REQUEST, VERSION,
@@ -138,12 +138,14 @@ impl taskbar_service::Backend for Native {
                 suspended: true,
             });
         }
+        let started = std::time::Instant::now();
         let connection =
             Connection::prepare(self.main, prepared).map_err(|error| ConnectFailure {
                 error,
                 pending: None,
                 suspended: false,
             })?;
+        let prepared = started.elapsed();
         if let Err(error) = connection.start(frame.clone()) {
             connection.record_fault();
             return Err(ConnectFailure {
@@ -151,6 +153,16 @@ impl taskbar_service::Backend for Native {
                 pending: Some(connection),
                 suspended: false,
             });
+        }
+        if started.elapsed().as_millis() >= 500 {
+            crate::event_log::record(
+                "slow taskbar connection",
+                &format!(
+                    "prepare {} ms, start {} ms",
+                    prepared.as_millis(),
+                    (started.elapsed() - prepared).as_millis(),
+                ),
+            );
         }
         Ok(connection)
     }
@@ -186,8 +198,8 @@ impl taskbar_service::Session for Connection {
     fn process_exited(&self) -> bool {
         unsafe { WaitForSingleObject(self.process, 0) == WAIT_OBJECT_0 }
     }
-    fn update(&self, frame: &Frame) -> Result<(), String> {
-        self.update(frame.clone())
+    fn update(&self, frame: &Frame) -> Result<UpdateProgress, String> {
+        self.update_frame(frame.clone(), true)
     }
     fn stop(&self) -> Result<(), String> {
         self.stop()
@@ -469,7 +481,9 @@ impl Connection {
                 .ok_or_else(|| {
                     format!(
                         "任务栏未返回已验证的时钟对象：{}",
-                        sent.err().unwrap_or_else(|| "准备失败".into())
+                        sent.err()
+                            .map(String::from)
+                            .unwrap_or_else(|| "准备失败".into())
                     )
                 })?;
             reply.validate(request)?;
@@ -548,14 +562,15 @@ impl Connection {
     }
     fn command(&self, change: Change) -> Result<(), String> {
         self.command_with_timeout(change, 1500)
+            .map_err(String::from)
     }
-    fn command_with_timeout(&self, change: Change, timeout: u32) -> Result<(), String> {
+    fn command_with_timeout(&self, change: Change, timeout: u32) -> Result<(), CommandError> {
         self.verify_endpoint()?;
         let sequence = self
             .sequence
             .get()
             .checked_add(1)
-            .ok_or("时钟命令序号耗尽")?;
+            .ok_or_else(|| "时钟命令序号耗尽".to_owned())?;
         self.sequence.set(sequence);
         let command = Command {
             version: VERSION,
@@ -566,7 +581,7 @@ impl Connection {
         command.validate()?;
         let bytes = serde_json::to_vec(&command).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_REQUEST {
-            return Err("时钟命令过大".into());
+            return Err(CommandError::Failed("时钟命令过大".into()));
         }
         if unsafe {
             send(
@@ -578,7 +593,9 @@ impl Connection {
             )
         }? != 1
         {
-            return Err("任务栏拒绝时钟命令，原状态可能正在恢复".into());
+            return Err(CommandError::Failed(
+                "任务栏拒绝时钟命令，原状态可能正在恢复".into(),
+            ));
         }
         Ok(())
     }
@@ -607,6 +624,9 @@ impl Connection {
         }
     }
     pub fn update(&self, frame: Frame) -> Result<(), String> {
+        self.update_frame(frame, false).map(|_| ())
+    }
+    fn update_frame(&self, frame: Frame, periodic: bool) -> Result<UpdateProgress, String> {
         if let Some(error) = self.failure.borrow().as_ref() {
             return Err(error.clone());
         }
@@ -626,13 +646,22 @@ impl Connection {
             }
         };
         if let Err(error) = self.command_with_timeout(change, PERIODIC_RPC_MILLIS) {
+            // WM_COPYDATA may have been delivered before timeout. Invalidate
+            // the last frame so the next dispatch sends current state with a
+            // fresh sequence, even if the clock changed back in the meantime.
+            if periodic && matches!(error, CommandError::TimedOut(_)) && self.last.take().is_some()
+            {
+                crate::event_log::record("update timeout", "retrying the latest frame");
+                return Ok(UpdateProgress::Retry);
+            }
+            let error = String::from(error);
             self.record_fault();
             self.context.active.set(false);
             *self.failure.borrow_mut() = Some(error.clone());
             return Err(error);
         }
         *self.last.borrow_mut() = Some(frame);
-        Ok(())
+        Ok(UpdateProgress::Applied)
     }
     fn record_fault(&self) {
         if let Some(permit) = &self.permit {
@@ -684,6 +713,7 @@ impl Connection {
         }
         if !self.stop_sent.get() {
             self.command_with_timeout(Change::Stop, PERIODIC_RPC_MILLIS)
+                .map_err(String::from)
                 .map_err(|error| format!("发送任务栏停止命令失败：{error}"))?;
             self.stop_sent.set(true);
             return Ok(RestoreProgress::Pending);
@@ -746,13 +776,29 @@ impl Drop for Connection {
         }
     }
 }
+enum CommandError {
+    TimedOut(String),
+    Failed(String),
+}
+impl From<String> for CommandError {
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
+impl From<CommandError> for String {
+    fn from(error: CommandError) -> Self {
+        match error {
+            CommandError::TimedOut(detail) | CommandError::Failed(detail) => detail,
+        }
+    }
+}
 unsafe fn send(
     target: HWND,
     sender: HWND,
     tag: usize,
     bytes: &[u8],
     timeout: u32,
-) -> Result<usize, String> {
+) -> Result<usize, CommandError> {
     unsafe {
         let copy = COPYDATASTRUCT {
             dwData: tag,
@@ -775,14 +821,19 @@ unsafe fn send(
         {
             let error = GetLastError();
             if error == ERROR_SUCCESS {
-                Err(format!(
+                Err(CommandError::Failed(format!(
                     "任务栏通信未完成（等待上限 {timeout} 毫秒，系统未提供错误码）"
-                ))
+                )))
             } else {
-                Err(format!(
+                let detail = format!(
                     "任务栏通信失败（等待上限 {timeout} 毫秒）：{}",
                     std::io::Error::from_raw_os_error(error as i32)
-                ))
+                );
+                Err(if error == ERROR_TIMEOUT {
+                    CommandError::TimedOut(detail)
+                } else {
+                    CommandError::Failed(detail)
+                })
             }
         } else {
             Ok(result)
@@ -1064,6 +1115,13 @@ mod restoration_checks {
 
     #[test]
     fn stalled_endpoint_cannot_combine_tick_and_stop_waits_in_one_ui_dispatch() {
+        exercise_stalled_endpoint(false);
+    }
+    #[test]
+    fn transient_timeout_retries_without_stopping_the_clock() {
+        exercise_stalled_endpoint(true);
+    }
+    fn exercise_stalled_endpoint(transient: bool) {
         use std::{
             sync::{
                 Arc,
@@ -1228,11 +1286,17 @@ mod restoration_checks {
         service.tick(20, wall_time).unwrap();
         let elapsed = started.elapsed();
         let entered = entered_rx.try_recv().is_ok();
+        let first_status = service.snapshot().status;
+        let retry_delay = service.tick_millis(wall_time);
+        if transient {
+            let _ = release_tx.send(());
+        }
+        service.tick(470, wall_time).unwrap();
         let phase_after_fault = service.snapshot().status;
         let _ = release_tx.send(());
-        service.tick(40, wall_time).unwrap();
+        service.tick(750, wall_time).unwrap();
         let phase_after_stop_ack = service.snapshot().status;
-        service.tick(41, wall_time).unwrap();
+        service.tick(751, wall_time).unwrap();
         let phase_after_confirmation = service.snapshot().status;
         let periodic_stops = control.stops.load(Ordering::Relaxed);
         let stopped = service.stop(1000);
@@ -1245,6 +1309,14 @@ mod restoration_checks {
             entered,
             "the real cross-thread WM_COPYDATA endpoint must stall"
         );
+        assert_eq!(first_status, taskbar_service::Status::Running);
+        assert_eq!(retry_delay, 200);
+        if transient {
+            assert_eq!(phase_after_fault, taskbar_service::Status::Running);
+            assert_eq!(phase_after_confirmation, taskbar_service::Status::Running);
+            assert_eq!(periodic_stops, 0);
+            return;
+        }
         assert_eq!(phase_after_fault, taskbar_service::Status::Restoring);
         assert_eq!(phase_after_stop_ack, taskbar_service::Status::Restoring);
         assert_eq!(phase_after_confirmation, taskbar_service::Status::Waiting);

@@ -23,6 +23,11 @@ pub enum RestoreProgress {
     Confirmed,
 }
 
+pub enum UpdateProgress {
+    Applied,
+    Retry,
+}
+
 /// Only features acknowledged by the connected adapter. Older adapters
 /// may report clock targets without individual tray or input capabilities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +49,7 @@ pub trait Session {
     fn notice(&self) -> Option<&str> {
         None
     }
-    fn update(&self, frame: &Frame) -> Result<(), String>;
+    fn update(&self, frame: &Frame) -> Result<UpdateProgress, String>;
     /// Read-only comparison with the display/taskbar snapshot used at connect.
     /// An inconclusive observation must return false.
     fn environment_matches(&self) -> bool;
@@ -445,6 +450,9 @@ impl<B: Backend> Service<B> {
             return 200;
         }
         if matches!(driver.recovery.phase(), Phase::Running { .. }) {
+            if driver.last_frame_time.is_none() {
+                return 200;
+            }
             let seconds = clock::needs_second_ticks(&driver.config.clock);
             // WM_TIMER can arrive early and the native update itself can span
             // the boundary. Never schedule past a unit we haven't displayed.
@@ -578,7 +586,11 @@ impl<B: Backend> Driver<B> {
             let frame =
                 clock::frame_with_weather(&self.config.clock, self.weather.as_ref(), wall_time);
             match connection.update(&frame) {
-                Ok(()) => {
+                Ok(UpdateProgress::Retry) => {
+                    self.last_frame_time = None;
+                    return;
+                }
+                Ok(UpdateProgress::Applied) => {
                     self.last_frame_time = Some(wall_time);
                     self.recovery.healthy(now);
                     if self.recovery.is_stable(now) {
@@ -783,12 +795,12 @@ mod tests {
         fn process_exited(&self) -> bool {
             self.0.process_exited.get()
         }
-        fn update(&self, frame: &Frame) -> Result<(), String> {
+        fn update(&self, frame: &Frame) -> Result<UpdateProgress, String> {
             if self.0.fail_update.get() {
                 return Err("native clock lost".into());
             }
             self.0.frames.borrow_mut().push(frame.clone());
-            Ok(())
+            Ok(UpdateProgress::Applied)
         }
         fn stop(&self) -> Result<(), String> {
             self.0.stops.set(self.0.stops.get() + 1);

@@ -445,6 +445,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         if let Some(service) = &app.taskbar {
             let _ = service.tick(taskbar_now(), Local::now());
         }
+        let init = Instant::now();
         app.recreate_resources();
         SetWindowPos(
             hwnd,
@@ -470,10 +471,25 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         if let Some(service) = &app.taskbar {
             service.set_weather(app.clock_weather());
         }
+        let resources = init.elapsed();
         app.render();
+        let render = init.elapsed();
         app.add_tray();
+        let tray = init.elapsed();
         app.start_weather(false);
         app.start_update(UpdateTrigger::Startup);
+        if init.elapsed().as_millis() >= 500 {
+            litetray::event_log::record(
+                "slow UI startup",
+                &format!(
+                    "resources {} ms, render {} ms, tray {} ms, workers {} ms",
+                    resources.as_millis(),
+                    (render - resources).as_millis(),
+                    (tray - render).as_millis(),
+                    (init.elapsed() - tray).as_millis(),
+                ),
+            );
+        }
         STATE.with(|state| *state.borrow_mut() = Some(app));
         PostMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
         if mode != "--background" {
