@@ -250,7 +250,7 @@ pub(super) unsafe fn apply_window(hwnd: HWND, build: u32, dark: bool, flyout: bo
         let config = current();
         let theme = design::Theme::new(dark);
         if build >= 17763 {
-            let dark = i32::from(dark);
+            let dark = i32::from(theme.dark_surface);
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
@@ -527,7 +527,7 @@ pub(super) struct GlassPalette {
 
 impl GlassPalette {
     fn new(theme: design::Theme, config: &InterfaceConfig, flyout: bool) -> Self {
-        let dark = theme.text & 255 > theme.bg & 255;
+        let dark = theme.dark_surface;
         let window = u32::from(config.background_alpha());
         let card = u32::from(config.card_alpha());
         // Inputs stay easier to read than buttons.
@@ -758,11 +758,7 @@ mod tests {
                 + 0.05
         }
         for (dark, flyout) in [(false, false), (true, false), (false, true), (true, true)] {
-            for palette in [
-                config::Palette::Ink,
-                config::Palette::Mist,
-                config::Palette::Ember,
-            ] {
+            for palette in config::Palette::ALL {
                 for skin in [config::Skin::Standard, config::Skin::Code] {
                     for card_clarity in [0, 100] {
                         let config = InterfaceConfig {

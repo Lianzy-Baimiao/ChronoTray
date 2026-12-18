@@ -1103,9 +1103,9 @@ impl App {
                     },
                     901,
                     SS_LEFT as u32,
-                    if top { 24 } else { 16 },
+                    if top { 48 } else { 46 },
                     if top { 38 } else { 12 },
-                    128,
+                    106,
                     28,
                 );
                 SendMessageW(brand, WM_SETFONT, self.title_font as usize, 1);
@@ -1117,13 +1117,14 @@ impl App {
                     STATUS,
                     SS_LEFT as u32,
                     left,
-                    height - 52,
+                    height - settings::FOOTER + 2,
                     width - left - 258,
-                    46,
+                    settings::FOOTER - 4,
                 );
                 SetPropW(status, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-                self.button("放弃更改", settings::DISCARD, width - 258, height - 55, 124);
-                self.button("保存设置", SAVE, width - 121, height - 55, 125);
+                let actions_y = height - (settings::FOOTER + 34) / 2;
+                self.button("放弃更改", settings::DISCARD, width - 258, actions_y, 124);
+                self.button("保存设置", SAVE, width - 121, actions_y, 125);
                 if interface::owns_frame(self.hwnd) {
                     for index in 0..3 {
                         let button = self.control(
@@ -2303,6 +2304,20 @@ impl App {
             Some(hwnd)
         }
     }
+    unsafe fn choose_color(&self, initial: u32) -> Option<u32> {
+        use windows_sys::Win32::UI::Controls::Dialogs::*;
+        unsafe {
+            let mut custom = [0u32; 16];
+            let mut choice: CHOOSECOLORW = std::mem::zeroed();
+            choice.lStructSize = size_of::<CHOOSECOLORW>() as u32;
+            choice.hwndOwner = self.hwnd;
+            choice.lpCustColors = custom.as_mut_ptr();
+            choice.Flags = CC_FULLOPEN | CC_RGBINIT;
+            choice.rgbResult = initial;
+            (ChooseColorW(&mut choice) != 0).then_some(choice.rgbResult)
+        }
+    }
+
     unsafe fn settings_input(&mut self, id: u16, notification: u32) {
         unsafe {
             match self.page {
@@ -2418,6 +2433,12 @@ impl App {
                     }
                     self.apply_interface_preview();
                     self.show_panel();
+                    return false;
+                }
+                appearance_settings::FOREGROUND | appearance_settings::BACKGROUND
+                    if self.page == appearance_settings::PAGE =>
+                {
+                    self.choose_interface_color(id);
                     return false;
                 }
                 appearance_settings::RESET if self.page == appearance_settings::PAGE => {
@@ -2556,17 +2577,8 @@ impl App {
                     self.render();
                 }
                 812 | 813 => {
-                    use windows_sys::Win32::UI::Controls::Dialogs::*;
                     let field = if id == 812 { 801 } else { 802 };
-                    let mut custom = [0u32; 16];
-                    let mut choice: CHOOSECOLORW = std::mem::zeroed();
-                    choice.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-                    choice.hwndOwner = self.hwnd;
-                    choice.lpCustColors = custom.as_mut_ptr();
-                    choice.Flags = CC_FULLOPEN | CC_RGBINIT;
-                    choice.rgbResult = self.text_color();
-                    if ChooseColorW(&mut choice) != 0 {
-                        let c = choice.rgbResult;
+                    if let Some(c) = self.choose_color(self.text_color()) {
                         set_text(
                             self.field(field),
                             &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255),
@@ -3480,6 +3492,19 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     let s = |n: i32| n * dpi / 96;
                     let left = s(settings::page_left());
                     let top = s(settings::page_top());
+                    let top_nav = interface::top_navigation();
+                    let icon = app_icon::load((dpi * 3 / 2) as u32, false);
+                    DrawIconEx(
+                        dc,
+                        s(if top_nav { 18 } else { 16 }),
+                        s(if top_nav { 38 } else { 12 }),
+                        icon,
+                        s(24),
+                        s(24),
+                        0,
+                        null_mut(),
+                        DI_NORMAL,
+                    );
                     if !interface::glass_active(hwnd) {
                         design::rounded(
                             dc,

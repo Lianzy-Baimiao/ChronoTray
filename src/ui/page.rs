@@ -97,6 +97,39 @@ pub(super) unsafe fn finish(hwnd: HWND) {
         ShowScrollBar(hwnd, SB_VERT, i32::from(info.nMax >= client.bottom));
     }
 }
+pub(super) unsafe fn position(hwnd: HWND) -> i32 {
+    let mut info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_POS,
+        ..Default::default()
+    };
+    unsafe { GetScrollInfo(hwnd, SB_VERT, &mut info) };
+    info.nPos
+}
+
+pub(super) unsafe fn scroll_to(hwnd: HWND, next: i32) {
+    unsafe {
+        let old = position(hwnd);
+        let info = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_POS,
+            nPos: next,
+            ..Default::default()
+        };
+        let current = SetScrollInfo(hwnd, SB_VERT, &info, 1);
+        ScrollWindowEx(
+            hwnd,
+            0,
+            old - current,
+            null(),
+            null(),
+            null_mut(),
+            null_mut(),
+            SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE,
+        );
+    }
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -150,20 +183,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                         _ => old,
                     }
                 };
-                info.fMask = SIF_POS;
-                info.nPos = next;
-                SetScrollInfo(hwnd, SB_VERT, &info, 1);
-                GetScrollInfo(hwnd, SB_VERT, &mut info);
-                ScrollWindowEx(
-                    hwnd,
-                    0,
-                    old - info.nPos,
-                    null(),
-                    null(),
-                    null_mut(),
-                    null_mut(),
-                    SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE,
-                );
+                scroll_to(hwnd, next);
                 0
             }
             _ => DefWindowProcW(hwnd, msg, w, l),

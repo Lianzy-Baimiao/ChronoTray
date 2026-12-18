@@ -1606,7 +1606,7 @@ fn holiday_colors(t: Theme, off: bool) -> (u32, u32) {
     if t.high_contrast {
         (t.accent, t.on_accent)
     } else {
-        let dark = t.text & 255 > t.surface & 255;
+        let dark = t.dark_surface;
         let ink = match (off, dark) {
             (true, true) => rgb(255, 155, 155),
             (true, false) => rgb(166, 39, 58),

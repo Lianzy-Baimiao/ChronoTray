@@ -7,8 +7,8 @@ mod proxy;
 pub use proxy::{ProxyConfig, ProxyMode, ProxyProtocol};
 mod interface;
 pub use interface::{
-    CalendarLayout, CornerStyle, InterfaceConfig, InterfaceStyle, Navigation, Palette,
-    PanelContent, PanelItem, PanelModule, Skin,
+    CalendarLayout, CornerStyle, CustomColors, InterfaceConfig, InterfaceStyle, Navigation,
+    Palette, PanelContent, PanelItem, PanelModule, Skin,
 };
 
 pub const SCHEMA_VERSION: u32 = 1;

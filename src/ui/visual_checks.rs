@@ -4165,6 +4165,13 @@ fn closing_settings_resolves_edits_before_hiding_the_window() {
     });
 }
 fn settings_prompt_reply(owner: HWND, choice: i32) -> thread::JoinHandle<bool> {
+    reply_to_dialog(owner, choice, None)
+}
+pub(super) fn reply_to_dialog(
+    owner: HWND,
+    choice: i32,
+    color: Option<u32>,
+) -> thread::JoinHandle<bool> {
     let owner = owner as usize;
     let ui_thread = unsafe { GetCurrentThreadId() };
     thread::spawn(move || unsafe {
@@ -4185,7 +4192,11 @@ fn settings_prompt_reply(owner: HWND, choice: i32) -> thread::JoinHandle<bool> {
         let mut state: (usize, HWND) = (owner, null_mut());
         while Instant::now() < deadline {
             EnumThreadWindows(ui_thread, Some(find), &mut state as *mut _ as isize);
-            if !state.1.is_null() {
+            if !state.1.is_null() && IsWindowVisible(state.1) != 0 {
+                if let Some(rgb) = color {
+                    let set_color = RegisterWindowMessageW(wide("commdlg_SetRGBColor").as_ptr());
+                    PostMessageW(state.1, set_color, 0, rgb as isize);
+                }
                 PostMessageW(state.1, WM_COMMAND, choice as usize, 0);
                 return true;
             }

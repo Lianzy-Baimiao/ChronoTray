@@ -19,10 +19,12 @@ pub(super) const STANDARD: u16 = 563;
 pub(super) const CODE: u16 = 564;
 pub(super) const PALETTE_CHOICE: u16 = 565;
 pub(super) const NAVIGATION: u16 = 567;
+pub(super) const FOREGROUND: u16 = 568;
+pub(super) const BACKGROUND: u16 = 569;
 pub(super) const PREVIEW_TIMER: usize = 87;
 // TBM_GETPOS is WM_USER itself; Windows metadata omits zero-offset messages.
 pub(super) const TBM_GETPOS: u32 = WM_USER;
-const ROW: i32 = 40;
+const GLASS_CONTROLS_HEIGHT: i32 = 60;
 
 pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
     unsafe {
@@ -30,7 +32,7 @@ pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool 
             .checked_sub(FIRST_STYLE as usize)
             .and_then(|index| InterfaceStyle::ALL.get(index).copied());
         let id = item.CtlID as u16;
-        if style.is_none() && !matches!(id, STANDARD | CODE) {
+        if style.is_none() && !matches!(id, STANDARD | CODE | FOREGROUND | BACKGROUND) {
             return false;
         };
         let t = design::Theme::new(dark);
@@ -58,7 +60,18 @@ pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool 
         let label = window_text(item.hwndItem);
         let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
         let mut bounds = r;
-        if let Some(material) = style {
+        if matches!(id, FOREGROUND | BACKGROUND) {
+            let (fg, bg) = color_pair(&interface::current(), dark);
+            let swatch = design::rect(s(8), (r.bottom - s(14)) / 2, s(14), s(14));
+            design::rounded(
+                item.hDC,
+                swatch,
+                if id == FOREGROUND { fg } else { bg },
+                t.control_border,
+                s(6),
+            );
+            bounds.left += s(22);
+        } else if let Some(material) = style {
             bounds.top = r.bottom - s(32);
             let sample = design::rect(s(12), s(9), r.right - s(24), bounds.top - s(9));
             draw_material_sample(item.hDC, sample, material, t, dpi);
@@ -149,6 +162,15 @@ unsafe fn draw_material_sample(
     }
 }
 
+fn color_pair(config: &InterfaceConfig, dark: bool) -> (u32, u32) {
+    if let Some(colors) = config.custom_colors(dark) {
+        colors.colorrefs()
+    } else {
+        let theme = design::Theme::new(dark);
+        (theme.text, theme.bg)
+    }
+}
+
 fn appearance_choice(appearance: Appearance) -> usize {
     match appearance {
         Appearance::System => 0,
@@ -163,11 +185,14 @@ impl App {
             let total = width - 260;
             let inspector = (total * 48 / 100).clamp(382, 482);
             let left = 224 + total - inspector;
-            let field = inspector - 136;
-            let input = left + 136;
+            let label = 106;
+            let field = inspector - label - 6;
+            let input = left + label + 6;
             let height = self.create_canvas(c, total - inspector - 28);
             let enabled = c.interface.style == InterfaceStyle::LiquidGlass;
-            let available = height.min(720) - if enabled { 2 * ROW } else { 0 };
+            // Keep every row and the material hit targets stationary. Only the
+            // glass-specific row below the cards changes visibility.
+            let available = height.min(740) - GLASS_CONTROLS_HEIGHT;
             let gap = ((available - 480) / 12).clamp(0, 15);
             let skin_y = 122 + gap;
             let palette_y = skin_y + 54 + gap;
@@ -202,16 +227,24 @@ impl App {
                     SetPropW(button, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
                 }
             }
-            self.label("配色", left, palette_y + 6, 130, 24);
+            self.label("配色", left, palette_y + 6, label, 24);
             self.combo(
-                &["墨蓝", "雾紫", "暖炭"],
+                &Scheme::ALL.map(Scheme::label),
                 c.interface.palette as usize,
                 PALETTE_CHOICE,
                 input,
                 palette_y,
-                field,
+                field - 142,
             );
-            self.label("颜色模式", left, mode_y + 6, 130, 24);
+            SendMessageW(
+                self.field(PALETTE_CHOICE),
+                CB_SETMINVISIBLE,
+                Scheme::ALL.len(),
+                0,
+            );
+            self.button("前景", FOREGROUND, input + field - 136, palette_y, 65);
+            self.button("背景", BACKGROUND, input + field - 65, palette_y, 65);
+            self.label("颜色模式", left, mode_y + 6, label, 24);
             self.combo(
                 &["跟随 Windows", "浅色", "深色"],
                 appearance_choice(c.appearance),
@@ -221,7 +254,7 @@ impl App {
                 field,
             );
             self.divider(left, divider_y, inspector);
-            self.label("设置导航", left, navigation_y + 6, 130, 24);
+            self.label("设置导航", left, navigation_y + 6, label, 24);
             self.combo(
                 &["左侧导航", "顶部导航"],
                 c.interface.navigation as usize,
@@ -230,7 +263,7 @@ impl App {
                 navigation_y,
                 field,
             );
-            self.label("边角形状", left, corner_y + 6, 130, 24);
+            self.label("边角形状", left, corner_y + 6, label, 24);
             self.combo(
                 &["圆角", "直角"],
                 usize::from(c.interface.corners == CornerStyle::Square),
@@ -239,7 +272,7 @@ impl App {
                 corner_y,
                 field,
             );
-            self.label("界面字体", left, font_y + 6, 130, 24);
+            self.label("界面字体", left, font_y + 6, label, 24);
             self.font_combo(
                 Some(if c.interface.skin == Skin::Code {
                     "等宽字体 · Consolas"
@@ -259,7 +292,7 @@ impl App {
                 0,
             );
             SendMessageW(self.field(FONT), CB_SETMINVISIBLE, 10, 0);
-            self.label("界面字号", left, size_y + 6, 130, 24);
+            self.label("界面字号", left, size_y + 6, label, 24);
             let sizes = (InterfaceConfig::MIN_FONT_SIZE..=InterfaceConfig::MAX_FONT_SIZE)
                 .map(|size| size.to_string())
                 .collect::<Vec<_>>();
@@ -306,19 +339,20 @@ impl App {
             .into_iter()
             .enumerate()
             {
-                let y = 80 + available + index as i32 * ROW;
+                let x = left + index as i32 * (half + 10);
+                let y = 80 + available;
                 // A native trackbar takes its accessible name from the
                 // preceding label. Keep each label next to its own control
                 // in creation order as well as in the visual layout.
-                self.control("STATIC", "", label_id, SS_LEFT as u32, left, y + 8, 176, 24);
+                self.control("STATIC", "", label_id, SS_LEFT as u32, x, y + 6, half, 24);
                 let slider = self.control(
                     "msctls_trackbar32",
                     label,
                     id,
                     WS_TABSTOP | TBS_NOTICKS,
-                    left + 182,
-                    y + 6,
-                    inspector - 182,
+                    x,
+                    y + 30,
+                    half,
                     28,
                 );
                 SendMessageW(slider, TBM_SETRANGE, 0, 100 << 16);
@@ -331,9 +365,9 @@ impl App {
                 "",
                 EFFECT_STATUS,
                 SS_RIGHT as u32,
-                input,
+                left + 136,
                 heading_y + 5,
-                field,
+                inspector - 136,
                 20,
             );
             SetPropW(
@@ -363,11 +397,9 @@ impl App {
             style: self.draft.interface.style,
             panel_content: self.draft.interface.panel_content,
             skin: self.draft.interface.skin,
-            palette: match self.selected(PALETTE_CHOICE) {
-                1 => Scheme::Mist,
-                2 => Scheme::Ember,
-                _ => Scheme::Ink,
-            },
+            palette: Scheme::ALL[self.selected(PALETTE_CHOICE)],
+            custom_light: self.draft.interface.custom_light,
+            custom_dark: self.draft.interface.custom_dark,
             calendar_layout: self.draft.interface.calendar_layout,
             navigation: if self.selected(NAVIGATION) == 1 {
                 Navigation::Top
@@ -492,6 +524,35 @@ impl App {
         }
     }
 
+    pub(super) unsafe fn choose_interface_color(&mut self, id: u16) {
+        unsafe {
+            if let Err(error) = self.collect_page() {
+                self.set_status(error);
+                return;
+            }
+            let dark = self.dark();
+            let (mut fg, mut bg) = color_pair(&self.draft.interface, dark);
+            let channel = if id == FOREGROUND { &mut fg } else { &mut bg };
+            if let Some(color) = self.choose_color(*channel) {
+                *channel = color;
+                let pair = Some(config::CustomColors::from_colorrefs(fg, bg));
+                if dark {
+                    self.draft.interface.custom_dark = pair;
+                } else {
+                    self.draft.interface.custom_light = pair;
+                }
+                SendMessageW(
+                    self.field(PALETTE_CHOICE),
+                    CB_SETCURSEL,
+                    Scheme::Custom as usize,
+                    0,
+                );
+                self.interface_input_changed(false);
+            }
+            self.receive();
+        }
+    }
+
     pub(super) unsafe fn interface_input_changed(&mut self, slider: bool) {
         unsafe {
             match self.collect_page() {
@@ -516,6 +577,8 @@ impl App {
             let previous = interface::current();
             let rebuild = previous.skin != self.draft.interface.skin
                 || previous.palette != self.draft.interface.palette
+                || previous.custom_light != self.draft.interface.custom_light
+                || previous.custom_dark != self.draft.interface.custom_dark
                 || previous.calendar_layout != self.draft.interface.calendar_layout
                 || previous.panel_content != self.draft.interface.panel_content
                 || previous.navigation != self.draft.interface.navigation
@@ -528,6 +591,7 @@ impl App {
                     .is_some_and(|palette| palette.dark != self.dark());
             if rebuild {
                 let old_dpi = interface::layout_dpi(self.dpi);
+                let scroll = page::position(self.page_host);
                 // Every control is destroyed and created again. Keep the old
                 // frame on screen until the new one is complete, then show
                 // it in one paint; otherwise each stage of the rebuild flashes.
@@ -543,6 +607,9 @@ impl App {
                 if !interface::commit_backdrop(self.hwnd) {
                     self.recreate_resources();
                     self.render();
+                }
+                if scroll > 0 {
+                    page::scroll_to(self.page_host, scroll);
                 }
                 SendMessageW(self.hwnd, WM_SETREDRAW, 1, 0);
                 RedrawWindow(
@@ -567,7 +634,22 @@ impl App {
                 );
             }
             self.update_interface_controls();
-            self.set_status(tr("预览中 · 保存后生效"));
+            let theme = design::Theme::new(self.dark());
+            let adjusted = !theme.high_contrast
+                && self
+                    .draft
+                    .interface
+                    .custom_colors(self.dark())
+                    .is_some_and(|colors| colors.colorrefs().0 != theme.text);
+            self.set_status(if adjusted {
+                format!(
+                    "{} · {}",
+                    tr("已自动调整文字对比度"),
+                    tr("预览中 · 保存后生效")
+                )
+            } else {
+                tr("预览中 · 保存后生效").to_owned()
+            });
         }
     }
 

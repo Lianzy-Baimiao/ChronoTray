@@ -382,7 +382,7 @@ pub(super) unsafe fn condition(dc: HDC, bounds: RECT, t: design::Theme, descript
     let symbol = Symbol::for_description(description);
     let finish = if t.high_contrast || interface::code() || symbol == Symbol::Unknown {
         Finish::Outline
-    } else if t.text & 255 > t.bg & 255 {
+    } else if t.dark_surface {
         Finish::Night
     } else {
         Finish::Day

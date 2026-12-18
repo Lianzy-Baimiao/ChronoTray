@@ -306,9 +306,10 @@ unsafe extern "system" fn static_proc(
         } else {
             0
         };
+        let footer = paint && GetDlgCtrlID(hwnd) == STATUS as i32;
         let custom = paint
             && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0x1f != SS_ICON as u32
-            && (badge != 0 || interface::code() || interface::glass_active(hwnd));
+            && (footer || badge != 0 || interface::code() || interface::glass_active(hwnd));
         if custom && matches!(msg, WM_PAINT | WM_PRINTCLIENT) {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
@@ -344,14 +345,12 @@ unsafe extern "system" fn static_proc(
                 } else {
                     theme.text
                 };
-                design::text(
-                    dc,
-                    &window_text(hwnd),
-                    bounds,
-                    SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
-                    color,
-                    flags,
-                );
+                let value = window_text(hwnd);
+                let font = SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT;
+                if footer && let Some(height) = typography::measure(&value, font, bounds.right) {
+                    bounds.top = (bounds.bottom - height).max(0) / 2;
+                }
+                design::text(dc, &value, bounds, font, color, flags);
             }
             drop(buffer);
             if msg != WM_PRINTCLIENT {

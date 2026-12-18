@@ -133,7 +133,6 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
         let title = GetDlgItem(editor, 4610);
         set_text(title, "字体切换时保留日程草稿");
         let hwnd = app.hwnd;
-        let style = app.field(FIRST_STYLE + 2);
         assert!(
             !app.field(TRANSPARENCY).is_null(),
             "native slider must be registered"
@@ -141,8 +140,46 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
         assert_eq!(IsWindowEnabled(app.field(TRANSPARENCY)), 0);
         STATE.with(|state| *state.borrow_mut() = Some(app));
 
-        SendMessageW(style, BM_CLICK, 0, 0);
-        dispatch_appearance(hwnd);
+        let field = |id| STATE.with(|state| state.borrow().as_ref().unwrap().field(id));
+        let rows = || {
+            [
+                appearance_settings::STANDARD,
+                appearance_settings::PALETTE_CHOICE,
+                appearance_settings::FOREGROUND,
+                appearance_settings::BACKGROUND,
+                501,
+                appearance_settings::NAVIGATION,
+                CORNERS,
+                FONT,
+                SIZE,
+                FIRST_STYLE,
+                FIRST_STYLE + 1,
+                FIRST_STYLE + 2,
+            ]
+            .map(|id| {
+                let mut rect = RECT::default();
+                assert_ne!(GetWindowRect(field(id), &mut rect), 0);
+                (rect.left, rect.top, rect.right, rect.bottom)
+            })
+        };
+        let initial = rows();
+        let scroll_range = || {
+            STATE.with(|s| {
+                let page = s.borrow().as_ref().unwrap().page_host;
+                GetWindowLongW(page, GWL_STYLE) as u32 & WS_VSCROLL
+            })
+        };
+        let scrollbar = scroll_range();
+        for index in [2, 1, 0, 2] {
+            SendMessageW(field(FIRST_STYLE + index), BM_CLICK, 0, 0);
+            dispatch_appearance(hwnd);
+            assert_eq!(scroll_range(), scrollbar);
+            assert_eq!(
+                rows(),
+                initial,
+                "controls moved when selecting material {index}"
+            );
+        }
         let code = STATE.with(|state| {
             state
                 .borrow()
@@ -166,13 +203,27 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
                 });
             }
             let combo = STATE.with(|state| state.borrow().as_ref().unwrap().field(id));
-            let mut bounds = RECT::default();
-            GetClientRect(combo, &mut bounds);
-            let count = SendMessageW(combo, CB_GETCOUNT, 0, 0);
-            let x = (2 * index + 1) * bounds.right as isize / (2 * count);
-            let point = x | ((bounds.bottom as isize / 2) << 16);
-            SendMessageW(combo, WM_LBUTTONDOWN, 1, point);
-            SendMessageW(combo, WM_LBUTTONUP, 0, point);
+            if id == appearance_settings::PALETTE_CHOICE {
+                assert_eq!(
+                    SendMessageW(combo, CB_GETCOUNT, 0, 0),
+                    config::Palette::ALL.len() as isize
+                );
+                SendMessageW(combo, CB_SETCURSEL, index as usize, 0);
+                SendMessageW(
+                    hwnd,
+                    WM_COMMAND,
+                    (CBN_SELCHANGE as usize) << 16 | id as usize,
+                    combo as isize,
+                );
+            } else {
+                let mut bounds = RECT::default();
+                GetClientRect(combo, &mut bounds);
+                let count = SendMessageW(combo, CB_GETCOUNT, 0, 0);
+                let x = (2 * index + 1) * bounds.right as isize / (2 * count);
+                let point = x | ((bounds.bottom as isize / 2) << 16);
+                SendMessageW(combo, WM_LBUTTONDOWN, 1, point);
+                SendMessageW(combo, WM_LBUTTONUP, 0, point);
+            }
             assert_eq!(SendMessageW(combo, CB_GETCURSEL, 0, 0), index);
             assert_eq!(SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0), 0);
             dispatch_appearance(hwnd);
@@ -251,6 +302,8 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
                 font_size: 20,
                 skin: config::Skin::Code,
                 palette: config::Palette::Ember,
+                custom_light: None,
+                custom_dark: None,
                 calendar_layout: config::CalendarLayout::Stacked,
                 navigation: config::Navigation::Top,
                 panel_content: config::PanelContent::default(),
@@ -303,6 +356,93 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
             app.close_panel();
             DestroyWindow(hwnd);
             app.release_resources();
+        });
+        std::fs::remove_file(path).unwrap();
+        RoUninitialize();
+    });
+}
+
+#[test]
+fn color_picker_keeps_light_and_dark_drafts_and_material_scroll_position() {
+    use appearance_settings::{BACKGROUND, FOREGROUND, PALETTE_CHOICE};
+    on_isolated_desktop(|| unsafe {
+        let path =
+            std::env::temp_dir().join(format!("litetray-colors-{}.json", std::process::id()));
+        let mut app = app_for_check(false, 96, &path.with_extension("agenda"));
+        let hwnd = app.hwnd;
+        app.page = PAGE;
+        app.render();
+        let light_fg = rgb(24, 62, 74);
+        let light_bg = rgb(224, 245, 249);
+        let dark_bg = rgb(26, 29, 44);
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let field = |id| STATE.with(|s| s.borrow().as_ref().unwrap().field(id));
+        let choose = |id, color, reply| {
+            let answer = visual_checks::reply_to_dialog(hwnd, reply, Some(color));
+            SendMessageW(field(id), BM_CLICK, 0, 0);
+            assert!(answer.join().unwrap());
+            dispatch_appearance(hwnd);
+        };
+        let select = |id, index| {
+            let combo = field(id);
+            SendMessageW(combo, CB_SETCURSEL, index, 0);
+            SendMessageW(
+                hwnd,
+                WM_COMMAND,
+                (CBN_SELCHANGE as usize) << 16 | id as usize,
+                combo as isize,
+            );
+            dispatch_appearance(hwnd);
+        };
+        choose(FOREGROUND, light_fg, IDCANCEL);
+        assert_eq!(interface::current(), InterfaceConfig::default());
+        choose(FOREGROUND, light_fg, IDOK);
+        assert_eq!(interface::current().palette, config::Palette::Custom);
+        assert_eq!(design::Theme::new(false).text, light_fg);
+        choose(BACKGROUND, light_bg, IDOK);
+        assert_eq!(design::Theme::new(false).bg, light_bg);
+        select(501, 2);
+        choose(BACKGROUND, dark_bg, IDOK);
+        choose(FOREGROUND, dark_bg, IDOK);
+        assert_ne!(design::Theme::new(true).text, dark_bg);
+        assert_eq!(
+            interface::current().custom_dark.unwrap().colorrefs(),
+            (dark_bg, dark_bg)
+        );
+        select(PALETTE_CHOICE, config::Palette::Moon as usize);
+        assert_ne!(design::Theme::new(true).bg, dark_bg);
+        select(PALETTE_CHOICE, config::Palette::Custom as usize);
+        assert_eq!(design::Theme::new(true).bg, dark_bg);
+        select(501, 1);
+        let light = design::Theme::new(false);
+        assert_eq!((light.text, light.bg), (light_fg, light_bg));
+        STATE.with(|s| {
+            let mut state = s.borrow_mut();
+            let app = state.as_mut().unwrap();
+            assert!(!path.exists());
+            config::save(&path, &app.draft).unwrap();
+            assert_eq!(config::load(&path).unwrap().interface, app.draft.interface);
+            // A display can cap the window below the logical minimum after
+            // the user increases the UI font size.
+            app.draft.interface.font_size = InterfaceConfig::MAX_FONT_SIZE;
+            app.recreate_resources();
+            app.render();
+            SendMessageW(app.page_host, WM_VSCROLL, SB_BOTTOM as usize, 0);
+            let offset = page::position(app.page_host);
+            assert!(offset > 0);
+            for style in [
+                InterfaceStyle::LiquidGlass,
+                InterfaceStyle::SoftSkeuomorphic,
+            ] {
+                app.draft.interface.style = style;
+                app.apply_interface_preview();
+                assert_eq!(page::position(app.page_host), offset);
+            }
+            app.discard_settings_draft();
+            assert_eq!(interface::current(), InterfaceConfig::default());
+            DestroyWindow(hwnd);
+            app.release_resources();
+            state.take();
         });
         std::fs::remove_file(path).unwrap();
         RoUninitialize();

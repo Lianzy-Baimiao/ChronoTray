@@ -49,6 +49,68 @@ pub enum Palette {
     Ink,
     Mist,
     Ember,
+    Ocean,
+    Jade,
+    Rose,
+    Slate,
+    Sand,
+    Moon,
+    Custom,
+}
+
+impl Palette {
+    pub const ALL: [Self; 10] = [
+        Self::Ink,
+        Self::Mist,
+        Self::Ember,
+        Self::Ocean,
+        Self::Jade,
+        Self::Rose,
+        Self::Slate,
+        Self::Sand,
+        Self::Moon,
+        Self::Custom,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ink => "墨蓝",
+            Self::Mist => "雾紫",
+            Self::Ember => "暖炭",
+            Self::Ocean => "海蓝",
+            Self::Jade => "松绿",
+            Self::Rose => "蔷薇",
+            Self::Slate => "石墨",
+            Self::Sand => "沙金",
+            Self::Moon => "月相",
+            Self::Custom => "自定义",
+        }
+    }
+}
+
+/// RGB triples in channel order, independent of the Windows COLORREF layout.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomColors {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+}
+
+impl CustomColors {
+    pub fn from_colorrefs(text: u32, bg: u32) -> Self {
+        let channels = |color: u32| {
+            let [r, g, b, _] = color.to_le_bytes();
+            [r, g, b]
+        };
+        Self {
+            foreground: channels(text),
+            background: channels(bg),
+        }
+    }
+
+    pub fn colorrefs(self) -> (u32, u32) {
+        let color = |[r, g, b]: [u8; 3]| u32::from_le_bytes([r, g, b, 0]);
+        (color(self.foreground), color(self.background))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -105,6 +167,8 @@ impl Default for PanelContent {
 pub struct InterfaceConfig {
     pub skin: Skin,
     pub palette: Palette,
+    pub custom_light: Option<CustomColors>,
+    pub custom_dark: Option<CustomColors>,
     pub calendar_layout: CalendarLayout,
     pub panel_content: PanelContent,
     pub navigation: Navigation,
@@ -126,6 +190,8 @@ impl Default for InterfaceConfig {
         Self {
             skin: Skin::Standard,
             palette: Palette::Ink,
+            custom_light: None,
+            custom_dark: None,
             calendar_layout: CalendarLayout::SideBySide,
             panel_content: PanelContent::default(),
             navigation: Navigation::Sidebar,
@@ -140,6 +206,17 @@ impl Default for InterfaceConfig {
 }
 
 impl InterfaceConfig {
+    pub fn custom_colors(&self, dark: bool) -> Option<CustomColors> {
+        if self.palette != Palette::Custom {
+            return None;
+        }
+        if dark {
+            self.custom_dark
+        } else {
+            self.custom_light
+        }
+    }
+
     pub const MIN_FONT_SIZE: u32 = 12;
     pub const MAX_FONT_SIZE: u32 = 20;
 
@@ -203,6 +280,11 @@ mod tests {
             interface: InterfaceConfig {
                 skin: Skin::Code,
                 palette: Palette::Mist,
+                custom_light: Some(CustomColors {
+                    foreground: [21, 35, 46],
+                    background: [230, 245, 255],
+                }),
+                custom_dark: None,
                 calendar_layout: CalendarLayout::Stacked,
                 navigation: Navigation::Top,
                 panel_content: PanelContent::default(),

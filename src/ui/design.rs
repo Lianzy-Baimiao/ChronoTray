@@ -17,7 +17,49 @@ pub(super) struct Theme {
     pub tint: u32,
     pub on_accent: u32,
     pub high_contrast: bool,
+    pub dark_surface: bool,
 }
+
+fn luminance(color: u32) -> f64 {
+    let channel = |value: u32| {
+        let c = f64::from(value & 255) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color) + 0.7152 * channel(color >> 8) + 0.0722 * channel(color >> 16)
+}
+
+fn contrasting_ink(background: u32) -> u32 {
+    let bg = luminance(background) + 0.05;
+    if bg / 0.05 > 1.05 / bg { 0 } else { 0xffffff }
+}
+
+fn readable_ink(ink: u32, background: u32) -> u32 {
+    let bg = luminance(background) + 0.05;
+    let readable = |color| {
+        let fg = luminance(color) + 0.05;
+        fg.max(bg) >= 4.5 * fg.min(bg)
+    };
+    if readable(ink) {
+        return ink;
+    }
+    let target = contrasting_ink(background);
+    // Change only the rendered ink. The picker keeps the user's original RGB.
+    let (mut low, mut high) = (0, 100);
+    while high - low > 1 {
+        let mid = (high + low) / 2;
+        if readable(blend(ink, target, mid)) {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    blend(ink, target, high)
+}
+
 thread_local! { static THEMES: Cell<[Option<Theme>; 6]> = const { Cell::new([None; 6]) }; }
 pub(super) fn invalidate_theme() {
     THEMES.with(|cache| cache.set([None; 6]));
@@ -40,25 +82,48 @@ impl Theme {
             theme
         })
     }
-    fn palette(dark: bool, palette: config::Palette, skin: config::Skin) -> Self {
+    fn palette(dark: bool, config: &config::InterfaceConfig) -> Self {
         use config::Palette::*;
-        let code = skin == config::Skin::Code;
-        let (bg, surface, accent) = match (dark, palette, code) {
-            (true, Ink, false) => (0x101116, 0x191b22, 0xbba8ff),
+        let code = config.skin == config::Skin::Code;
+        let (bg, surface, accent) = match (dark, config.palette, code) {
+            (true, Ink | Custom, false) => (0x101116, 0x191b22, 0xbba8ff),
             (true, Mist, false) => (0x151320, 0x211e31, 0xdebaff),
             (true, Ember, false) => (0x181311, 0x261d1a, 0xffc083),
-            (true, Ink, true) => (0x090f18, 0x12171e, 0xb595ff),
+            (true, Ink | Custom, true) => (0x090f18, 0x12171e, 0xb595ff),
             (true, Mist, true) => (0x100e1c, 0x1b1828, 0xd79aff),
             (true, Ember, true) => (0x110e0c, 0x201914, 0xffb679),
-            (false, Ink, _) => (0xeef1f8, 0xfbfcff, 0x6041b0),
+            (true, Ocean, _) => (0x0b1825, 0x112739, 0x74caff),
+            (true, Jade, _) => (0x0d1b19, 0x152a25, 0x76dfbf),
+            (true, Rose, _) => (0x20131c, 0x301e2a, 0xffa7c5),
+            (true, Slate, _) => (0x13161a, 0x202429, 0xbac9dc),
+            (true, Sand, _) => (0x19160e, 0x262115, 0xeed084),
+            (true, Moon, _) => (0x10142e, 0x1c2146, 0xaab6ff),
+            (false, Ink | Custom, _) => (0xeef1f8, 0xfbfcff, 0x6041b0),
             (false, Mist, _) => (0xf1edf7, 0xfdfbff, 0x7939a4),
             (false, Ember, _) => (0xf6eee7, 0xfffcf8, 0xa34519),
+            (false, Ocean, _) => (0xe2effa, 0xf7fbff, 0x06669e),
+            (false, Jade, _) => (0xe2f1eb, 0xf7fcf9, 0x096955),
+            (false, Rose, _) => (0xf8e8ee, 0xfff9fb, 0xa33563),
+            (false, Slate, _) => (0xe9ecef, 0xf9fafb, 0x445569),
+            (false, Sand, _) => (0xf4efdf, 0xfffcf3, 0x805a10),
+            (false, Moon, _) => (0xe6e9ff, 0xf8f8ff, 0x474eb6),
         };
         let color = |hex: u32| rgb(hex >> 16, (hex >> 8) & 255, hex & 255);
-        let bg = color(bg);
-        let surface = color(surface);
-        let accent = color(accent);
-        let text = color(if dark { 0xeff1f6 } else { 0x202330 });
+        let custom = config.custom_colors(dark);
+        let (bg, surface, text, accent, dark) = if let Some(colors) = custom {
+            let (fg, bg) = colors.colorrefs();
+            let dark = contrasting_ink(bg) != 0;
+            let text = readable_ink(fg, bg);
+            let surface = blend(bg, if dark { 0 } else { 0xffffff }, 12);
+            let accent = readable_ink(
+                blend(text, color(if dark { 0xbba8ff } else { 0x6041b0 }), 38),
+                bg,
+            );
+            (bg, surface, text, accent, dark)
+        } else {
+            let text = color(if dark { 0xeff1f6 } else { 0x202330 });
+            (color(bg), color(surface), text, color(accent), dark)
+        };
         let muted = blend(surface, text, if dark { 66 } else { 70 });
         let tone = |amount| blend(surface, text, amount);
         Self {
@@ -68,7 +133,9 @@ impl Theme {
             muted,
             accent,
             control: tone(if dark { 8 } else { 5 }),
-            field: if dark {
+            field: if custom.is_some() {
+                blend(surface, text, 3)
+            } else if dark {
                 blend(surface, bg, 55)
             } else {
                 rgb(255, 255, 255)
@@ -79,12 +146,13 @@ impl Theme {
             tint: blend(surface, accent, 14),
             on_accent: bg,
             high_contrast: false,
+            dark_surface: dark,
         }
     }
     pub fn secondary(self) -> u32 {
         if self.high_contrast {
             self.text
-        } else if self.text & 255 > self.bg & 255 {
+        } else if self.dark_surface {
             rgb(114, 218, 204)
         } else {
             rgb(8, 111, 105)
@@ -93,7 +161,7 @@ impl Theme {
     pub fn warm(self) -> u32 {
         if self.high_contrast {
             self.text
-        } else if self.text & 255 > self.bg & 255 {
+        } else if self.dark_surface {
             rgb(255, 188, 118)
         } else {
             rgb(160, 72, 14)
@@ -125,11 +193,14 @@ impl Theme {
                     tint: GetSysColor(COLOR_BTNFACE),
                     on_accent: GetSysColor(COLOR_HIGHLIGHTTEXT),
                     high_contrast: true,
+                    dark_surface: contrasting_ink(GetSysColor(COLOR_WINDOW)) != 0,
                 };
             }
         }
         let config = interface::current();
-        let mut theme = Self::palette(dark, config.palette, config.skin);
+        let mut theme = Self::palette(dark, &config);
+        let custom = config.custom_colors(dark).is_some();
+        let dark = theme.dark_surface;
         match style {
             config::InterfaceStyle::RefinedNative => {}
             config::InterfaceStyle::SoftSkeuomorphic => {
@@ -137,29 +208,19 @@ impl Theme {
                 theme.field = blend(theme.surface, theme.control, 46);
             }
             config::InterfaceStyle::LiquidGlass => {
-                theme.text = blend(theme.text, if dark { 0xffffff } else { 0 }, 32);
+                if !custom {
+                    theme.text = blend(theme.text, if dark { 0xffffff } else { 0 }, 32);
+                }
                 theme.muted = blend(theme.surface, theme.text, if dark { 86 } else { 84 });
                 theme.accent = blend(theme.accent, theme.text, 16);
                 theme.control_border = blend(theme.surface, theme.text, 28);
                 theme.border = blend(theme.surface, theme.text, 20);
             }
         }
-        let luminance = |c: u32| {
-            let c = c as f64 / 255.;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let l = 0.2126 * luminance(theme.accent & 255)
-            + 0.7152 * luminance((theme.accent >> 8) & 255)
-            + 0.0722 * luminance((theme.accent >> 16) & 255);
-        theme.on_accent = if l > 0.179 {
-            rgb(0, 0, 0)
-        } else {
-            rgb(255, 255, 255)
-        };
+        if custom {
+            theme.muted = readable_ink(theme.muted, theme.bg);
+        }
+        theme.on_accent = contrasting_ink(theme.accent);
         theme.tint = if style != config::InterfaceStyle::LiquidGlass {
             blend(theme.surface, theme.accent, if dark { 18 } else { 10 })
         } else {
@@ -246,8 +307,7 @@ unsafe fn segmented(hwnd: HWND) -> bool {
     unsafe {
         matches!(
             GetDlgCtrlID(hwnd) as u16,
-            appearance_settings::PALETTE_CHOICE
-                | panel_settings::LAYOUT
+            panel_settings::LAYOUT
                 | appearance_settings::NAVIGATION
                 | appearance_settings::CORNERS
                 | 501
@@ -300,10 +360,6 @@ unsafe fn draw_segments(hwnd: HWND, dc: HDC, bounds: RECT, dark: bool, dpi: i32)
                 (panel_settings::LAYOUT, 1) => tr("上下").to_owned(),
                 _ => combo_text(hwnd, i),
             };
-            if id == appearance_settings::PALETTE_CHOICE {
-                area.left += s(4);
-                palette_sample(hwnd, dc, &mut area, i, dark);
-            }
             text(
                 dc,
                 &label,
@@ -322,13 +378,12 @@ unsafe fn palette_sample(hwnd: HWND, dc: HDC, label: &mut RECT, index: i32, dark
         {
             return;
         }
-        let palette = match index {
-            0 => config::Palette::Ink,
-            1 => config::Palette::Mist,
-            2 => config::Palette::Ember,
-            _ => return,
+        let Some(&palette) = config::Palette::ALL.get(index as usize) else {
+            return;
         };
-        let sample = Theme::palette(dark, palette, interface::current().skin);
+        let mut config = interface::current();
+        config.palette = palette;
+        let sample = Theme::palette(dark, &config);
         let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
         let s = |n: i32| n * dpi / 96;
         let side = s(13);
@@ -342,7 +397,7 @@ unsafe fn palette_sample(hwnd: HWND, dc: HDC, label: &mut RECT, index: i32, dark
                 side,
             );
         }
-        label.left += s(21);
+        label.left += s(27);
     }
 }
 
@@ -420,6 +475,7 @@ unsafe extern "system" fn combo_proc(
                     label.right -= s(30);
                     let index = SendMessageW(hwnd, CB_GETCURSEL, 0, 0) as i32;
                     let value = combo_text(hwnd, index);
+                    palette_sample(hwnd, dc, &mut label, index, dark);
                     text(
                         dc,
                         &value,
@@ -565,7 +621,7 @@ unsafe fn relief(dc: HDC, r: RECT, color: u32, radius: i32, pressed: bool) {
         }
         // Light paper catches a bright edge; dark material only a faint one
         // above a deeper shade.
-        let dark = t.text & 255 > t.surface & 255;
+        let dark = t.dark_surface;
         let (top, bottom) = if pressed {
             (blend(color, rgb(0, 0, 0), 10), color)
         } else if dark {

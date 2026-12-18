@@ -4,7 +4,7 @@ use super::*;
 const SS_ENDELLIPSIS: u32 = 0x4000;
 
 pub(super) const RAIL: i32 = 100;
-pub(super) const FOOTER: i32 = 74;
+pub(super) const FOOTER: i32 = 50;
 pub(super) fn page_left() -> i32 {
     if interface::top_navigation() {
         24
