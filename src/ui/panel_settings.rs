@@ -625,7 +625,6 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
             }
             return true;
         }
-        design::rounded(dc, r, t.bg, if focus { t.accent } else { t.bg }, s(12));
         with_canvas(item.hwndItem, |canvas| {
             let mut content = canvas.content;
             // List handles have fixed targets, so reflow the preview as they move.
@@ -655,7 +654,7 @@ pub(super) unsafe fn draw(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
                 dc,
                 border,
                 t.surface,
-                if active { t.accent } else { t.surface },
+                if active { t.accent } else { t.border },
                 s(12),
             );
             let width = bounds.right - bounds.left;

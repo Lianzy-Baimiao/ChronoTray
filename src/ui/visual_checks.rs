@@ -4225,6 +4225,63 @@ fn home_clock_labels_follow_language_and_saved_disabled_choice() {
 }
 
 #[test]
+fn preview_margins_match_settings_surface() {
+    on_isolated_desktop(|| unsafe {
+        let profile = proxy_checks::Profile::new();
+        for dark in [false, true] {
+            for code in [false, true] {
+                let mut app = app_for_check(dark, 120, &profile.directory.join("agenda.json"));
+                if code {
+                    let interface = &mut app.saved.interface;
+                    interface.skin = config::Skin::Code;
+                    interface.style = config::InterfaceStyle::SoftSkeuomorphic;
+                    interface.corners = config::CornerStyle::Square;
+                    interface.calendar_layout = config::CalendarLayout::Stacked;
+                    interface.font_family = Some("Consolas".into());
+                    for item in &mut interface.panel_content.0 {
+                        item.visible = true;
+                    }
+                    app.draft.interface = app.saved.interface.clone();
+                    app.recreate_resources();
+                }
+                for page in [appearance_settings::PAGE, settings::PANEL] {
+                    app.page = page;
+                    app.render();
+                    let preview = app.field(appearance_settings::PREVIEW);
+                    let mut rect = RECT::default();
+                    assert_ne!(GetClientRect(preview, &mut rect), 0);
+                    let frame = design::PaintBuffer::offscreen(rect.right, rect.bottom).unwrap();
+                    SendMessageW(
+                        preview,
+                        WM_PRINTCLIENT,
+                        frame.dc as usize,
+                        PRF_CLIENT as isize,
+                    );
+                    let margin = app.scale(3);
+                    for x in [margin, rect.right - margin] {
+                        for y in [rect.bottom / 2, rect.bottom - margin] {
+                            assert_eq!(
+                                GetPixel(frame.dc, x, y),
+                                design::Theme::new(dark).surface,
+                                "page {page}, dark={dark}, code={code}, ({x}, {y})"
+                            );
+                        }
+                    }
+                    if let Some(dir) = std::env::var_os("LITETRAY_PREVIEW_RENDER_DIR") {
+                        let mode = if dark { "dark" } else { "light" };
+                        let skin = if code { "code" } else { "standard" };
+                        let file = format!("{skin}-{mode}-{page}.bmp");
+                        write_window(app.hwnd, &std::path::PathBuf::from(dir).join(file));
+                    }
+                }
+                DestroyWindow(app.hwnd);
+                app.release_resources();
+            }
+        }
+    });
+}
+
+#[test]
 fn settings_actions_follow_native_changes_across_pages_and_invalid_edits() {
     on_isolated_desktop(|| unsafe {
         let mut app = app_for_check(
