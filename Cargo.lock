@@ -531,7 +531,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "litetray"
-version = "5.20.0"
+version = "5.21.0"
 dependencies = [
  "base64",
  "chrono",

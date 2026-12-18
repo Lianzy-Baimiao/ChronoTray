@@ -48,11 +48,6 @@ impl App {
     pub(super) unsafe fn refresh_visible_holidays(&mut self) {
         unsafe {
             let mut months = vec![Local::now().date_naive()];
-            if self.page == 0
-                && let Some(calendar) = dashboard::selection(self.field(dashboard::ID))
-            {
-                months.push(calendar.month);
-            }
             for &panel in &self.panel_cache {
                 if IsWindowVisible(panel) != 0
                     && let Some(calendar) =

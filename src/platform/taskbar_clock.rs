@@ -136,6 +136,9 @@ impl taskbar_service::Backend for Native {
     }
 }
 impl taskbar_service::Session for Connection {
+    fn active_features(&self) -> Option<taskbar_service::ActiveFeatures> {
+        self.active_features
+    }
     fn fault(&self) {
         self.record_fault();
     }
@@ -253,6 +256,7 @@ struct Context {
     tid: u32,
 }
 pub struct Connection {
+    active_features: Option<taskbar_service::ActiveFeatures>,
     receiver: HWND,
     endpoint: Cell<HWND>,
     process: HANDLE,
@@ -328,6 +332,7 @@ impl Connection {
                 tid,
             });
             let mut connection = Self {
+                active_features: None,
                 receiver: null_mut(),
                 endpoint: Cell::new(null_mut()),
                 process,
@@ -448,6 +453,16 @@ impl Connection {
                     )
                 })?;
             reply.validate(request)?;
+            connection.active_features = Some(taskbar_service::ActiveFeatures {
+                clocks: reply.targets.len(),
+                requested_clocks: if request.clocks {
+                    request.routes.len()
+                } else {
+                    0
+                },
+                input: reply.enabled.as_ref().map(|enabled| enabled.input),
+                tray: reply.enabled.as_ref().map(|enabled| enabled.tray),
+            });
             if let Some(enabled) = &reply.enabled {
                 connection.clocks = !enabled.clocks.is_empty();
                 for message in &enabled.notices {
@@ -952,6 +967,7 @@ mod restoration_checks {
                         failure: RefCell::new(None),
                         restored: Cell::new(false),
                         stop_sent: Cell::new(false),
+                        active_features: None,
                         notice: None,
                         clocks: true,
                         environment: None,
@@ -1567,6 +1583,7 @@ mod activation_checks {
                 restored: Cell::new(false),
                 stop_sent: Cell::new(false),
                 environment: None,
+                active_features: None,
                 notice: None,
                 clocks: true,
                 permit: None,

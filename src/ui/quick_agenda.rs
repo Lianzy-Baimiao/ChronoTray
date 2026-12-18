@@ -242,20 +242,19 @@ pub(super) unsafe fn set_date(hwnd: HWND, date: NaiveDate) {
         }
     }
 }
-pub(super) unsafe fn resize(hwnd: HWND, bounds: RECT, width: i32, factor: f64, dark: bool) {
+pub(super) unsafe fn resize(
+    parent: HWND,
+    hwnd: HWND,
+    bounds: RECT,
+    width: i32,
+    factor: f64,
+    dark: bool,
+) {
     unsafe {
         if hwnd.is_null() {
             return;
         }
-        SetWindowPos(
-            hwnd,
-            HWND_TOP,
-            bounds.left,
-            bounds.top,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            SWP_NOACTIVATE,
-        );
+        panel::place_card(parent, hwnd, bounds);
         if let Some(cell) = state(hwnd)
             && let Ok(mut v) = cell.try_borrow_mut()
             && (width != v.width
@@ -285,7 +284,11 @@ pub(super) unsafe fn dismiss(hwnd: HWND) -> bool {
             return false;
         }
         ShowWindow(hwnd, SW_HIDE);
-        PostMessageW(GetParent(hwnd), CLOSED, 0, 0);
+        let parent = panel::card_parent(hwnd);
+        if parent != GetParent(hwnd) {
+            ShowWindow(GetParent(hwnd), SW_HIDE);
+        }
+        PostMessageW(parent, CLOSED, 0, 0);
         true
     }
 }
@@ -620,7 +623,7 @@ impl View {
                 SAVE => {
                     let entry = self.read()?;
                     self.store.borrow_mut().change(|data| data.put(entry))?;
-                    PostMessageW(GetParent(self.hwnd), SAVED, 0, 0);
+                    PostMessageW(panel::card_parent(self.hwnd), SAVED, 0, 0);
                     PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }
@@ -637,7 +640,7 @@ impl View {
                         data.entries.retain(|e| e.id != selected);
                         Ok(())
                     })?;
-                    PostMessageW(GetParent(self.hwnd), SAVED, 0, 0);
+                    PostMessageW(panel::card_parent(self.hwnd), SAVED, 0, 0);
                     PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }
@@ -653,13 +656,10 @@ impl View {
         unsafe {
             let t = design::Theme::new(self.dark);
             let r = |x, y, w, h| design::rect(self.s(x), self.s(y), self.s(w), self.s(h));
-            let body = r(0, 0, self.width, HEIGHT);
+            let mut body = RECT::default();
+            GetClientRect(self.hwnd, &mut body);
             design::fill(dc, body, t.surface);
-            if self.width > WIDTH {
-                design::fill(dc, r(20, 0, self.width - 40, 1), t.border);
-            } else {
-                design::rounded(dc, body, t.surface, t.border, self.s(14));
-            }
+            design::card(dc, body, t.surface, t.control_border, self.s(14));
             let title = control_bounds(TITLE, self.width);
             let tx = |value: &str, x, y, w, h, font, color| {
                 design::text(

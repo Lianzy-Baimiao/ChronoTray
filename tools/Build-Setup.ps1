@@ -22,8 +22,6 @@ if (-not $CompilerPath -or -not (Test-Path -LiteralPath $CompilerPath)) {
 }
 if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot 'Invoke-Cargo.ps1') -CargoArguments @('build','--workspace','--release','--locked')
-    $helperOutput = if ($BinaryPath) { Split-Path $BinaryPath -Parent } else { Join-Path $projectRoot 'target\release' }
-    & (Join-Path $PSScriptRoot 'Build-CompatibilityHelper.ps1') -OutputDirectory $helperOutput | Out-Null
 }
 $metadataText = & cargo metadata --format-version 1 --no-deps --locked --manifest-path (Join-Path $projectRoot 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Cargo release version.' }
@@ -33,6 +31,19 @@ if ($package.Count -ne 1 -or $package[0].version -notmatch '^\d+\.\d+\.\d+$') {
     throw 'The LiteTray package must have one numeric major.minor.patch release version.'
 }
 $version = $package[0].version
+if (-not $SkipBuild) {
+    if (-not $BinaryPath) {
+        # Invoke-Cargo uses an ASCII target directory for GNU tools.
+        $target = if ((rustc -vV) -match 'host: x86_64-pc-windows-gnu') {
+            Join-Path $env:USERPROFILE '.cargo-target\litetray'
+        } else {
+            $metadata.target_directory
+        }
+        $BinaryPath = Join-Path $target 'release\LiteTray.exe'
+    }
+    $helperOutput = Split-Path $BinaryPath -Parent
+    & (Join-Path $PSScriptRoot 'Build-CompatibilityHelper.ps1') -OutputDirectory $helperOutput | Out-Null
+}
 $payload = Join-Path $projectRoot 'build\installer-payload'
 & (Join-Path $PSScriptRoot 'Package.ps1') -BinaryPath $BinaryPath -OutputDirectory $payload | Out-Null
 $executableVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $payload 'LiteTray.exe'))

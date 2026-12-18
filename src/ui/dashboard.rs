@@ -10,7 +10,7 @@ const PREV: u16 = 1100;
 const NEXT: u16 = 1101;
 const TODAY: u16 = 1102;
 const ADD_EVENT: u16 = 1103;
-const FOCUS: u16 = 1104;
+pub(super) const FOCUS: u16 = 1104;
 const MANAGE: u16 = 1106;
 const EARLIER: u16 = 1107;
 const LATER: u16 = 1108;
@@ -139,8 +139,6 @@ impl View {
     fn geometry(&self) -> Layout {
         if let Some(layout) = self.sample_layout {
             layout
-        } else if self.editing {
-            Layout::editor()
         } else if self.flyout {
             Layout::current()
         } else {
@@ -281,7 +279,7 @@ pub(super) unsafe fn create(parent: HWND, bounds: RECT, dark: bool, flyout: bool
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
             wide(tr("日历与天气")).as_ptr(),
-            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_TABSTOP,
+            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP,
             bounds.left,
             bounds.top,
             bounds.right - bounds.left,
@@ -371,7 +369,7 @@ pub(super) unsafe fn refresh_theme(hwnd: HWND, dark: bool) {
             v.factor = 0.;
             refresh_agenda(&mut v);
         }
-        quick_agenda::invalidate_resources(GetDlgItem(hwnd, quick_agenda::ID as i32));
+        quick_agenda::invalidate_resources(panel::card(hwnd, quick_agenda::ID));
         layout(hwnd);
         RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
@@ -425,7 +423,7 @@ pub(super) unsafe fn editing(hwnd: HWND) -> bool {
 }
 pub(super) unsafe fn focus_content(hwnd: HWND) {
     unsafe {
-        let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
+        let editor = panel::card(hwnd, quick_agenda::ID);
         SetFocus(if editing(hwnd) {
             GetDlgItem(editor, 4610)
         } else if GetWindowLongW(GetDlgItem(hwnd, TODAY as i32), GWL_STYLE) as u32 & WS_VISIBLE != 0
@@ -484,11 +482,8 @@ unsafe fn edit(hwnd: HWND, id: Option<u64>) {
             return;
         }
         v.editing = true;
-        let flyout = v.flyout;
+        v.almanac_hover.hide();
         drop(v);
-        if flyout {
-            panel::resize_for_editor(GetParent(hwnd), true);
-        }
         layout(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
@@ -502,7 +497,8 @@ pub(super) unsafe fn selection(hwnd: HWND) -> Option<calendar::Calendar> {
             .map(|v| v.calendar)
     }
 }
-pub(super) unsafe fn restore_selection(hwnd: HWND, calendar: calendar::Calendar) {
+#[cfg(test)]
+unsafe fn restore_selection(hwnd: HWND, calendar: calendar::Calendar) {
     unsafe {
         let Some(cell) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
         else {
@@ -514,6 +510,7 @@ pub(super) unsafe fn restore_selection(hwnd: HWND, calendar: calendar::Calendar)
         layout(hwnd);
     }
 }
+#[cfg(test)]
 pub(super) unsafe fn update(
     hwnd: HWND,
     config: &Config,
@@ -601,11 +598,16 @@ pub(super) unsafe fn update_with_calendar(
         if geo.has(Weather) && (weather_changed || hourly_changed) {
             update_detail_tips(hwnd, &mut view);
         }
+        let flyout = view.flyout;
         drop(view);
         if changed || day_changed || holiday_changed || weather_changed || hourly_changed {
             layout(hwnd);
         }
-        invalidate_part(hwnd, factor, rect(20, 10, geo.drag_width() - 20, 55));
+        invalidate_part(hwnd, factor, rect(20, 10, geo.drag_width(flyout) - 20, 55));
+        let timer = GetDlgItem(hwnd, FOCUS as i32);
+        if !timer.is_null() && IsWindowVisible(timer) != 0 {
+            InvalidateRect(timer, null(), 0);
+        }
         if geo.has(Weather) && (weather_changed || hourly_changed) {
             invalidate_part(hwnd, factor, geo.weather());
         }
@@ -639,7 +641,6 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
     let calendar_end = calendar.left + 20 + geo.calendar_width();
     let month_y = calendar.top + 12;
     let agenda = geo.area(Agenda);
-    let compact = geo.stacked && v.editing;
     let agenda_end = (agenda.right - 20).max(340);
     let agenda_y = geo.agenda_y();
     let mut buttons = vec![
@@ -699,11 +700,11 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
             true,
         ),
         spec(
-            "专注".into(),
+            tr("计时器").into(),
             FOCUS,
-            right + if geo.has(Weather) { 530 } else { 574 },
+            right + if geo.has(Weather) { 458 } else { 502 },
             18,
-            36,
+            108,
             34,
             true,
         ),
@@ -723,6 +724,7 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
     }
     for button in &mut buttons {
         button.visible &= match button.id {
+            FOCUS => v.flyout,
             PREV | TODAY | NEXT => geo.has(Calendar),
             EARLIER | LATER | ADD_EVENT | MANAGE => geo.has(Agenda),
             REFRESH => geo.has(Weather) && v.enabled,
@@ -829,9 +831,9 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
             ),
             FIRST + i as u16,
             calendar.left + 20 + (i % 7) as i32 * geo.day_step(),
-            calendar.top + 78 + (i / 7) as i32 * if compact { 27 } else { 48 },
+            calendar.top + 78 + (i / 7) as i32 * 48,
             geo.day_step() - 4,
-            if compact { 25 } else { 44 },
+            44,
             *date == v.calendar.selected,
         );
         button.visible = geo.has(Calendar);
@@ -1048,7 +1050,22 @@ unsafe fn layout(hwnd: HWND) {
         let mut dirty = vec![];
         let focused = GetFocus();
         let mut forecast_focus_hidden = false;
-        for b in button_specs(v) {
+        let card = geo.editor_bounds();
+        let editor_width = card.right - card.left;
+        let editor_bounds = rect(
+            s(card.left),
+            s(card.top),
+            s(editor_width),
+            s(card.bottom - card.top),
+        );
+        let inline = editor_bounds.bottom <= r.bottom + 1;
+        for mut b in button_specs(v) {
+            if v.editing
+                && inline
+                && IntersectRect(&mut RECT::default(), &editor_bounds, &b.rect) != 0
+            {
+                b.visible = false;
+            }
             let mut child = GetDlgItem(hwnd, b.id as i32);
             let created = child.is_null();
             let mut changed = created || resized;
@@ -1058,6 +1075,7 @@ unsafe fn layout(hwnd: HWND) {
                     wide("BUTTON").as_ptr(),
                     wide(&b.name).as_ptr(),
                     WS_CHILD
+                        | WS_CLIPSIBLINGS
                         | BS_OWNERDRAW as u32
                         | if b.tab { WS_TABSTOP } else { 0 }
                         | if b.visible { WS_VISIBLE } else { 0 },
@@ -1149,17 +1167,6 @@ unsafe fn layout(hwnd: HWND) {
         }
         let editor = v.editor;
         let dark = v.dark;
-        let (editor_x, editor_y, editor_width) = if geo.stacked {
-            (0, 317, geo.width)
-        } else {
-            (376, 84, quick_agenda::WIDTH)
-        };
-        let editor_bounds = rect(
-            s(editor_x),
-            s(editor_y),
-            s(editor_width),
-            s(quick_agenda::HEIGHT),
-        );
         let holiday_status_changed =
             old_holiday_status != v.holiday_status || old_holidays != v.holiday_days;
         let month = v.calendar.month;
@@ -1186,7 +1193,7 @@ unsafe fn layout(hwnd: HWND) {
                 }
             }
         }
-        quick_agenda::resize(editor, editor_bounds, editor_width, factor, dark);
+        quick_agenda::resize(hwnd, editor, editor_bounds, editor_width, factor, dark);
         // Keep every native button alive. Only dates whose state changed and
         // the selected day's summary are invalidated; weather stays intact.
         for child in dirty {
@@ -1246,6 +1253,9 @@ unsafe extern "system" fn button_proc(
 ) -> LRESULT {
     unsafe {
         let id = GetDlgCtrlID(hwnd) as u16;
+        if msg == WM_LBUTTONDOWN && id != FOCUS {
+            panel::back_to_calendar(GetParent(GetParent(hwnd)));
+        }
         if (FIRST..FIRST + 42).contains(&id)
             && matches!(
                 msg,
@@ -1258,7 +1268,7 @@ unsafe extern "system" fn button_proc(
                 && let Ok(mut view) = cell.try_borrow_mut()
             {
                 match msg {
-                    WM_MOUSEMOVE if view.almanac => {
+                    WM_MOUSEMOVE if view.almanac && panel::timer(GetParent(owner)).is_null() => {
                         if let Some(date) = view.days.get((id - FIRST) as usize).copied() {
                             view.almanac_hover.begin(owner, hwnd, date);
                         }
@@ -1314,8 +1324,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         match msg {
-            WM_LBUTTONDOWN if (*raw).try_borrow().is_ok_and(|v| !v.flyout) => {
-                interface::drag_background(hwnd, l)
+            WM_LBUTTONDOWN => {
+                if (*raw).try_borrow().is_ok_and(|v| !v.flyout) {
+                    return interface::drag_background(hwnd, l);
+                }
+                panel::back_to_calendar(GetParent(hwnd));
+                0
             }
             WM_COMMAND if w == WEATHER_SETTINGS as usize => {
                 PostMessageW(
@@ -1326,13 +1340,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 );
                 0
             }
-            WM_COMMAND if w & 0xffff == FOCUS as usize && w >> 16 == BN_CLICKED as usize => {
-                PostMessageW(
-                    panel::host(hwnd),
-                    settings_open::OPEN_FOCUS,
-                    0,
-                    hwnd as isize,
-                );
+            WM_COMMAND | WM_TIMER if w == FOCUS as usize => {
+                if let Ok(mut v) = (*raw).try_borrow_mut() {
+                    v.almanac_hover.hide();
+                    KillTimer(hwnd, FOCUS as usize);
+                    if v.flyout
+                        && let Some(store) = v.store.clone()
+                    {
+                        let dark = v.dark;
+                        drop(v);
+                        panel::show_timer(GetParent(hwnd), dark, store);
+                    }
+                } else {
+                    SetTimer(hwnd, FOCUS as usize, 50, None);
+                }
                 0
             }
             WM_COMMAND | WM_TIMER if w == MANAGE as usize => {
@@ -1370,11 +1391,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 if let Ok(mut v) = (*raw).try_borrow_mut() {
                     v.editing = false;
                     refresh_agenda(&mut v);
-                    let flyout = v.flyout;
-                    drop(v);
-                    if flyout {
-                        panel::resize_for_editor(GetParent(hwnd), false);
-                    }
                 }
                 layout(hwnd);
                 InvalidateRect(hwnd, null(), 0);
@@ -1392,7 +1408,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     ScreenToClient(hwnd, &mut point);
                     if point.y >= 0
                         && point.y < (72. * v.factor) as i32
-                        && point.x < (v.geometry().drag_width() as f64 * v.factor) as i32
+                        && point.x < (v.geometry().drag_width(v.flyout) as f64 * v.factor) as i32
                     {
                         return HTTRANSPARENT as isize;
                     }
@@ -1447,8 +1463,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let id = (w & 0xffff) as u16;
                 let mut focus = None;
                 if msg == WM_COMMAND && (forecast::HOURLY..=forecast::NEXT).contains(&id) {
-                    if v.editing
-                        || !v.enabled
+                    if !v.enabled
                         || GetWindowLongW(GetDlgItem(hwnd, id as i32), GWL_STYLE) as u32
                             & WS_VISIBLE
                             == 0
@@ -1725,14 +1740,16 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             .then(|| v.holiday_days.get((id - FIRST) as usize))
             .flatten()
             .and_then(|d| d.as_ref());
-        let sublabel = (day && !(v.editing && interface::stacked()))
+        let sublabel = day
             .then(|| day_sublabel(v, (id - FIRST) as usize))
             .flatten();
+        let timer_open =
+            id == FOCUS && !panel::timer(GetParent(GetParent(item.hwndItem))).is_null();
         let selected = date == Some(v.calendar.selected);
         fill(item.hDC, item.rcItem, t.surface);
         let color = if selected {
             t.accent
-        } else if pressed || hover || id == WEATHER_SETTINGS {
+        } else if pressed || hover || timer_open || id == WEATHER_SETTINGS {
             t.tint
         } else {
             t.surface
@@ -1752,6 +1769,42 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             border,
             s(if day { 22 } else { 10 }),
         );
+        if id == FOCUS {
+            let remaining = v.store.as_ref().and_then(|store| {
+                let data = store.try_borrow().ok()?;
+                let timer = data
+                    .data
+                    .timers
+                    .iter()
+                    .filter(|t| !t.finished)
+                    .min_by_key(|t| (t.due.is_none(), t.due))?;
+                let value = timer.display(Utc::now());
+                Some(value.strip_prefix("00:").unwrap_or(&value).to_owned())
+            });
+            let ink = if timer_open || remaining.is_some() {
+                t.accent
+            } else {
+                t.text
+            };
+            let x = item.rcItem.left;
+            let y = item.rcItem.top;
+            icons::draw(
+                item.hDC,
+                icons::Icon::Timer,
+                rect(x + s(6), y + s(7), s(19), s(19)),
+                ink,
+                color,
+            );
+            text(
+                item.hDC,
+                remaining.as_deref().unwrap_or(tr("计时器")),
+                rect(x + s(28), y, s(78), s(34)),
+                v.fonts[0],
+                ink,
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER,
+            );
+            return;
+        }
         if let Some(icon) = button_icon(id) {
             let side = s(19);
             icons::draw(
@@ -1780,7 +1833,6 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                 40 => "设置".into(),
                 CALENDAR => "展开".into(),
                 ADD_EVENT => "添加日程".into(),
-                FOCUS => "专注计时".into(),
                 panel::DETACH => "分离".into(),
                 panel::CLOSE => "关闭".into(),
                 _ if item.hwndItem.is_null() => String::new(),
@@ -1912,17 +1964,24 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
         let geo = v.geometry();
         let code = interface::code();
         let now = Local::now();
-        let weekday = [
-            "星期一",
-            "星期二",
-            "星期三",
-            "星期四",
-            "星期五",
-            "星期六",
-            "星期日",
-        ];
+        let title_width = geo.drag_width(v.flyout) - 24;
+        let compact_date = code && title_width < 300;
+        let weekday = if compact_date {
+            ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        } else {
+            [
+                "星期一",
+                "星期二",
+                "星期三",
+                "星期四",
+                "星期五",
+                "星期六",
+                "星期日",
+            ]
+        };
+        let gap = if compact_date { " " } else { "  " };
         let date = format!(
-            "{}  {}{}",
+            "{}{gap}{}{}",
             now.format(tr("%-m月%-d日")),
             tr(weekday[now.weekday().num_days_from_monday() as usize]),
             observance_suffix(
@@ -1933,11 +1992,18 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
         );
         let time = now.format(if v.seconds { "%H:%M:%S" } else { "%H:%M" });
         let detached = if v.detached { tr(" · 已分离") } else { "" };
-        let title_width = geo.drag_width() - 24;
         if code {
             tx(">", 20, 10, 20, 29, 2, t.secondary());
             tx("date", 42, 10, 50, 29, 2, t.accent);
-            tx(&date, 103, 10, title_width - 83, 29, 2, t.text);
+            tx(
+                &date,
+                103,
+                10,
+                title_width - 83,
+                29,
+                if compact_date { 4 } else { 2 },
+                t.text,
+            );
             tx("$ time", 20, 41, 64, 20, 0, t.secondary());
             tx(
                 &format!("{time}{detached}"),
@@ -1996,9 +2062,6 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 );
             }
         }
-        if geo.stacked && v.editing {
-            return;
-        }
         // Lunar already forms a band. Use one inset rule only where two
         // unshaded rows meet, leaving the column gutters open.
         for module in [Agenda, History, Weather, Calendar, Almanac] {
@@ -2010,7 +2073,15 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 fill(dc, r(20, area.top, geo.width - 40, 1), t.border);
             }
         }
-        if let Some(area) = geo.cell(Lunar) {
+        if let Some(mut area) = geo.cell(Lunar) {
+            if v.editing && geo.width > 528 && geo.editor_bounds().bottom <= geo.height {
+                let card = geo.editor_bounds();
+                if card.left == 20 {
+                    area.left = card.right + 8;
+                } else {
+                    area.right = card.left - 8;
+                }
+            }
             let mut heading = selected_date_summary(v);
             if let Some(holiday) = v
                 .days
@@ -2035,11 +2106,25 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
             } else {
                 design::blend(t.surface, t.accent, if v.dark { 8 } else { 6 })
             };
-            rounded(dc, r(12, area.top + 4, width - 24, 40), band, band, s(14));
-            tx(&heading, 24, area.top + 10, offset - 12, 28, 0, t.accent);
+            rounded(
+                dc,
+                r(area.left + 12, area.top + 4, width - 24, 40),
+                band,
+                band,
+                s(14),
+            );
+            tx(
+                &heading,
+                area.left + 24,
+                area.top + 10,
+                offset - 12,
+                28,
+                0,
+                t.accent,
+            );
             tx(
                 &details,
-                24 + offset,
+                area.left + 24 + offset,
                 area.top + 10,
                 width - 48 - offset,
                 28,
@@ -2863,10 +2948,10 @@ mod visual_checks {
                     },
                     ..original.clone()
                 });
-                let geo = Layout::editor();
+                let geo = Layout::current();
                 MoveWindow(hwnd, 0, 0, geo.width, geo.height, 0);
                 SendMessageW(hwnd, WM_COMMAND, ADD_EVENT as usize, 0);
-                let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
+                let editor = panel::card(hwnd, quick_agenda::ID);
                 assert!(!editor.is_null());
                 assert!(editing(hwnd));
                 let title = widgets::field_box(GetDlgItem(editor, 4610), editor);
@@ -2911,7 +2996,7 @@ mod visual_checks {
             assert_eq!(cell.borrow().entry_offset, 3);
             let edited_id = cell.borrow().entries[0].0;
             SendMessageW(hwnd, WM_COMMAND, FIRST_ENTRY as usize, 0);
-            let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
+            let editor = panel::card(hwnd, quick_agenda::ID);
             set_text(GetDlgItem(editor, 4610), "弹层内修改");
             let target = date.succ_opt().unwrap();
             let index = cell
@@ -3006,7 +3091,7 @@ mod visual_checks {
                     calendar_layout: layout,
                     ..original.clone()
                 });
-                let geo = Layout::editor();
+                let geo = Layout::current();
                 for (dark, factor) in [(false, 1.), (true, 1.25), (true, 1.5), (false, 2.)] {
                     let s = |n: i32| (n as f64 * factor).round() as i32;
                     let parent = CreateWindowExW(
@@ -3040,7 +3125,7 @@ mod visual_checks {
                     bind_store(hwnd, store);
                     bind_holidays(hwnd, Rc::new(RefCell::new(holidays::Catalog::default())));
                     edit(hwnd, None);
-                    let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
+                    let editor = panel::card(hwnd, quick_agenda::ID);
                     set_text(GetDlgItem(editor, 4610), "整理下周的工作计划");
                     set_text(GetDlgItem(editor, 4612), "09:30");
                     set_text(

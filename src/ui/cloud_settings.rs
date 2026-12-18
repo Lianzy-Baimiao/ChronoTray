@@ -302,16 +302,10 @@ impl App {
     }
     unsafe fn cloud_ready(&self) -> bool {
         unsafe {
-            !dashboard::editing(self.field(dashboard::ID))
-                && !self
-                    .panel_cache
-                    .iter()
-                    .any(|&panel| dashboard::editing(GetDlgItem(panel, dashboard::ID as i32)))
-                && !self.settings_cache.iter().any(|page| {
-                    page.fields
-                        .get(&dashboard::ID)
-                        .is_some_and(|&view| dashboard::editing(view))
-                })
+            !self
+                .panel_cache
+                .iter()
+                .any(|&panel| dashboard::editing(GetDlgItem(panel, dashboard::ID as i32)))
                 && !(self.page == 3 && !self.text(411).is_empty())
         }
     }

@@ -140,9 +140,8 @@ unsafe fn show(owner: HWND, feedback: Feedback, dark: bool) -> HWND {
                 return hwnd;
             }
             WINDOW.with(|w| w.set(hwnd));
-            let rounded = 2u32;
-            DwmSetWindowAttribute(hwnd, 33, &rounded as *const _ as _, size_of::<u32>() as u32);
         }
+        interface::apply_corners(hwnd, design::Theme::new(dark).high_contrast);
         let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Card;
         if let Some(card) = raw.as_mut() {
             if card.scale != scale {
@@ -313,6 +312,7 @@ mod tests {
                 GetModuleHandleW(null()),
                 null(),
             );
+            let original = interface::current();
             let foreground = GetForegroundWindow();
             let displays = displays::collect();
             assert!(!displays.displays.is_empty());
@@ -326,21 +326,35 @@ mod tests {
                     bottom: work[3] + 40,
                 };
                 for dark in [false, true] {
-                    for level in [
-                        Some(Level {
-                            percent: 0,
-                            muted: false,
-                        }),
-                        Some(Level {
-                            percent: 24,
-                            muted: false,
-                        }),
-                        Some(Level {
-                            percent: 100,
-                            muted: true,
-                        }),
-                        None,
+                    use config::CornerStyle::{Rounded, Square};
+                    for (level, corners) in [
+                        (
+                            Some(Level {
+                                percent: 0,
+                                muted: false,
+                            }),
+                            Square,
+                        ),
+                        (
+                            Some(Level {
+                                percent: 24,
+                                muted: false,
+                            }),
+                            Rounded,
+                        ),
+                        (
+                            Some(Level {
+                                percent: 100,
+                                muted: true,
+                            }),
+                            Square,
+                        ),
+                        (None, Rounded),
                     ] {
+                        interface::configure(&config::InterfaceConfig {
+                            corners,
+                            ..original.clone()
+                        });
                         let hwnd = show(
                             owner,
                             Feedback {
@@ -351,6 +365,7 @@ mod tests {
                             dark,
                         );
                         assert!(!hwnd.is_null());
+                        interface::assert_corners(hwnd, dark);
                         if !reused.is_null() {
                             assert_eq!(hwnd, reused, "scrolling must update the same window");
                         }
@@ -403,6 +418,7 @@ mod tests {
                     }
                 }
             }
+            interface::configure(&original);
             DestroyWindow(owner);
             assert_eq!(IsWindow(reused), 0);
             assert!(WINDOW.with(Cell::get).is_null());

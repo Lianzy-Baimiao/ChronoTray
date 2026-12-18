@@ -634,7 +634,7 @@ fn render_interface_appearance_artifacts() {
                 let tag = format!("{style:?}-{}", if dark { "dark" } else { "light" });
                 visual_checks::write_window(app.hwnd, &output.join(format!("settings-{tag}.bmp")));
                 // The shared materials must also hold on ordinary pages.
-                for page in [0, 1, 4, 8] {
+                for page in [settings::PANEL, 1, 4, 8] {
                     app.page = page;
                     app.render();
                     visual_checks::write_window(

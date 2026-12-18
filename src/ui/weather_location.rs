@@ -73,9 +73,24 @@ impl App {
             SetWindowSubclass(self.field(QUERY), Some(search_edit_proc), 23, 0);
             self.button("搜索城市", SEARCH, x + total - 220, 140, 100);
             self.button("获取当地", NEARBY, x + total - 108, 140, 108);
-            self.combo(&[""], 0, CHOICE, x, 188, total);
+            self.combo(&[""], 0, CHOICE, x, 192, total - 236);
+            SendMessageW(
+                self.field(CHOICE),
+                CB_SETDROPPEDWIDTH,
+                self.scale(total) as usize,
+                0,
+            );
             SendMessageW(self.field(CHOICE), CB_SETMINVISIBLE, 8, 0);
-            let message = self.control("STATIC", "", MESSAGE, SS_LEFT as u32, x, 228, total, 44);
+            let message = self.control(
+                "STATIC",
+                "",
+                MESSAGE,
+                SS_LEFT as u32,
+                x + total - 220,
+                190,
+                220,
+                76,
+            );
             SetPropW(message, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
             widgets::caption_font(message, self.dpi);
             self.sync_location_controls();

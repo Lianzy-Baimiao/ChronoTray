@@ -21,7 +21,20 @@ pub enum RestoreProgress {
     Confirmed,
 }
 
+/// Only features acknowledged by the connected adapter. Older adapters
+/// may report clock targets without individual tray or input capabilities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveFeatures {
+    pub clocks: usize,
+    pub requested_clocks: usize,
+    pub input: Option<bool>,
+    pub tray: Option<bool>,
+}
+
 pub trait Session {
+    fn active_features(&self) -> Option<ActiveFeatures> {
+        None
+    }
     fn fault(&self) {}
     fn healthy(&self) {}
     fn restored(&self) {}
@@ -147,6 +160,7 @@ pub enum Status {
 }
 #[derive(Clone, Debug)]
 pub struct Snapshot {
+    pub active: Option<ActiveFeatures>,
     pub enabled: bool,
     pub clock_enabled: bool,
     pub status: Status,
@@ -331,6 +345,7 @@ impl<B: Backend> Service<B> {
         let borrow = self.driver.borrow();
         let Some(driver) = borrow.as_ref() else {
             return Snapshot {
+                active: None,
                 enabled: true,
                 clock_enabled: true,
                 status: Status::Busy,
@@ -356,6 +371,11 @@ impl<B: Backend> Service<B> {
             }
         };
         Snapshot {
+            active: driver
+                .connection
+                .as_ref()
+                .filter(|_| status == Status::Running)
+                .and_then(Session::active_features),
             enabled: driver.enabled,
             clock_enabled: driver.enabled && driver.config.tray.clock_enabled,
             status,
@@ -664,6 +684,14 @@ mod tests {
         }
     }
     impl Session for Lease {
+        fn active_features(&self) -> Option<ActiveFeatures> {
+            Some(ActiveFeatures {
+                clocks: 1,
+                requested_clocks: 2,
+                input: Some(false),
+                tray: Some(true),
+            })
+        }
         fn fault(&self) {
             self.0.faults.set(self.0.faults.get() + 1);
         }
@@ -741,6 +769,20 @@ mod tests {
         complete(native, Ok(()));
         service.tick(1, time(0)).unwrap();
         assert_eq!(service.snapshot().status, Status::Running);
+    }
+
+    #[test]
+    fn snapshot_only_exposes_confirmed_features_while_running() {
+        let (service, native, _) = fixture();
+        assert!(service.snapshot().active.is_none());
+        connect(&service, &native);
+        let active = service.snapshot().active.unwrap();
+        assert_eq!((active.clocks, active.requested_clocks), (1, 2));
+        assert_eq!(active.input, Some(false));
+        assert_eq!(active.tray, Some(true));
+        native.fail_restore.set(true);
+        let _ = service.stop(10);
+        assert!(service.snapshot().active.is_none());
     }
 
     #[cfg(windows)]

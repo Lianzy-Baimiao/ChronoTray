@@ -289,8 +289,7 @@ unsafe fn show(owner: HWND, button: HWND, date: NaiveDate, dark: bool) -> HWND {
             return hwnd;
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(Box::new(card)) as isize);
-        let rounded = 2u32;
-        DwmSetWindowAttribute(hwnd, 33, &rounded as *const _ as _, size_of::<u32>() as u32);
+        interface::apply_corners(hwnd, Theme::new(dark).high_contrast);
         SetWindowPos(
             hwnd,
             HWND_TOPMOST,
@@ -388,6 +387,7 @@ mod tests {
                 GetModuleHandleW(null()),
                 null(),
             );
+            let original = interface::current();
             let before = GetForegroundWindow();
             for dark in [false, true] {
                 let date = NaiveDate::from_ymd_opt(2026, 11, 7).unwrap();
@@ -463,6 +463,18 @@ mod tests {
                 hover.tick(dark);
                 assert!(!hover.is_pending(), "hidden ancestor left a pending hover");
                 ShowWindow(parent, SW_SHOWNA);
+                use config::CornerStyle::{Rounded, Square};
+                for corners in [Square, Rounded, Square] {
+                    interface::configure(&config::InterfaceConfig {
+                        corners,
+                        ..original.clone()
+                    });
+                    let tip = show(parent, button, date, dark);
+                    assert!(!tip.is_null());
+                    interface::assert_corners(tip, dark);
+                    DestroyWindow(tip);
+                }
+                interface::configure(&original);
             }
             DestroyWindow(parent);
         });

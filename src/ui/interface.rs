@@ -200,6 +200,49 @@ unsafe fn set_backdrop(hwnd: HWND, glass: bool) -> bool {
     }
 }
 
+pub(super) unsafe fn apply_corners(hwnd: HWND, high_contrast: bool) {
+    let rounded = CURRENT.with(|current| current.borrow().corners == CornerStyle::Rounded);
+    let corners = if rounded && !high_contrast {
+        DWMWCP_ROUND
+    } else {
+        DWMWCP_DONOTROUND
+    };
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &corners as *const _ as _,
+            size_of_val(&corners) as u32,
+        );
+    }
+}
+
+#[cfg(test)]
+pub(super) unsafe fn assert_corners(hwnd: HWND, dark: bool) {
+    if diagnostics::windows_build() < 22000 {
+        return;
+    }
+    let mut value = DWMWCP_DEFAULT;
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &mut value as *mut _ as _,
+            size_of_val(&value) as u32,
+        )
+    };
+    assert_eq!(result, 0, "reading corner preference: {result:#x}");
+    let square = current().corners == CornerStyle::Square || design::Theme::new(dark).high_contrast;
+    assert_eq!(
+        value,
+        if square {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        }
+    );
+}
+
 /// `flyout` selects which fills follow the window slider: the settings
 /// window's backdrop, or the click flyout's single sheet.
 pub(super) unsafe fn apply_window(hwnd: HWND, build: u32, dark: bool, flyout: bool) {
@@ -216,16 +259,7 @@ pub(super) unsafe fn apply_window(hwnd: HWND, build: u32, dark: bool, flyout: bo
             );
         }
         if build >= 22000 {
-            let corners = match config.corners {
-                CornerStyle::Rounded if !theme.high_contrast => DWMWCP_ROUND,
-                _ => DWMWCP_DONOTROUND,
-            };
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                &corners as *const _ as _,
-                4,
-            );
+            apply_corners(hwnd, theme.high_contrast);
         }
         let was_glass = !RemovePropW(hwnd, wide(BACKDROP).as_ptr()).is_null();
         // Decide who owns the caption before anything below recalculates

@@ -33,8 +33,12 @@ const FOCUS_PHASE: u16 = 4101;
 const FOCUS_TOGGLE: u16 = 4102;
 const FOCUS_RESET: u16 = 4103;
 const FOCUS_SAVE: u16 = 4104;
-const FOCUS_ADJUST: u16 = 4105;
-const FOCUS_SUMMARY: u16 = 4106;
+const FOCUS_SETTINGS: u16 = 4105;
+pub(super) const BACK: u16 = 4107;
+// A separate surface outside the settings navigation.
+pub(super) const TIMERS: usize = PAGES.len();
+pub(super) const TIMER_HEIGHT: i32 = 368;
+const TIMER_ROW: i32 = 52;
 const FOCUS_WORK: u16 = 4110;
 const FOCUS_SHORT: u16 = 4111;
 const FOCUS_LONG: u16 = 4112;
@@ -260,7 +264,6 @@ struct View {
     groups: Vec<(usize, Vec<HWND>)>,
     details: Vec<HWND>,
     expanded: bool,
-    focus_fields: Vec<HWND>,
     tips: Option<icons::Tips>,
 }
 impl Drop for View {
@@ -297,7 +300,12 @@ pub(super) unsafe fn create(
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
-            wide(tr(PAGES[page])).as_ptr(),
+            wide(tr(if page == TIMERS {
+                "计时器"
+            } else {
+                PAGES[page]
+            }))
+            .as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
             bounds.left,
             bounds.top,
@@ -312,14 +320,25 @@ pub(super) unsafe fn create(
             return hwnd;
         }
         let device_dpi = GetDpiForWindow(hwnd).max(96);
-        let dpi = interface::layout_dpi(device_dpi);
-        let scale = |n| interface::text_pixels(n, device_dpi);
+        let dpi = if page == TIMERS {
+            // The work area can constrain the entire popup on a small monitor.
+            (((bounds.bottom - bounds.top) * 96 + TIMER_HEIGHT / 2) / TIMER_HEIGHT).max(1) as u32
+        } else {
+            interface::layout_dpi(device_dpi)
+        };
+        let scale = |n: u32| {
+            if page == TIMERS {
+                (n * dpi / 96) as i32
+            } else {
+                interface::text_pixels(n, device_dpi)
+            }
+        };
         let face = design::font_face();
         let t = design::Theme::new(dark);
         let error = store.borrow().error.clone().unwrap_or_default();
         let mut view = View {
             hwnd,
-            root: GetAncestor(parent, GA_ROOT),
+            root: panel::host(parent),
             dark,
             store,
             controls: HashMap::new(),
@@ -327,7 +346,7 @@ pub(super) unsafe fn create(
             fonts: [
                 make_font(scale(14), 400, &face),
                 make_font(scale(12), 400, &face),
-                make_font(scale(80), 500, &face),
+                make_font(scale(62), 500, &face),
                 make_font(scale(26), 600, &face),
             ],
             dpi,
@@ -344,7 +363,6 @@ pub(super) unsafe fn create(
             groups: vec![],
             details: vec![],
             expanded: false,
-            focus_fields: vec![],
             tips: None,
         };
         if let Some(saved) = saved.filter(|s| s.page == page) {
@@ -358,7 +376,7 @@ pub(super) unsafe fn create(
         // Build before installing state: synchronous native control messages
         // during construction cannot reenter a partially built editor.
         view.layout();
-        if page != 9 && saved.is_none() {
+        if !matches!(page, 9 | TIMERS) && saved.is_none() {
             view.new_entry();
         }
         view.populate();
@@ -383,6 +401,63 @@ pub(super) unsafe fn snapshot(hwnd: HWND) -> Option<Snapshot> {
             .map(|v| v.snapshot())
     }
 }
+pub(super) unsafe fn focus_timer(hwnd: HWND) {
+    unsafe {
+        let toggle = GetDlgItem(hwnd, FOCUS_TOGGLE as i32);
+        let target = if IsWindowVisible(toggle) != 0 {
+            toggle
+        } else {
+            GetDlgItem(hwnd, TIMER_MINUTES as i32)
+        };
+        SetFocus(target);
+    }
+}
+pub(super) unsafe fn resize_timer(hwnd: HWND, theme: Option<bool>) {
+    unsafe {
+        if hwnd.is_null() {
+            return;
+        }
+        let parent = panel::owner(GetAncestor(hwnd, GA_ROOT));
+        let bounds = panel::timer_bounds(parent);
+        if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+            return;
+        }
+        let mut previous = RECT::default();
+        GetClientRect(hwnd, &mut previous);
+        if theme.is_none()
+            && previous.right == bounds.right - bounds.left
+            && previous.bottom == bounds.bottom - bounds.top
+        {
+            panel::place_card(parent, hwnd, bounds);
+            return;
+        }
+        let Some(cell) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
+        else {
+            return;
+        };
+        let Ok(view) = cell.try_borrow() else {
+            return;
+        };
+        let saved = view.snapshot();
+        let dark = theme.unwrap_or(view.dark);
+        let store = view.store.clone();
+        let focused = GetFocus();
+        let id = if IsChild(hwnd, focused) != 0 {
+            GetDlgCtrlID(focused)
+        } else {
+            0
+        };
+        drop(view);
+        let new = create(parent, bounds, dark, store, TIMERS, Some(&saved));
+        if !new.is_null() {
+            panel::place_card(parent, new, bounds);
+            DestroyWindow(hwnd);
+            if id > 0 {
+                SetFocus(GetDlgItem(new, id));
+            }
+        }
+    }
+}
 pub(super) unsafe fn tick(hwnd: HWND) {
     unsafe {
         if let Some(cell) =
@@ -392,8 +467,22 @@ pub(super) unsafe fn tick(hwnd: HWND) {
             if view.page == 6 {
                 view.sync_sound_button();
             }
-            view.update_timer_labels();
-            if view.page == 9 && view.tab == 1 {
+            if view.page == TIMERS {
+                let changed = !view.ids.iter().copied().eq(view
+                    .store
+                    .borrow()
+                    .data
+                    .timers
+                    .iter()
+                    .filter(|t| t.phase == Phase::Countdown)
+                    .map(|t| t.id));
+                if changed {
+                    view.populate();
+                } else {
+                    view.update_timer_labels();
+                }
+            }
+            if view.page == TIMERS && view.tab == 1 {
                 // Only running countdown rows change each second.
                 InvalidateRect(view.field(LIST), null(), 0);
             }
@@ -611,7 +700,7 @@ impl View {
                 WS_CHILD | WS_VISIBLE | style,
                 self.s(x),
                 self.s(y),
-                self.s(w.max(30)),
+                self.s(w.max(1)),
                 self.s(h),
                 self.hwnd,
                 id as usize as HMENU,
@@ -730,15 +819,31 @@ impl View {
             let width = rect.right * 96 / self.dpi as i32;
             let height = rect.bottom * 96 / self.dpi as i32;
             match self.page {
-                9 => self.focus_layout(width, height),
+                9 => self.focus_settings(width),
+                TIMERS => self.timer_layout(width),
                 6 => {
-                    self.button("返回闹钟", TIMER_TAB, 24, 20, 150);
-                    self.button("铃声", TIMER_TAB + 3, width - 254, 20, 100);
-                    self.button("提醒记录", TIMER_TAB + 2, width - 144, 20, 120);
+                    let tabs = width / 2 - 188;
+                    self.button("闹钟", TIMER_TAB, tabs, 20, 120);
+                    self.button("铃声", TIMER_TAB + 3, tabs + 128, 20, 120);
+                    self.button("提醒记录", TIMER_TAB + 2, tabs + 256, 20, 120);
                     self.entry_layout(width, height);
                     self.reminder_layout(width, height);
                 }
                 _ => self.entry_layout(width, height),
+            }
+            if self.page == TIMERS {
+                let message = self.control(
+                    "STATIC",
+                    &self.message.clone(),
+                    MESSAGE,
+                    SS_CENTER,
+                    16,
+                    height - 36,
+                    width - 32,
+                    32,
+                );
+                SendMessageW(message, WM_SETFONT, self.fonts[1] as usize, 0);
+                return;
             }
             let mut message_width = width - 56;
             if self.page == 6 {
@@ -758,14 +863,63 @@ impl View {
             );
         }
     }
+    // Keep the list and editor together even on a maximized monitor.
+    unsafe fn split_columns(&mut self, width: i32, height: i32, top: i32) -> (i32, i32, i32, i32) {
+        let margin = ((width - 984) / 2).max(32);
+        let available = width - 2 * margin - 56;
+        let list_end = margin + available * 42 / 100;
+        let editor = list_end + 56;
+        unsafe {
+            let line = self.control("STATIC", "", 0, 0, list_end + 28, top, 1, height - top - 64);
+            widgets::divider(line);
+        }
+        (margin, list_end, editor, width - margin - editor)
+    }
+    unsafe fn reminder_choice(&mut self, x: i32, y: i32, half: i32) {
+        unsafe {
+            let alarm = self.page == 6;
+            self.label("提醒", x, y, half);
+            let leads = [
+                "不提醒",
+                "准时",
+                "提前 5 分钟",
+                "提前 15 分钟",
+                "提前 30 分钟",
+                "提前 1 小时",
+                "提前 1 天",
+                "提前 7 天",
+            ];
+            self.combo(
+                &leads[usize::from(alarm)..],
+                usize::from(!alarm),
+                REMIND,
+                x,
+                y + 28,
+                half,
+            );
+        }
+    }
+    unsafe fn entry_switch(&mut self, label: &str, id: u16, x: i32, y: i32, width: i32) {
+        unsafe {
+            self.control(
+                "BUTTON",
+                label,
+                id,
+                WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+                x,
+                y,
+                width,
+                30,
+            );
+        }
+    }
+
     unsafe fn entry_layout(&mut self, width: i32, height: i32) {
         unsafe {
             let alarm = self.page == 6;
             let start = self.children.len();
-            let top = if alarm { 74 } else { 28 };
-            let left = (width * 41 / 100).clamp(300, 440);
-            let x = left + 38;
-            let w = width - x - 32;
+            let top = if alarm { 84 } else { 32 };
+            let (margin, left, x, w) = self.split_columns(width, height, top);
             let half = (w - 16) / 2;
             let right = x + half + 16;
             let heading = self.control(
@@ -777,9 +931,9 @@ impl View {
                 },
                 SCOPE,
                 0,
-                28,
+                margin,
                 top + 5,
-                left - 166,
+                left - margin - 158,
                 26,
             );
             widgets::heading(heading, GetDpiForWindow(heading).max(96));
@@ -795,7 +949,7 @@ impl View {
             let mut tips = icons::Tips::new(self.hwnd);
             tips.add(self.hwnd, self.field(NEW), add);
             self.tips = Some(tips);
-            self.list(28, top + 56, left - 28, height - top - 122);
+            self.list(margin, top + 56, left - margin, height - top - 122);
             self.control(
                 "STATIC",
                 if alarm {
@@ -805,9 +959,9 @@ impl View {
                 },
                 EMPTY,
                 SS_CENTER,
-                28,
+                margin,
                 top + 110,
-                left - 28,
+                left - margin,
                 36,
             );
             let heading = self.control("STATIC", add, EDIT_HEADING, 0, x, top + 5, w - 168, 26);
@@ -823,9 +977,9 @@ impl View {
                 );
             }
             let line = top + 56;
-            let title_y = if alarm { line + 84 } else { line };
+            let title_y = if alarm { line + 80 } else { line };
             if alarm {
-                self.edit("响铃时间", "08:00", TIME, x, line, half);
+                self.edit("响铃时间", "08:00", TIME, x, line, 106);
                 self.label("重复", right, line, half);
                 self.combo(
                     &Repeat::ALL.map(Repeat::label),
@@ -858,8 +1012,8 @@ impl View {
                 .as_ptr() as isize,
             );
             if !alarm {
-                self.edit("日期", "", DATE, x, line + 58, half);
-                self.edit("时间", "", TIME, right, line + 58, half);
+                self.edit("日期", "", DATE, x, line + 58, 144);
+                self.edit("时间", "", TIME, right, line + 58, 106);
                 SendMessageW(
                     self.field(TIME),
                     EM_SETCUEBANNER,
@@ -886,63 +1040,23 @@ impl View {
                     24,
                 );
                 SetPropW(hint, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-                self.control(
-                    "BUTTON",
-                    "已完成",
-                    DONE,
-                    WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-                    right,
-                    line + 248,
-                    half,
-                    30,
-                );
+                self.reminder_choice(right, line + 140, half);
             }
-            let options_y = line + if alarm { 140 } else { 248 };
-            self.button("更多选项", DETAILS, x, options_y, 146);
-            let enabled = self.control(
-                "BUTTON",
-                if alarm {
-                    "启用闹钟"
-                } else {
-                    "启用事项"
-                },
-                ENABLED,
-                WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-                if alarm { right } else { x },
-                options_y + if alarm { 0 } else { 130 },
-                half,
-                30,
-            );
-            SendMessageW(enabled, BM_SETCHECK, BST_CHECKED as usize, 0);
-            if !alarm {
-                self.details.push(enabled);
+            let options_y = line + if alarm { 132 } else { 248 };
+            self.button("更多选项", DETAILS, x, options_y, half);
+            if alarm {
+                self.entry_switch("启用闹钟", ENABLED, right, options_y + 2, half);
+            } else {
+                self.entry_switch("已完成", DONE, right, options_y + 2, half);
             }
             let advanced = self.children.len();
             if alarm {
-                self.edit("起始日期", "", DATE, x, options_y + 46, half);
+                self.edit("起始日期", "", DATE, x, options_y + 44, 144);
+                self.reminder_choice(right, options_y + 44, half);
             }
-            let remind_y = if alarm { options_y + 46 } else { line + 140 };
-            self.label("提醒", right, remind_y, half);
-            let leads = [
-                "不提醒",
-                "准时",
-                "提前 5 分钟",
-                "提前 15 分钟",
-                "提前 30 分钟",
-                "提前 1 小时",
-                "提前 1 天",
-                "提前 7 天",
-            ];
-            self.combo(
-                &leads[usize::from(alarm)..],
-                usize::from(!alarm),
-                REMIND,
-                right,
-                remind_y + 28,
-                half,
-            );
-            let notes_y = options_y + if alarm { 124 } else { 48 };
-            let notes = self.control(
+            let notes_y = options_y + if alarm { 116 } else { 40 };
+            self.label("备注", x, notes_y, w);
+            self.control(
                 "EDIT",
                 "",
                 NOTES,
@@ -952,23 +1066,17 @@ impl View {
                     | ES_WANTRETURN as u32
                     | WS_VSCROLL,
                 x,
-                notes_y,
+                notes_y + 26,
                 w,
-                66,
+                54,
             );
-            SendMessageW(
-                notes,
-                EM_SETCUEBANNER,
-                0,
-                wide(tr("备注")).as_ptr() as isize,
-            );
-            if alarm {
-                self.details.extend_from_slice(&self.children[advanced..]);
-            } else {
-                self.details.push(notes);
+            if !alarm {
+                self.entry_switch("启用事项", ENABLED, x, options_y + 134, w);
             }
-            self.button("保存", COMMIT, x, options_y + 58, half);
-            self.button("删除", DELETE, right, options_y + 58, half);
+            SendMessageW(self.field(ENABLED), BM_SETCHECK, BST_CHECKED as usize, 0);
+            self.details.extend_from_slice(&self.children[advanced..]);
+            self.button("删除", DELETE, x, options_y + 58, half);
+            self.button("保存", COMMIT, x, options_y + 58, w);
             self.groups.push((0, self.children[start..].to_vec()));
         }
     }
@@ -989,27 +1097,89 @@ impl View {
                 width,
                 height,
             );
-            SendMessageW(list, LB_SETITEMHEIGHT, 0, self.s(72) as isize);
+            let row_height = if self.page == TIMERS { TIMER_ROW } else { 72 };
+            SendMessageW(list, LB_SETITEMHEIGHT, 0, self.s(row_height) as isize);
         }
     }
-    unsafe fn focus_layout(&mut self, width: i32, height: i32) {
+    unsafe fn focus_settings(&mut self, width: i32) {
         unsafe {
-            self.button("番茄钟", TIMER_TAB, width / 2 - 124, 24, 120);
-            self.button("倒计时", TIMER_TAB + 1, width / 2 + 4, 24, 120);
-            let half = (width - 104) / 2;
-            let right = 72 + half;
-            let start = self.children.len();
-            let section = (width - 64).min(744);
+            let section = (width - 64).min(424);
             let left = (width - section) / 2;
-            let top = ((height - 350) / 2).min(height - 524).max(64);
+            let input = left + section - 148;
+            self.heading("专注节奏", left, 46, section);
+            let hint = self.control(
+                "STATIC",
+                "点击任务栏时间，在日历顶部打开计时器。",
+                0,
+                0,
+                left,
+                82,
+                section,
+                48,
+            );
+            SetPropW(hint, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            let settings = self.store.borrow().data.focus.clone();
+            for (i, (name, id, value)) in [
+                ("专注时长", FOCUS_WORK, settings.work),
+                ("短休息", FOCUS_SHORT, settings.short_break),
+                ("长休息", FOCUS_LONG, settings.long_break),
+                ("长休息间隔", FOCUS_ROUNDS, settings.rounds),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = 138 + i as i32 * 58;
+                self.label(name, left, y + 6, input - left - 12);
+                self.control(
+                    "EDIT",
+                    &value.to_string(),
+                    id,
+                    WS_TABSTOP | ES_CENTER as u32 | ES_AUTOHSCROLL as u32,
+                    input,
+                    y,
+                    72,
+                    32,
+                );
+                let unit = if id == FOCUS_ROUNDS {
+                    "轮"
+                } else if i18n::english() {
+                    "min"
+                } else {
+                    "分钟"
+                };
+                self.label(unit, input + 84, y + 6, 64);
+            }
+            self.rule(left, 368, section);
+            self.button("保存节奏", FOCUS_SAVE, left + section - 148, 394, 148);
+        }
+    }
+    unsafe fn refresh_presets(&self) {
+        for index in 0..MINUTES.len() {
+            unsafe {
+                InvalidateRect(self.field(PRESET + index as u16), null(), 0);
+            }
+        }
+    }
+    unsafe fn timer_layout(&mut self, width: i32) {
+        unsafe {
+            self.button("关闭计时器", BACK, width - 52, 16, 36);
+            self.button("番茄钟", TIMER_TAB, width / 2 - 112, 16, 108);
+            self.button("倒计时", TIMER_TAB + 1, width / 2 + 4, 16, 108);
+            self.rule(20, 66, width - 40);
+            let start = self.children.len();
+            self.button("专注设置", FOCUS_SETTINGS, 16, 16, 36);
+            let mut tips = icons::Tips::new(self.hwnd);
+            tips.add(self.hwnd, self.field(BACK), "关闭计时器");
+            tips.add(self.hwnd, self.field(FOCUS_SETTINGS), "专注设置");
+            self.tips = Some(tips);
             self.control(
                 "STATIC",
                 "准备专注",
                 FOCUS_PHASE,
                 SS_CENTER,
-                left,
-                top,
-                section,
+                16,
+                102,
+                width - 32,
                 26,
             );
             let clock = self.control(
@@ -1017,99 +1187,69 @@ impl View {
                 "25:00",
                 FOCUS_TIME,
                 SS_CENTER,
-                left,
-                top + 30,
-                section,
-                116,
+                16,
+                138,
+                width - 32,
+                96,
             );
             SendMessageW(clock, WM_SETFONT, self.fonts[2] as usize, 0);
-            let actions = (half - 16) / 2;
             let start_x = (width - 300) / 2;
-            self.button("开始专注", FOCUS_TOGGLE, start_x, top + 168, 182);
-            self.button("重置", FOCUS_RESET, start_x + 194, top + 168, 106);
-            self.rule(left, top + 258, section);
-            self.control(
-                "STATIC",
-                "",
-                FOCUS_SUMMARY,
-                0,
-                left,
-                top + 287,
-                section - 172,
-                26,
-            );
-            self.button(
-                "调整节奏",
-                FOCUS_ADJUST,
-                left + section - 148,
-                top + 280,
-                148,
-            );
+            self.button("开始专注", FOCUS_TOGGLE, start_x, 260, 182);
+            self.button("重置", FOCUS_RESET, start_x + 194, 260, 106);
             self.groups.push((0, self.children[start..].to_vec()));
-            let fields_start = self.children.len();
-            let cell = (section - 48) / 4;
-            let settings = self.store.borrow().data.focus.clone();
-            for (i, (name, id, value)) in [
-                ("专注 / 分钟", FOCUS_WORK, settings.work),
-                ("短休息 / 分钟", FOCUS_SHORT, settings.short_break),
-                ("长休息 / 分钟", FOCUS_LONG, settings.long_break),
-                ("长休息间隔 / 轮", FOCUS_ROUNDS, settings.rounds),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                self.edit(
-                    name,
-                    &value.to_string(),
-                    id,
-                    left + i as i32 * (cell + 16),
-                    top + 326,
-                    cell,
+
+            let start = self.children.len();
+            self.control(
+                "EDIT",
+                "10",
+                TIMER_MINUTES,
+                WS_TABSTOP | ES_CENTER as u32 | ES_AUTOHSCROLL as u32,
+                20,
+                86,
+                72,
+                32,
+            );
+            self.label(if i18n::english() { "min" } else { "分钟" }, 102, 92, 40);
+            let title = self.control(
+                "EDIT",
+                "",
+                TIMER_TITLE,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                150,
+                86,
+                width - 170,
+                32,
+            );
+            SendMessageW(
+                title,
+                EM_SETCUEBANNER,
+                0,
+                wide(tr("名称（可选）")).as_ptr() as isize,
+            );
+            let step = (width - 40 - 112) / 4;
+            for (index, minutes) in MINUTES.into_iter().enumerate() {
+                self.button(
+                    &minutes.to_string(),
+                    PRESET + index as u16,
+                    20 + step * index as i32,
+                    132,
+                    step - 8,
                 );
             }
-            self.button("保存节奏", FOCUS_SAVE, left + section - 148, top + 396, 148);
-            self.focus_fields = self.children[fields_start..].to_vec();
-            let start = self.children.len();
-            self.heading("计时器", 32, 100, half);
-            let list_height = height - 292;
-            self.list(32, 148, half, list_height);
+            self.button("开始计时", TIMER_START, width - 132, 132, 112);
+            self.list(20, 180, width - 40, TIMER_ROW * 2 + 2);
             self.control(
                 "STATIC",
                 "暂无计时器",
                 EMPTY_TIMERS,
                 SS_CENTER,
-                32,
-                198,
-                half,
-                32,
+                20,
+                222,
+                width - 40,
+                28,
             );
-            self.button("暂停", TIMER_TOGGLE, 32, 164 + list_height, actions);
-            self.button(
-                "删除",
-                TIMER_DELETE,
-                48 + actions,
-                164 + list_height,
-                actions,
-            );
-            self.heading("新建倒计时", right, 100, half);
-            self.edit("时长（分钟）", "10", TIMER_MINUTES, right, 148, half);
-            let cell = (half - 24) / 4;
-            for (index, minutes) in MINUTES.into_iter().enumerate() {
-                let label = if i18n::english() {
-                    format!("{minutes} min")
-                } else {
-                    format!("{minutes} 分钟")
-                };
-                self.button(
-                    &label,
-                    PRESET + index as u16,
-                    right + (cell + 8) * index as i32,
-                    224,
-                    cell,
-                );
-            }
-            self.edit("名称（可选）", "", TIMER_TITLE, right, 282, half);
-            self.button("开始计时", TIMER_START, right, 374, half);
+            self.button("暂停", TIMER_TOGGLE, 20, 296, (width - 52) / 2);
+            self.button("删除", TIMER_DELETE, width / 2 + 6, 296, (width - 52) / 2);
             self.groups.push((1, self.children[start..].to_vec()));
         }
     }
@@ -1142,7 +1282,7 @@ impl View {
             let sound = self.store.borrow().data.sound.clone();
             let section = (width - 64).min(640);
             let left = (width - section) / 2;
-            let top = ((height - 300) / 2).clamp(80, 164);
+            let top = 90;
             self.heading("声音与时长", left, top, section);
             self.label("提醒铃声", left, top + 58, section - 240);
             self.combo(
@@ -1183,7 +1323,7 @@ impl View {
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
                 left + section - 220,
                 top + 86,
-                220,
+                72,
                 32,
             );
             self.control(
@@ -1220,8 +1360,14 @@ impl View {
                 top + 168,
                 142,
             );
-            self.button("保存铃声", SOUND_SAVE, left, top + 144, 160);
-            self.button("试听 5 秒", SOUND_PREVIEW, left + 172, top + 144, 144);
+            self.button("保存铃声", SOUND_SAVE, left + section - 160, top + 144, 160);
+            self.button(
+                "试听 5 秒",
+                SOUND_PREVIEW,
+                left + section - 316,
+                top + 144,
+                144,
+            );
             self.groups.push((3, self.children[start..].to_vec()));
         }
     }
@@ -1261,22 +1407,18 @@ impl View {
             for id in [SOUND_FILE_LABEL, SOUND_PATH, SOUND_BROWSE] {
                 ShowWindow(self.field(id), if custom { SW_SHOWNA } else { SW_HIDE });
             }
-            let mut anchor: RECT = std::mem::zeroed();
-            GetWindowRect(
+            let anchor = widgets::field_box(
                 self.field(if custom { SOUND_PATH } else { SOUND_CHOICE }),
-                &mut anchor,
+                self.hwnd,
             );
-            let mut point = POINT {
-                x: anchor.left,
-                y: anchor.top,
-            };
-            ScreenToClient(self.hwnd, &mut point);
-            for (id, offset) in [(SOUND_SAVE, 0), (SOUND_PREVIEW, 172)] {
+            for id in [SOUND_PREVIEW, SOUND_SAVE] {
+                let field = self.field(id);
+                let x = widgets::field_box(field, self.hwnd).left;
                 SetWindowPos(
-                    self.field(id),
+                    field,
                     null_mut(),
-                    point.x + self.s(offset),
-                    point.y + self.s(58),
+                    x,
+                    anchor.top + self.s(56),
                     0,
                     0,
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
@@ -1303,53 +1445,9 @@ impl View {
                 }
             }
             if self.page == 9 {
-                for &hwnd in &self.focus_fields {
-                    ShowWindow(
-                        hwnd,
-                        if self.tab == 0 && self.expanded {
-                            SW_SHOWNA
-                        } else {
-                            SW_HIDE
-                        },
-                    );
-                }
-                if self.tab == 0 {
-                    let settings = &self.store.borrow().data.focus;
-                    let summary = if i18n::english() {
-                        format!(
-                            "Focus {}m   ·   Short {}m   ·   Long {}m / {} rounds",
-                            settings.work,
-                            settings.short_break,
-                            settings.long_break,
-                            settings.rounds
-                        )
-                    } else {
-                        format!(
-                            "专注 {} 分钟   ·   短休 {} 分钟   ·   每 {} 轮长休 {} 分钟",
-                            settings.work,
-                            settings.short_break,
-                            settings.rounds,
-                            settings.long_break
-                        )
-                    };
-                    set_text(self.field(FOCUS_SUMMARY), &summary);
-                    set_text(
-                        self.field(FOCUS_ADJUST),
-                        if self.expanded {
-                            "收起"
-                        } else {
-                            "调整节奏"
-                        },
-                    );
-                }
-                self.update_timer_labels();
+                return;
             }
-            if self.page == 6 {
-                ShowWindow(
-                    self.field(TIMER_TAB),
-                    if self.tab == 0 { SW_HIDE } else { SW_SHOWNA },
-                );
-            }
+            self.update_timer_labels();
             if self.tab == 3 {
                 self.update_sound_fields();
                 return;
@@ -1363,10 +1461,14 @@ impl View {
                 );
                 return;
             }
-            if self.page == 9 && self.tab == 0 {
+            if self.page == TIMERS && self.tab == 0 {
                 return;
             }
-            let empty = self.field(if self.page == 9 { EMPTY_TIMERS } else { EMPTY });
+            let empty = self.field(if self.page == TIMERS {
+                EMPTY_TIMERS
+            } else {
+                EMPTY
+            });
             ShowWindow(
                 self.field(LIST),
                 if self.ids.is_empty() {
@@ -1383,7 +1485,7 @@ impl View {
                     SW_HIDE
                 },
             );
-            if self.page != 9 {
+            if self.page != TIMERS {
                 self.update_editor();
             }
         }
@@ -1434,42 +1536,38 @@ impl View {
                 self.field(DETAILS),
                 if self.expanded {
                     "收起"
+                } else if alarm {
+                    "日期、提醒与备注"
                 } else {
-                    "更多选项"
+                    "备注与状态"
                 },
             );
             let offset = if !self.expanded {
-                58
+                54
             } else if alarm {
-                210
+                212
             } else {
                 178
             };
-            let mut anchor: RECT = std::mem::zeroed();
-            GetWindowRect(self.field(DETAILS), &mut anchor);
-            let mut point = POINT {
-                x: anchor.left,
-                y: anchor.top,
+            let anchor = widgets::field_box(self.field(DETAILS), self.hwnd);
+            let title = widgets::field_box(self.field(TITLE), self.hwnd);
+            let y = anchor.top + self.s(offset);
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+            SetWindowPos(delete, null_mut(), title.left, y, 0, 0, flags | SWP_NOSIZE);
+            let left = if editing {
+                anchor.right + self.s(16)
+            } else {
+                title.left
             };
-            ScreenToClient(self.hwnd, &mut point);
-            for id in [COMMIT, DELETE] {
-                let mut bounds: RECT = std::mem::zeroed();
-                GetWindowRect(self.field(id), &mut bounds);
-                let mut pos = POINT {
-                    x: bounds.left,
-                    y: bounds.top,
-                };
-                ScreenToClient(self.hwnd, &mut pos);
-                SetWindowPos(
-                    self.field(id),
-                    null_mut(),
-                    pos.x,
-                    point.y + self.s(offset),
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
+            SetWindowPos(
+                self.field(COMMIT),
+                null_mut(),
+                left,
+                y,
+                title.right - left,
+                self.s(36),
+                flags,
+            );
             let label = |verb| {
                 format!(
                     "{}{}{}",
@@ -1486,10 +1584,13 @@ impl View {
         }
     }
     unsafe fn populate(&mut self) {
+        if self.page == 9 {
+            return;
+        }
         unsafe {
             let store = self.store.borrow();
             let today = Local::now().date_naive();
-            let rows: Vec<_> = if self.page == 9 {
+            let rows: Vec<_> = if self.page == TIMERS {
                 store
                     .data
                     .timers
@@ -1531,6 +1632,9 @@ impl View {
                 self.ids.push(id);
                 SendMessageW(list, LB_ADDSTRING, 0, wide(title).as_ptr() as isize);
             }
+            if self.page == TIMERS && !self.ids.contains(&self.selected) {
+                self.selected = 0;
+            }
             if let Some(index) = self.ids.iter().position(|id| *id == self.selected) {
                 SendMessageW(list, LB_SETCURSEL, index, 0);
             }
@@ -1556,6 +1660,9 @@ impl View {
                 self.sync_sound_button();
             }
             self.update_tabs();
+            // Owner-drawn rows only paint occupied slots. Erase the list itself
+            // after rebuilding so a shortened list clears the vacant rows.
+            InvalidateRect(list, null(), 1);
             InvalidateRect(self.hwnd, null(), 0);
         }
     }
@@ -1579,7 +1686,7 @@ impl View {
     }
     unsafe fn update_timer_labels(&self) {
         unsafe {
-            if self.page != 9 {
+            if self.page != TIMERS {
                 return;
             }
             let store = self.store.borrow();
@@ -1794,6 +1901,13 @@ impl View {
     }
     unsafe fn command(&mut self, id: u16, notification: u16) -> Result<(), String> {
         unsafe {
+            if !self.controls.contains_key(&id) {
+                return Ok(());
+            }
+            if id == TIMER_MINUTES && notification == EN_CHANGE as u16 {
+                self.refresh_presets();
+                return Ok(());
+            }
             if (id == TIME && notification == EN_CHANGE as u16)
                 || (id == ENABLED && notification == BN_CLICKED as u16)
                 || (id == REMIND && notification == CBN_SELCHANGE as u16)
@@ -1818,7 +1932,7 @@ impl View {
             if id == LIST && notification == LBN_SELCHANGE as u16 {
                 let index = SendMessageW(self.field(LIST), LB_GETCURSEL, 0, 0);
                 self.selected = self.ids.get(index as usize).copied().unwrap_or(0);
-                if self.page != 9 {
+                if self.page != TIMERS {
                     let entry = self
                         .store
                         .borrow()
@@ -1852,6 +1966,7 @@ impl View {
                     self.field(TIMER_MINUTES),
                     &MINUTES[(id - PRESET) as usize].to_string(),
                 );
+                self.refresh_presets();
                 return Ok(());
             }
             match id {
@@ -1958,10 +2073,13 @@ impl View {
                     })?;
                     self.update_timer_labels();
                 }
-                FOCUS_ADJUST => {
-                    self.expanded = !self.expanded;
-                    self.update_tabs();
-                    InvalidateRect(self.hwnd, null(), 0);
+                BACK => {
+                    PostMessageW(panel::card_parent(self.hwnd), WM_COMMAND, BACK as usize, 0);
+                    return Ok(());
+                }
+                FOCUS_SETTINGS => {
+                    PostMessageW(self.root, settings_open::OPEN_FOCUS, 0, self.hwnd as isize);
+                    return Ok(());
                 }
                 FOCUS_SAVE => {
                     let number = |id| {
@@ -1981,12 +2099,7 @@ impl View {
                         data.focus = settings;
                         Ok(())
                     })?;
-                    self.expanded = false;
-                    SetFocus(self.field(FOCUS_ADJUST));
-                    self.update_tabs();
-                    InvalidateRect(self.hwnd, null(), 0);
                     self.message = "节奏已保存".into();
-                    self.update_timer_labels();
                 }
                 TIMER_START => {
                     let title = self.value(TIMER_TITLE);
@@ -2004,6 +2117,7 @@ impl View {
                         .store
                         .borrow_mut()
                         .change(|data| data.start_timer(title, minutes, false, Utc::now()))?;
+                    set_text(self.field(TIMER_TITLE), "");
                     self.message.clear();
                     self.populate();
                 }
@@ -2062,6 +2176,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         match msg {
+            WM_LBUTTONDOWN if (*raw).try_borrow().is_ok_and(|view| view.page == TIMERS) => 0,
             WM_LBUTTONDOWN => interface::drag_background(hwnd, l),
             WM_TIMER if w == SOUND_POLL => {
                 if let Ok(mut view) = (*raw).try_borrow_mut() {
@@ -2092,7 +2207,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     GetClientRect(hwnd, &mut r);
                     let buffer = design::PaintBuffer::for_window(dc, r, hwnd);
                     let dc = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
-                    page::paint_background(hwnd, dc, r, t);
+                    if view.page == TIMERS {
+                        design::fill(dc, r, t.surface);
+                        design::card(dc, r, t.surface, t.control_border, view.s(16));
+                    } else {
+                        page::paint_background(hwnd, dc, r, t);
+                    }
                     page::paint_fields(hwnd, dc, t);
                 }
                 if msg != WM_PRINTCLIENT {
@@ -2218,7 +2338,7 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                 let mut bounds = item.rcItem;
                 let mut large = false;
                 let mut muted = false;
-                let row = if view.page == 9 {
+                let row = if view.page == TIMERS {
                     data.timers
                         .iter()
                         .find(|timer| timer.id == *id)
@@ -2303,7 +2423,7 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                     design::text(
                         item.hDC,
                         &title,
-                        inset(bounds, 12, 5, 34),
+                        inset(bounds, 12, if view.page == TIMERS { 1 } else { 5 }, 34),
                         if large { view.fonts[3] } else { view.fonts[0] },
                         if muted {
                             t.muted
@@ -2317,7 +2437,7 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                     design::text(
                         item.hDC,
                         &detail,
-                        inset(bounds, 12, 39, 23),
+                        inset(bounds, 12, if view.page == TIMERS { 30 } else { 39 }, 22),
                         view.fonts[1],
                         t.muted,
                         DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
@@ -2331,7 +2451,13 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
             let id = item.CtlID as u16;
             let tab = (TIMER_TAB..TIMER_TAB + 4).contains(&id);
             let active_tab = tab && id - TIMER_TAB == view.tab as u16;
-            let primary = matches!(id, COMMIT | FOCUS_TOGGLE | TIMER_START | SOUND_SAVE);
+            let active_preset = (PRESET..PRESET + MINUTES.len() as u16).contains(&id)
+                && view.value(TIMER_MINUTES).trim() == window_text(item.hwndItem);
+            let primary = matches!(
+                id,
+                COMMIT | FOCUS_TOGGLE | TIMER_START | SOUND_SAVE | FOCUS_SAVE
+            );
+            let quiet = tab || matches!(id, DELETE | DETAILS | BACK | FOCUS_SETTINGS);
             let hover = !GetPropW(item.hwndItem, wide("LiteTray.Hover").as_ptr()).is_null();
             let disabled = item.itemState & ODS_DISABLED != 0;
             let color = if disabled {
@@ -2339,30 +2465,36 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
             } else if primary {
                 t.accent
             } else if active_tab
+                || active_preset
                 || hover
                 || selected
                 || tab && focused && item.itemState & ODS_NOFOCUSRECT == 0
             {
                 t.tint
-            } else if tab || id == DELETE {
+            } else if quiet {
                 t.surface
             } else {
                 t.field
             };
             design::fill(item.hDC, item.rcItem, t.surface);
             let focus_ring = focused && item.itemState & ODS_NOFOCUSRECT == 0;
-            let border = if focus_ring || t.high_contrast && active_tab {
+            let border = if focus_ring || active_preset || t.high_contrast && active_tab {
                 t.accent
-            } else if tab || id == DELETE || primary {
+            } else if quiet || primary {
                 color
             } else {
                 t.border
             };
             design::rounded(item.hDC, item.rcItem, color, border, view.s(12));
-            if id == NEW {
+            if matches!(id, NEW | BACK | FOCUS_SETTINGS) {
+                let icon = match id {
+                    BACK => icons::Icon::Close,
+                    FOCUS_SETTINGS => icons::Icon::Settings,
+                    _ => icons::Icon::Plus,
+                };
                 icons::draw(
                     item.hDC,
-                    icons::Icon::Plus,
+                    icon,
                     design::rect(
                         item.rcItem.left + view.s(8),
                         item.rcItem.top + view.s(8),
@@ -2374,23 +2506,30 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                 );
                 return;
             }
+            let mut bounds = item.rcItem;
+            let align = if id == DETAILS {
+                bounds = widgets::disclosure_label(item, view.expanded, t.accent, view.dpi as i32);
+                DT_LEFT
+            } else {
+                DT_CENTER
+            };
             design::text(
                 item.hDC,
                 &window_text(item.hwndItem),
-                item.rcItem,
+                bounds,
                 view.fonts[0],
                 if disabled {
                     t.muted
                 } else if primary {
                     t.on_accent
-                } else if active_tab {
+                } else if active_tab || active_preset || id == DETAILS {
                     t.accent
-                } else if (tab || id == DELETE) && !hover {
+                } else if quiet && !hover {
                     t.muted
                 } else {
                     t.text
                 },
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
     }

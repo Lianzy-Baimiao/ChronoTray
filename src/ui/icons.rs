@@ -4,7 +4,6 @@
 use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
-    Calendar,
     Layout,
     Clock,
     Weather,
@@ -25,7 +24,6 @@ pub(super) enum Icon {
 impl Icon {
     fn source(self) -> &'static str {
         match self {
-            Self::Calendar => include_str!("../../assets/icons/calendar.svg"),
             Self::Layout => include_str!("../../assets/icons/layout.svg"),
             Self::Clock => include_str!("../../assets/icons/clock.svg"),
             Self::Weather => include_str!("../../assets/icons/weather/partly-cloudy.svg"),

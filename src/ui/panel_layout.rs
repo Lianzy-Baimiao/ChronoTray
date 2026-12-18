@@ -41,20 +41,37 @@ impl Layout {
         }
         self
     }
-    pub fn editor() -> Self {
-        let mut layout = Self::home();
-        layout.height = if layout.stacked { 868 } else { popup::HEIGHT };
-        layout.cells[Weather as usize] = None;
-        if layout.stacked {
-            layout.cells[Agenda as usize] = None;
-            layout.cells[Lunar as usize] = None;
+    pub fn editor_bounds(self) -> RECT {
+        let calendar = self.area(Calendar);
+        let width = if self.width == 528 {
+            self.width
         } else {
-            layout.cells[Agenda as usize] = Some(design::rect(0, 488, 376, 152));
-            if let Some(band) = &mut layout.cells[Lunar as usize] {
-                band.right = 376;
-            }
+            quick_agenda::WIDTH
+        };
+        let x = if width == self.width {
+            0
+        } else if calendar.left > 0 {
+            20
+        } else {
+            self.width - width - 20
+        };
+        let y = if width == self.width
+            && calendar.bottom > 0
+            && calendar.bottom + quick_agenda::HEIGHT <= self.height
+        {
+            calendar.bottom
+        } else {
+            72
+        };
+        design::rect(x, y, width, (self.height - y).max(quick_agenda::HEIGHT))
+    }
+    pub fn timer_bounds(self) -> RECT {
+        let calendar = self.area(Calendar);
+        let weather = self.area(Weather);
+        if weather.top == 72 && calendar.top == 72 {
+            return weather;
         }
-        layout
+        design::rect(0, 72, self.width, agenda::TIMER_HEIGHT)
     }
     pub fn arrange(content: PanelContent, stacked: bool) -> Self {
         let mut layout = Self {
@@ -130,8 +147,8 @@ impl Layout {
             .min(bounds.bottom as f64 / self.height as f64)
             .max(0.01)
     }
-    pub fn drag_width(self) -> i32 {
-        self.width - if self.has(Weather) { 196 } else { 152 }
+    pub fn drag_width(self, flyout: bool) -> i32 {
+        self.width - if self.has(Weather) { 196 } else { 152 } - if flyout { 72 } else { 0 }
     }
     pub fn day_step(self) -> i32 {
         let area = self.area(Calendar);

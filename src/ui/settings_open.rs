@@ -203,7 +203,7 @@ unsafe fn owned_source(main: HWND, child: HWND) -> HWND {
         if child.is_null() || IsWindow(child) == 0 {
             return null_mut();
         }
-        let root = GetAncestor(child, GA_ROOT);
+        let root = panel::owner(GetAncestor(child, GA_ROOT));
         let mut process = 0;
         GetWindowThreadProcessId(root, &mut process);
         if root != main && process == GetCurrentProcessId() && panel::host(root) == main {

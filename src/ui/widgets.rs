@@ -300,8 +300,15 @@ unsafe extern "system" fn static_proc(
     unsafe {
         // DirectWrite uses the same fallback for Chinese in monospace labels
         // as in the tabs, buttons and flyout, even on an opaque window.
-        let custom = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT)
-            && (interface::code() || interface::glass_active(hwnd));
+        let paint = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT);
+        let badge = if paint {
+            GetPropW(hwnd, wide("LiteTray.Badge").as_ptr()) as usize
+        } else {
+            0
+        };
+        let custom = paint
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0x1f != SS_ICON as u32
+            && (badge != 0 || interface::code() || interface::glass_active(hwnd));
         if custom && matches!(msg, WM_PAINT | WM_PRINTCLIENT) {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
@@ -313,35 +320,39 @@ unsafe extern "system" fn static_proc(
             GetClientRect(hwnd, &mut bounds);
             let buffer = design::PaintBuffer::new(dc, bounds);
             let dc = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
-            let theme =
-                design::Theme::new(PALETTE.with(Cell::get).is_some_and(|palette| palette.dark));
+            let dark = PALETTE.with(Cell::get).is_some_and(|palette| palette.dark);
+            let theme = design::Theme::new(dark);
             let surface = !GetPropW(hwnd, wide("LiteTray.Surface").as_ptr()).is_null();
             design::fill(dc, bounds, if surface { theme.surface } else { theme.bg });
-            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-            let flags = match style & 3 {
-                1 => DT_CENTER,
-                2 => DT_RIGHT,
-                _ => DT_LEFT,
-            } | if style & 0x4000 != 0 {
-                DT_SINGLELINE | DT_END_ELLIPSIS
+            if badge != 0 {
+                compatibility::draw_badge(hwnd, dc, bounds, theme, dark, badge);
             } else {
-                DT_WORDBREAK
-            };
-            let color = if !GetPropW(hwnd, wide("LiteTray.Comment").as_ptr()).is_null() {
-                theme.secondary()
-            } else if !GetPropW(hwnd, wide("LiteTray.Muted").as_ptr()).is_null() {
-                theme.muted
-            } else {
-                theme.text
-            };
-            design::text(
-                dc,
-                &window_text(hwnd),
-                bounds,
-                SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
-                color,
-                flags,
-            );
+                let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                let flags = match style & 3 {
+                    1 => DT_CENTER,
+                    2 => DT_RIGHT,
+                    _ => DT_LEFT,
+                } | if style & 0x4000 != 0 {
+                    DT_SINGLELINE | DT_END_ELLIPSIS
+                } else {
+                    DT_WORDBREAK
+                };
+                let color = if !GetPropW(hwnd, wide("LiteTray.Comment").as_ptr()).is_null() {
+                    theme.secondary()
+                } else if !GetPropW(hwnd, wide("LiteTray.Muted").as_ptr()).is_null() {
+                    theme.muted
+                } else {
+                    theme.text
+                };
+                design::text(
+                    dc,
+                    &window_text(hwnd),
+                    bounds,
+                    SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+                    color,
+                    flags,
+                );
+            }
             drop(buffer);
             if msg != WM_PRINTCLIENT {
                 EndPaint(hwnd, &ps);
@@ -358,6 +369,7 @@ unsafe extern "system" fn static_proc(
             return result;
         }
         if msg == WM_NCDESTROY {
+            RemovePropW(hwnd, wide("LiteTray.Badge").as_ptr());
             RemovePropW(hwnd, wide("LiteTray.Comment").as_ptr());
             RemoveWindowSubclass(hwnd, Some(static_proc), id);
         }
@@ -414,6 +426,29 @@ unsafe extern "system" fn list_mouse(
         DefSubclassProc(hwnd, msg, w, l)
     }
 }
+pub(super) unsafe fn disclosure_label(
+    item: &DRAWITEMSTRUCT,
+    expanded: bool,
+    color: u32,
+    dpi: i32,
+) -> RECT {
+    unsafe {
+        let mut bounds = item.rcItem;
+        let icon = make_font(12 * dpi / 96, 400, "Segoe MDL2 Assets");
+        design::text(
+            item.hDC,
+            if expanded { "\u{e70e}" } else { "\u{e70d}" },
+            design::rect(0, 0, 24 * dpi / 96, bounds.bottom),
+            icon,
+            color,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+        DeleteObject(icon);
+        bounds.left += 28 * dpi / 96;
+        bounds
+    }
+}
+
 pub(super) unsafe fn draw_switch(
     dc: HDC,
     bounds: RECT,
@@ -733,6 +768,54 @@ unsafe fn format_edit(hwnd: HWND, dpi: u32) {
         RemovePropW(hwnd, wide("LiteTray.EditLayout").as_ptr());
     }
 }
+// The system cue uses a fixed gray even on dark surfaces. Keep the native
+// cue for accessibility and let Windows draw the input, caret and selection.
+unsafe fn paint_edit_hint(hwnd: HWND, target: HDC) -> bool {
+    unsafe {
+        if GetFocus() == hwnd || GetWindowTextLengthW(hwnd) != 0 || IsWindowEnabled(hwnd) == 0 {
+            return false;
+        }
+        let mut cue = [0u16; 256];
+        if SendMessageW(
+            hwnd,
+            EM_GETCUEBANNER,
+            cue.as_mut_ptr() as usize,
+            cue.len() as isize,
+        ) == 0
+            || cue[0] == 0
+        {
+            return false;
+        }
+        let theme = design::Theme::new(PALETTE.with(Cell::get).is_some_and(|p| p.dark));
+        if theme.high_contrast {
+            return false;
+        }
+        let mut ps = PAINTSTRUCT::default();
+        let dc = if target.is_null() {
+            BeginPaint(hwnd, &mut ps)
+        } else {
+            target
+        };
+        let mut bounds = RECT::default();
+        GetClientRect(hwnd, &mut bounds);
+        design::fill(dc, bounds, theme.field);
+        SendMessageW(hwnd, EM_GETRECT, 0, &mut bounds as *mut RECT as isize);
+        let end = cue.iter().position(|&c| c == 0).unwrap_or(cue.len());
+        design::text(
+            dc,
+            &String::from_utf16_lossy(&cue[..end]),
+            bounds,
+            SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+            theme.muted,
+            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        if target.is_null() {
+            EndPaint(hwnd, &ps);
+        }
+        true
+    }
+}
+
 unsafe extern "system" fn edit_proc(
     hwnd: HWND,
     msg: u32,
@@ -742,6 +825,9 @@ unsafe extern "system" fn edit_proc(
     dpi: usize,
 ) -> LRESULT {
     unsafe {
+        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && paint_edit_hint(hwnd, w as HDC) {
+            return 0;
+        }
         let result = DefSubclassProc(hwnd, msg, w, l);
         match msg {
             WM_SETTEXT | WM_SIZE | WM_CHAR | WM_PASTE | WM_CUT | WM_CLEAR | EM_REPLACESEL

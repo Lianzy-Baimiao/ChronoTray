@@ -9,6 +9,7 @@ pub(super) const HOST: u16 = 662;
 pub(super) const PORT: u16 = 663;
 pub(super) const TEST: u16 = 664;
 const TEST_RESULT: u16 = 666;
+pub(super) const TOOLS: u16 = 670;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -84,7 +85,6 @@ impl App {
                 total,
                 48,
             );
-            self.sync_proxy_controls();
         }
     }
 
@@ -164,6 +164,14 @@ impl App {
                     SW_SHOWNA
                 },
             );
+            let last = if !message.is_empty() {
+                TEST_RESULT
+            } else if mode == 2 {
+                HOST
+            } else {
+                TEST
+            };
+            self.flow_after(TOOLS, last, 26);
             page::finish(self.page_host);
         }
     }

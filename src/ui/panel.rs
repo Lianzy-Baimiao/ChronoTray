@@ -8,6 +8,7 @@ pub(super) const DETACH: u16 = 45;
 pub(super) const CLOSE: u16 = 46;
 const OPEN_GRACE: u64 = 250;
 struct State {
+    timer_draft: Option<agenda::Snapshot>,
     detached: bool,
     opened: u64,
     clock_press: Option<u64>,
@@ -23,7 +24,7 @@ unsafe fn state(hwnd: HWND) -> Option<&'static RefCell<State>> {
 const HOST: &str = "LiteTray.Calendar.Host";
 pub(super) unsafe fn host(child: HWND) -> HWND {
     unsafe {
-        let root = GetAncestor(child, GA_ROOT);
+        let root = owner(GetAncestor(child, GA_ROOT));
         let target = GetPropW(root, wide(HOST).as_ptr()) as HWND;
         if target.is_null() { root } else { target }
     }
@@ -37,6 +38,7 @@ pub(super) unsafe fn init(hwnd: HWND, main: HWND, anchor: popup::Rect) -> bool {
             hwnd,
             GWLP_USERDATA,
             Box::into_raw(Box::new(RefCell::new(State {
+                timer_draft: None,
                 detached: false,
                 opened: GetTickCount64(),
                 clock_press: None,
@@ -85,6 +87,23 @@ pub(super) unsafe fn set_detached(hwnd: HWND, value: bool) {
         );
     }
 }
+unsafe fn sync_cards(hwnd: HWND) {
+    unsafe {
+        for parent in [GetDlgItem(hwnd, dashboard::ID as i32), hwnd] {
+            let extra = overflow(parent);
+            if !extra.is_null() {
+                let mut r = RECT::default();
+                GetClientRect(extra, &mut r);
+                position_extra(extra, parent, r.right, r.bottom);
+                if GetWindowLongW(GetWindow(extra, GW_CHILD), GWL_STYLE) as u32 & WS_VISIBLE != 0
+                    && IsWindowVisible(hwnd) != 0
+                {
+                    ShowWindow(extra, SW_SHOWNOACTIVATE);
+                }
+            }
+        }
+    }
+}
 pub(super) unsafe fn open(hwnd: HWND, anchor: popup::Rect, activate: bool) {
     unsafe {
         if let Some(cell) = state(hwnd)
@@ -105,12 +124,17 @@ pub(super) unsafe fn open(hwnd: HWND, anchor: popup::Rect, activate: bool) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+        sync_cards(hwnd);
         if !detached(hwnd) {
             SetTimer(hwnd, OBSERVE, 50, None);
             input::start(hwnd);
         }
         if activate && SetForegroundWindow(hwnd) != 0 {
-            dashboard::focus_content(GetDlgItem(hwnd, dashboard::ID as i32));
+            if timer(hwnd).is_null() {
+                dashboard::focus_content(GetDlgItem(hwnd, dashboard::ID as i32));
+            } else {
+                agenda::focus_timer(timer(hwnd));
+            }
         }
     }
 }
@@ -121,15 +145,246 @@ pub(super) unsafe fn hide(hwnd: HWND) {
         ShowWindow(hwnd, SW_HIDE);
     }
 }
-pub(super) unsafe fn scale_for_interface(hwnd: HWND) {
+// When modules are hidden the clock can be as short as its header. A card
+// that cannot fit uses an owned tool window, anchored to the same monitor.
+const OVERFLOW: &str = "LiteTray.Overflow";
+const ANCHOR: &str = "LiteTray.Anchor";
+unsafe fn overflow(parent: HWND) -> HWND {
+    unsafe { GetPropW(parent, wide(OVERFLOW).as_ptr()) }
+}
+pub(super) unsafe fn card_parent(child: HWND) -> HWND {
     unsafe {
-        resize_for_editor(
-            hwnd,
-            dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32)),
+        let parent = GetParent(child);
+        let anchor = GetPropW(parent, wide(ANCHOR).as_ptr());
+        if anchor.is_null() { parent } else { anchor }
+    }
+}
+pub(super) unsafe fn owner(root: HWND) -> HWND {
+    unsafe {
+        if GetPropW(root, wide(ANCHOR).as_ptr()).is_null() {
+            root
+        } else {
+            GetWindow(root, GW_OWNER)
+        }
+    }
+}
+pub(super) unsafe fn card(parent: HWND, id: u16) -> HWND {
+    unsafe {
+        let child = GetDlgItem(parent, id as i32);
+        if !child.is_null() {
+            return child;
+        }
+        let extra = overflow(parent);
+        if extra.is_null() {
+            null_mut()
+        } else {
+            GetDlgItem(extra, id as i32)
+        }
+    }
+}
+unsafe extern "system" fn overflow_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        let anchor = GetPropW(hwnd, wide(ANCHOR).as_ptr());
+        match msg {
+            WM_COMMAND | WM_KEYDOWN | WM_CLOSE => {
+                let command = if msg == WM_CLOSE {
+                    IDCANCEL as usize
+                } else {
+                    w
+                };
+                PostMessageW(
+                    GetWindow(hwnd, GW_OWNER),
+                    if msg == WM_KEYDOWN { msg } else { WM_COMMAND },
+                    command,
+                    l,
+                );
+                0
+            }
+            WM_NCDESTROY => {
+                RemovePropW(hwnd, wide(ANCHOR).as_ptr());
+                if overflow(anchor) == hwnd {
+                    RemovePropW(anchor, wide(OVERFLOW).as_ptr());
+                }
+                DefWindowProcW(hwnd, msg, w, l)
+            }
+            _ => DefWindowProcW(hwnd, msg, w, l),
+        }
+    }
+}
+unsafe fn position_extra(extra: HWND, parent: HWND, width: i32, height: i32) {
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(parent, &mut r);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(
+            MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        );
+        let work = info.rcWork;
+        let gap = (GetDpiForWindow(parent) * 8 / 96) as i32;
+        let above = r.top - height - gap;
+        let y = if above >= work.top {
+            above
+        } else if r.bottom + gap + height <= work.bottom {
+            r.bottom + gap
+        } else {
+            (r.bottom - height).max(work.top)
+        };
+        let x = if y < r.bottom && y + height > r.top && r.left - width - gap >= work.left {
+            r.left - width - gap
+        } else {
+            r.right - width
+        };
+        SetWindowPos(
+            extra,
+            HWND_TOPMOST,
+            x.max(work.left),
+            y,
+            width,
+            height,
+            SWP_NOACTIVATE,
         );
     }
 }
-pub(super) unsafe fn resize_for_editor(hwnd: HWND, editing: bool) {
+pub(super) unsafe fn place_card(parent: HWND, child: HWND, bounds: RECT) {
+    unsafe {
+        if child.is_null() {
+            return;
+        }
+        let width = bounds.right - bounds.left;
+        let height = bounds.bottom - bounds.top;
+        let mut client = RECT::default();
+        GetClientRect(parent, &mut client);
+        let mut extra = overflow(parent);
+        let separate = bounds.bottom > client.bottom + 1;
+        if separate && extra.is_null() {
+            let class = wide("LiteTray.Card.1");
+            let module = GetModuleHandleW(null());
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(overflow_proc),
+                hInstance: module,
+                lpszClassName: class.as_ptr(),
+                ..Default::default()
+            });
+            extra = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST,
+                class.as_ptr(),
+                wide(&window_text(child)).as_ptr(),
+                WS_POPUP | WS_CLIPCHILDREN,
+                0,
+                0,
+                width,
+                height,
+                GetAncestor(parent, GA_ROOT),
+                null_mut(),
+                module,
+                null(),
+            );
+            if extra.is_null() {
+                return;
+            }
+            SetPropW(parent, wide(OVERFLOW).as_ptr(), extra);
+            SetPropW(extra, wide(ANCHOR).as_ptr(), parent);
+        }
+        let (target, x, y) = if separate {
+            position_extra(extra, parent, width, height);
+            interface::apply_corners(extra, design::Theme::new(false).high_contrast);
+            (extra, 0, 0)
+        } else {
+            (parent, bounds.left, bounds.top)
+        };
+        if GetParent(child) != target {
+            SetParent(child, target);
+        }
+        SetWindowPos(child, HWND_TOP, x, y, width, height, SWP_NOACTIVATE);
+        if !extra.is_null() {
+            if !separate {
+                DestroyWindow(extra);
+            } else if IsWindowVisible(parent) != 0
+                && GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0
+            {
+                ShowWindow(extra, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+}
+pub(super) unsafe fn timer(hwnd: HWND) -> HWND {
+    unsafe { card(hwnd, agenda::ID) }
+}
+pub(super) fn content_size() -> (i32, i32) {
+    let geo = dashboard::Layout::current();
+    (geo.width, geo.height)
+}
+pub(super) unsafe fn timer_bounds(hwnd: HWND) -> RECT {
+    unsafe {
+        let geo = dashboard::Layout::current();
+        let mut bounds = RECT::default();
+        GetClientRect(hwnd, &mut bounds);
+        let factor = geo.scale(bounds);
+        let s = |v: i32| (v as f64 * factor).round() as i32;
+        let card = geo.timer_bounds();
+        design::rect(
+            s(card.left),
+            s(card.top),
+            s(card.right - card.left),
+            s(card.bottom - card.top),
+        )
+    }
+}
+pub(super) unsafe fn show_timer(hwnd: HWND, dark: bool, store: Rc<RefCell<organizer::Store>>) {
+    unsafe {
+        if back_to_calendar(hwnd) {
+            return;
+        }
+        let Some(cell) = state(hwnd) else { return };
+        let calendar = GetDlgItem(hwnd, dashboard::ID as i32);
+        let saved = cell.borrow_mut().timer_draft.take();
+        let bounds = timer_bounds(hwnd);
+        let view = agenda::create(hwnd, bounds, dark, store, agenda::TIMERS, saved.as_ref());
+        if view.is_null() {
+            cell.borrow_mut().timer_draft = saved;
+            return;
+        }
+        place_card(hwnd, view, bounds);
+        InvalidateRect(GetDlgItem(calendar, dashboard::FOCUS as i32), null(), 0);
+        if IsWindowVisible(hwnd) != 0 {
+            agenda::focus_timer(view);
+        }
+    }
+}
+pub(super) unsafe fn back_to_calendar(hwnd: HWND) -> bool {
+    unsafe {
+        let view = timer(hwnd);
+        if view.is_null() {
+            return false;
+        }
+        let Some(cell) = state(hwnd) else {
+            return false;
+        };
+        cell.borrow_mut().timer_draft = agenda::snapshot(view);
+        let extra = overflow(hwnd);
+        DestroyWindow(view);
+        if !extra.is_null() {
+            DestroyWindow(extra);
+        }
+        let calendar = GetDlgItem(hwnd, dashboard::ID as i32);
+        let button = GetDlgItem(calendar, dashboard::FOCUS as i32);
+        InvalidateRect(button, null(), 0);
+        if IsWindowVisible(hwnd) != 0 {
+            SetFocus(button);
+        }
+        true
+    }
+}
+pub(super) unsafe fn scale_for_interface(hwnd: HWND) {
+    unsafe {
+        resize(hwnd, content_size());
+    }
+}
+unsafe fn resize(hwnd: HWND, size: (i32, i32)) {
     unsafe {
         if state(hwnd).is_none() {
             return;
@@ -144,19 +399,13 @@ pub(super) unsafe fn resize_for_editor(hwnd: HWND, editing: bool) {
         }
         let work = info.rcWork;
         let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96));
-        let geo = if editing {
-            dashboard::Layout::editor()
-        } else {
-            dashboard::Layout::current()
-        };
         let area = popup::Rect {
             left: work.left,
             top: work.top,
             right: work.right,
             bottom: work.bottom,
         };
-        let Ok(placement) = popup::place_sized(area, area, dpi, geo.width + 2, geo.height + 2)
-        else {
+        let Ok(placement) = popup::place_sized(area, area, dpi, size.0 + 2, size.1 + 2) else {
             return;
         };
         let margin = (10 * dpi / 96) as i32;
@@ -290,7 +539,8 @@ unsafe fn observe(hwnd: HWND) {
         let foreground = GetForegroundWindow();
         let mut bounds: RECT = std::mem::zeroed();
         GetWindowRect(hwnd, &mut bounds);
-        let inside = PtInRect(&bounds, point) != 0;
+        let inside = PtInRect(&bounds, point) != 0
+            || (click && belongs_to_panel(hwnd, WindowFromPoint(point)));
         // Explorer can reclaim foreground while finishing the very click
         // which opened us. That is not an outside click or a user app switch.
         let outside_click = click && !inside && !contains(s.anchor, point);
@@ -357,6 +607,12 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 Some(DefWindowProcW(hwnd, msg, w, l))
             }
             WM_SHOWWINDOW if w == 0 => {
+                for parent in [hwnd, GetDlgItem(hwnd, dashboard::ID as i32)] {
+                    let extra = overflow(parent);
+                    if !extra.is_null() {
+                        ShowWindow(extra, SW_HIDE);
+                    }
+                }
                 input::stop(hwnd);
                 KillTimer(hwnd, OBSERVE);
                 None
@@ -370,12 +626,18 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 Some(0)
             }
             WM_KEYDOWN if w == VK_ESCAPE as usize => {
-                if dashboard::dismiss_editor(GetDlgItem(hwnd, dashboard::ID as i32)) {
+                if back_to_calendar(hwnd)
+                    || dashboard::dismiss_editor(GetDlgItem(hwnd, dashboard::ID as i32))
+                {
                     return Some(0);
                 }
                 if !detached(hwnd) {
                     hide(hwnd);
                 }
+                Some(0)
+            }
+            WM_COMMAND if w & 0xffff == agenda::BACK as usize => {
+                back_to_calendar(hwnd);
                 Some(0)
             }
             WM_COMMAND if w & 0xffff == DETACH as usize => {
@@ -389,7 +651,9 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 Some(0)
             }
             WM_COMMAND if w & 0xffff == IDCANCEL as usize || w & 0xffff == 41 => {
-                if dashboard::dismiss_editor(GetDlgItem(hwnd, dashboard::ID as i32)) {
+                if back_to_calendar(hwnd)
+                    || dashboard::dismiss_editor(GetDlgItem(hwnd, dashboard::ID as i32))
+                {
                     return Some(0);
                 }
                 if !detached(hwnd) {
@@ -405,22 +669,23 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 ScreenToClient(hwnd, &mut point);
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut r);
-                let geo = if dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32)) {
-                    dashboard::Layout::editor()
-                } else {
-                    dashboard::Layout::current()
-                };
+                let geo = dashboard::Layout::current();
                 let factor = geo.scale(r);
                 if point.y >= 0
                     && point.y < (72. * factor) as i32
-                    && point.x < (geo.drag_width() as f64 * factor) as i32
+                    && point.x < (geo.drag_width(true) as f64 * factor) as i32
                 {
                     Some(HTCAPTION as isize)
                 } else {
                     None
                 }
             }
+            WM_MOVE => {
+                sync_cards(hwnd);
+                None
+            }
             WM_SIZE => {
+                agenda::resize_timer(timer(hwnd), None);
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut r);
                 SetWindowPos(

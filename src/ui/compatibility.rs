@@ -1,10 +1,11 @@
 //! Disk inspection is a background operation, independent of page lifetime.
-//! Recorded acceptance is presented separately and never changes disk status.
+//! Show driver acknowledgements separately from the last system file scan.
 use super::*;
 use litetray::compatibility::{
     self as inventory, Feature, FeatureStatus, Report, SupportProfile, ValidationScenario,
     ValidationStatus,
 };
+use litetray::taskbar_service::{Snapshot as ServiceSnapshot, Status};
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -22,19 +23,20 @@ pub(super) const DETAILS: u16 = 952;
 pub(super) const CLOCK_SETTINGS: u16 = 957;
 pub(super) const TRAY_SETTINGS: u16 = 958;
 pub(super) const OPEN_REPORT: u16 = 959;
+const SS_CENTER: u32 = 1;
 const OS: u16 = 953;
 const SUMMARY: u16 = 954;
 const MESSAGE: u16 = 955;
 const EXPORT_MESSAGE: u16 = 956;
-const FEATURE_STATUS: u16 = 960;
+const FEATURE_STATUS: u16 = 720;
+const FEATURE_ACTIVITY: u16 = 723;
 const FEATURE_NOTE: u16 = 964;
-const NEXT_STEP: u16 = 970;
+const NEXT_STEP: u16 = 726;
 const DETAIL_TEXT: u16 = 972;
-const FEATURES: [Feature; 4] = [
+const FEATURES: [Feature; 3] = [
     Feature::ClockAppearance,
     Feature::ClockInput,
     Feature::TrayMirroring,
-    Feature::SystemAreas,
 ];
 
 #[derive(Debug, serde::Serialize)]
@@ -162,6 +164,8 @@ pub(super) fn collect_current() -> Result<Snapshot, String> {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub rendered: Cell<Option<Overview>>,
+    pub reason: RefCell<Option<String>>,
     pub snapshot: Option<Arc<Snapshot>>,
     pub attempted: bool,
     pub busy: bool,
@@ -184,41 +188,30 @@ impl State {
         }
     }
     fn check_message(&self) -> String {
-        let current = if self.busy {
-            tr(if self.snapshot.is_some() {
-                "正在重新检查 · 下方为上次结果"
-            } else {
+        let Some(snapshot) = &self.snapshot else {
+            return tr(if self.busy {
                 "正在检查，请稍候…"
-            })
-        } else if self.error.is_some() {
-            tr(if self.snapshot.is_some() {
-                "本次检查失败 · 下方为上次结果"
-            } else {
+            } else if self.error.is_some() {
                 "检查失败，请重试"
+            } else {
+                "尚未检查"
             })
-        } else if self.snapshot.is_some() {
-            tr("检查完成")
-        } else {
-            tr("尚未检查")
+            .into();
         };
-        let last = self
-            .snapshot
-            .as_ref()
-            .map(|snapshot| {
-                format!(
-                    "{} {}",
-                    tr("上次检查："),
-                    snapshot
-                        .checked_at
-                        .with_timezone(&Local)
-                        .format("%m-%d %H:%M")
-                )
-            })
-            .unwrap_or_default();
-        if last.is_empty() {
-            current.into()
+        let last = format!(
+            "{} {}",
+            tr("上次检查："),
+            snapshot
+                .checked_at
+                .with_timezone(&Local)
+                .format("%m-%d %H:%M")
+        );
+        if self.busy {
+            format!("{} · {last}", tr("正在重新检查 · 下方为上次结果"))
+        } else if self.error.is_some() {
+            format!("{} · {last}", tr("本次检查失败 · 下方为上次结果"))
         } else {
-            format!("{current} · {last}")
+            last
         }
     }
     fn export_message(&self) -> String {
@@ -233,67 +226,10 @@ impl State {
         }
     }
     pub(super) fn footer(&self) -> String {
-        if self.export_busy || self.export_error.is_some() || self.export_path.is_some() {
+        if self.details_open {
+            String::new()
+        } else {
             self.export_message()
-        } else {
-            tr("此检查不会更改你的设置。").into()
-        }
-    }
-    fn summary(&self) -> (&'static str, &'static str) {
-        if self.busy {
-            return (
-                tr("正在检查任务栏兼容性…"),
-                tr("稍等片刻，完成后会列出各项功能的检查结果。"),
-            );
-        }
-        if self.error.is_some() {
-            return (
-                tr("未能完成检查"),
-                tr("请重新检查。日历、日程和提醒仍可使用。"),
-            );
-        }
-        let Some(snapshot) = self.snapshot.as_deref() else {
-            return (
-                tr("检查这台电脑的任务栏"),
-                tr("检查后，你可以选择要启用的时钟和托盘功能。"),
-            );
-        };
-        let ready = |feature| {
-            feature_result(Some(&snapshot.report), feature)
-                .is_some_and(|item| item.status == FeatureStatus::DiskMatchedLiveCheckRequired)
-        };
-        if FEATURES.into_iter().all(ready) {
-            (
-                tr("任务栏组件已匹配"),
-                tr("此页检查 Windows 系统文件。当前连接状态可在时钟设置中查看。"),
-            )
-        } else if snapshot.report.native_clock_unsupported() {
-            (
-                tr("启用后将自动适配"),
-                tr("程序会分析当前系统并逐项尝试启用。实际结果可在时钟设置中查看。"),
-            )
-        } else if ready(Feature::ClockAppearance) {
-            (
-                tr("可以先试用任务栏时钟"),
-                tr("部分功能暂不可用，不影响你单独设置时钟。"),
-            )
-        } else if FEATURES.into_iter().any(|feature| {
-            feature_result(Some(&snapshot.report), feature).is_none_or(|item| {
-                matches!(
-                    item.status,
-                    FeatureStatus::MissingModules | FeatureStatus::InspectionFailed
-                )
-            })
-        }) {
-            (
-                tr("还不能确认任务栏兼容性"),
-                tr("有些系统文件没能完成检查。请重试，或保存报告帮助排查。"),
-            )
-        } else {
-            (
-                tr("任务栏功能暂时用不了"),
-                tr("可以保存诊断报告帮助排查。日历、日程和提醒仍可使用。"),
-            )
         }
     }
     fn diagnostic_details(&self) -> String {
@@ -325,21 +261,446 @@ fn feature_name(feature: Feature) -> &'static str {
 fn feature_result(report: Option<&Report>, feature: Feature) -> Option<&inventory::FeatureReport> {
     report?.features.iter().find(|item| item.feature == feature)
 }
-fn feature_status(report: Option<&Report>, feature: Feature) -> &'static str {
-    let Some(item) = feature_result(report, feature) else {
-        return tr(if report.is_some() {
-            "未能确认"
-        } else {
-            "等待检查"
-        });
-    };
-    tr(match item.status {
-        FeatureStatus::DiskMatchedLiveCheckRequired => "文件匹配",
-        FeatureStatus::UnsupportedModules => "待自动适配",
-        FeatureStatus::MissingModules => "缺少系统组件",
-        FeatureStatus::InspectionFailed => "未能确认",
-    })
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Support {
+    Ready,
+    PrimaryOnly,
+    Pending,
+    Missing,
+    Unknown,
+    Checking,
 }
+impl Support {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "已适配",
+            Self::PrimaryOnly => "仅主屏",
+            Self::Pending => "待适配",
+            Self::Missing => "缺少组件",
+            Self::Unknown => "未确认",
+            Self::Checking => "检查中…",
+        }
+    }
+    fn ready(self) -> bool {
+        matches!(self, Self::Ready | Self::PrimaryOnly)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Activity {
+    Off,
+    Running,
+    Partial,
+    Connecting,
+    Waiting,
+    Paused,
+    Restoring,
+    RestoreBlocked,
+    Disconnected,
+    NoDisplay,
+    Desktop,
+    NoClock,
+    Unknown,
+}
+impl Activity {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "已关闭",
+            Self::Running => "运行中",
+            Self::Partial => "部分屏幕",
+            Self::Connecting => "连接中",
+            Self::Waiting => "等待重连",
+            Self::Paused => "已暂停",
+            Self::Restoring => "恢复中",
+            Self::RestoreBlocked => "恢复失败",
+            Self::Disconnected => "未连接",
+            Self::NoDisplay => "未接副屏",
+            Self::Desktop => "独立时钟",
+            Self::NoClock => "需启用时钟",
+            Self::Unknown => "未知",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Row {
+    support: Support,
+    activity: Activity,
+    note: &'static str,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Overview {
+    title: &'static str,
+    hint: &'static str,
+    rows: [Row; 3],
+    primary: u16,
+}
+
+fn system_support(report: Option<&Report>, feature: Feature) -> Support {
+    let Some(report) = report else {
+        return Support::Unknown;
+    };
+    let features = match feature {
+        Feature::TrayMirroring | Feature::SystemAreas => {
+            [Feature::TrayMirroring, Feature::SystemAreas]
+        }
+        _ => [Feature::ClockAppearance, Feature::ClockInput],
+    };
+    let mut support = Support::Ready;
+    for required in features {
+        match feature_result(Some(report), required).map(|entry| entry.status) {
+            Some(FeatureStatus::DiskMatchedLiveCheckRequired) => (),
+            Some(FeatureStatus::MissingModules) => return Support::Missing,
+            Some(FeatureStatus::InspectionFailed) | None => return Support::Unknown,
+            Some(FeatureStatus::UnsupportedModules) => support = Support::Pending,
+        }
+    }
+    if support == Support::Ready
+        && matches!(feature, Feature::ClockAppearance | Feature::ClockInput)
+        && report
+            .implementation
+            .as_ref()
+            .is_some_and(|plan| plan.notification_area.is_some())
+    {
+        return Support::PrimaryOnly;
+    }
+    support
+}
+
+impl State {
+    pub(super) fn overview(
+        &self,
+        config: &Config,
+        session: Option<&ServiceSnapshot>,
+        single_screen: bool,
+        desktop: bool,
+    ) -> Overview {
+        let report = self.snapshot.as_ref().map(|snapshot| &snapshot.report);
+        let status = session.map(|s| s.status).unwrap_or(Status::Disabled);
+        let active = session
+            .filter(|_| status == Status::Running)
+            .and_then(|s| s.active);
+        let clock = session.map_or(config.tray.clock_enabled, |s| s.clock_enabled);
+        let input = config.clock.click_action == ClickAction::CalendarWeather
+            || config.clock.volume_scroll
+            || config.clock.volume_mute;
+        let tray = config.tray.enabled && config.tray.show_icons;
+        let rows = FEATURES.map(|feature| {
+            let (wanted, confirmed, mut note) = match feature {
+                Feature::ClockAppearance => (
+                    clock,
+                    active.map(|a| a.clocks > 0),
+                    "自定义时间、日期、天气和字体",
+                ),
+                Feature::ClockInput => (
+                    clock && input,
+                    active.and_then(|a| a.input),
+                    "点击打开时间弹层，滚轮调音量或中键静音",
+                ),
+                Feature::TrayMirroring | Feature::SystemAreas => (
+                    tray,
+                    active.and_then(|a| a.tray),
+                    "在副屏显示主屏的托盘图标和系统菜单",
+                ),
+            };
+            let mut support = system_support(report, feature);
+            if status == Status::Unsupported && wanted && support.ready() {
+                support = Support::Pending;
+            }
+            let activity = if confirmed == Some(true) {
+                if support != Support::PrimaryOnly {
+                    support = Support::Ready;
+                }
+                if feature == Feature::ClockAppearance
+                    && active.is_some_and(|a| a.clocks < a.requested_clocks)
+                {
+                    Activity::Partial
+                } else {
+                    Activity::Running
+                }
+            } else if !wanted {
+                if feature == Feature::ClockInput && input {
+                    Activity::NoClock
+                } else {
+                    Activity::Off
+                }
+            } else if feature == Feature::TrayMirroring && single_screen {
+                Activity::NoDisplay
+            } else {
+                match status {
+                    Status::Running if confirmed.is_none() => Activity::Unknown,
+                    Status::Running | Status::Disabled => Activity::Disconnected,
+                    Status::Preparing | Status::Busy => Activity::Connecting,
+                    Status::Waiting => Activity::Waiting,
+                    Status::Suspended => Activity::Paused,
+                    Status::Unsupported if desktop && feature == Feature::ClockAppearance => {
+                        Activity::Desktop
+                    }
+                    Status::Unsupported => Activity::Waiting,
+                    Status::Restoring => Activity::Restoring,
+                    Status::RestoreBlocked => Activity::RestoreBlocked,
+                }
+            };
+            if self.busy && report.is_none() && confirmed != Some(true) {
+                support = Support::Checking;
+            }
+            note = match (feature, activity) {
+                (_, Activity::Unknown) => "当前连接未返回这项状态",
+                (_, Activity::NoDisplay) => "接入副屏后会自动尝试连接",
+                (_, Activity::Desktop) => "当前在任务栏上方显示独立时钟",
+                (_, Activity::Partial) => "部分屏幕未接入，请检查显示范围",
+                (Feature::ClockAppearance, Activity::Running)
+                    if support == Support::PrimaryOnly =>
+                {
+                    "当前 Windows 版本仅支持主屏时钟"
+                }
+                (Feature::ClockInput, Activity::Running)
+                    if config.clock.click_action == ClickAction::SystemCalendar =>
+                {
+                    "点击使用系统日历，音量操作由 LiteTray 处理"
+                }
+                (Feature::ClockInput, Activity::Running)
+                    if !config.clock.volume_scroll && !config.clock.volume_mute =>
+                {
+                    "点击打开时间弹层"
+                }
+                (Feature::ClockInput, Activity::Running) if !config.clock.volume_mute => {
+                    "点击打开时间弹层，滚轮调音量"
+                }
+                (Feature::ClockInput, Activity::Running) if !config.clock.volume_scroll => {
+                    "点击打开时间弹层，中键静音"
+                }
+                (Feature::ClockAppearance, Activity::Running)
+                    if active.is_some_and(|a| a.clocks > 1) =>
+                {
+                    "已在多个屏幕显示自定义时钟"
+                }
+                (Feature::TrayMirroring, Activity::Disconnected)
+                    if config.tray.scope == MonitorScope::Primary =>
+                {
+                    "请在交互与多屏中选择副屏"
+                }
+                (_, Activity::Disconnected | Activity::Paused) => "在诊断详情中查看连接原因",
+                _ => note,
+            };
+            Row {
+                support,
+                activity,
+                note,
+            }
+        });
+        let ready = rows.iter().filter(|row| row.support.ready()).count();
+        let running = rows
+            .iter()
+            .filter(|row| row.activity == Activity::Running)
+            .count();
+        let issue = rows.iter().any(|row| {
+            matches!(
+                row.activity,
+                Activity::Partial | Activity::Disconnected | Activity::Unknown
+            )
+        });
+        let needs_display = rows[2].activity == Activity::Disconnected
+            && config.tray.scope == MonitorScope::Primary;
+        let (title, hint, primary) = if self.busy {
+            ("正在检查任务栏兼容性…", "检查完成后会更新适配情况。", CHECK)
+        } else if self.error.is_some() {
+            ("未能完成检查", "请重新检查，当前连接状态仍可查看。", CHECK)
+        } else if status == Status::RestoreBlocked {
+            (
+                "系统任务栏恢复失败",
+                "前往时钟设置重试恢复。",
+                CLOCK_SETTINGS,
+            )
+        } else if status == Status::Restoring {
+            ("正在恢复系统任务栏", "恢复完成后会自动更新状态。", 0)
+        } else if status == Status::Suspended {
+            (
+                "任务栏连接已暂停",
+                "连续连接失败，请在时钟设置中重试。",
+                CLOCK_SETTINGS,
+            )
+        } else if status == Status::Unsupported {
+            (
+                "原生任务栏暂未适配",
+                if desktop {
+                    "独立时钟正在运行，稍后会自动重试原生适配。"
+                } else {
+                    "保持联网，LiteTray 会自动重试适配。"
+                },
+                CHECK,
+            )
+        } else if matches!(status, Status::Waiting | Status::Preparing | Status::Busy) {
+            ("正在连接任务栏", "连接完成后会自动更新各项运行状态。", 0)
+        } else if issue {
+            (
+                if running > 0 || rows[0].activity == Activity::Partial {
+                    "部分功能已接入"
+                } else {
+                    "任务栏尚未连接"
+                },
+                if needs_display {
+                    "请在交互与多屏中选择副屏"
+                } else {
+                    "展开诊断详情，查看连接信息。"
+                },
+                if needs_display {
+                    TRAY_SETTINGS
+                } else {
+                    DETAILS
+                },
+            )
+        } else if rows[0].support == Support::PrimaryOnly {
+            (
+                "任务栏时钟仅支持主屏",
+                "请在交互与多屏中选择主屏或所有显示器。",
+                TRAY_SETTINGS,
+            )
+        } else if ready == rows.len() {
+            if running == rows.len() {
+                (
+                    "这台电脑已适配",
+                    "任务栏时钟、鼠标操作和副屏托盘都在运行。",
+                    0,
+                )
+            } else if !clock {
+                (
+                    "这台电脑已适配",
+                    "可在时钟设置中启用自定义任务栏时钟。",
+                    CLOCK_SETTINGS,
+                )
+            } else if rows[2].activity == Activity::NoDisplay {
+                (
+                    "这台电脑已适配",
+                    "接入副屏后，LiteTray 会自动尝试复制托盘。",
+                    TRAY_SETTINGS,
+                )
+            } else {
+                (
+                    "这台电脑已适配",
+                    "已启用的功能正在运行，可在交互与多屏中调整。",
+                    TRAY_SETTINGS,
+                )
+            }
+        } else if ready > 0 {
+            (
+                "部分功能已适配",
+                if rows[0].support.ready() {
+                    "时钟可用，副屏托盘的适配情况见下方。"
+                } else {
+                    "可先使用已适配的功能。"
+                },
+                if rows[0].support.ready() {
+                    CLOCK_SETTINGS
+                } else {
+                    TRAY_SETTINGS
+                },
+            )
+        } else if rows
+            .iter()
+            .any(|r| matches!(r.support, Support::Missing | Support::Unknown))
+        {
+            (
+                "还不能确认任务栏兼容性",
+                "请重新检查，或保存系统报告帮助排查。",
+                CHECK,
+            )
+        } else {
+            (
+                "这台电脑尚未适配",
+                "启用时钟后会联网尝试自动适配。",
+                CLOCK_SETTINGS,
+            )
+        };
+        Overview {
+            title,
+            hint,
+            rows,
+            primary,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+#[repr(usize)]
+enum Badge {
+    Ready = 1,
+    Active,
+    Quiet,
+    Attention,
+}
+impl Badge {
+    unsafe fn show(self, hwnd: HWND, label: &str) {
+        unsafe {
+            SetPropW(
+                hwnd,
+                wide("LiteTray.Badge").as_ptr(),
+                self as usize as HANDLE,
+            );
+            set_text(hwnd, label);
+            InvalidateRect(hwnd, null(), 0);
+        }
+    }
+}
+
+pub(super) unsafe fn draw_badge(
+    hwnd: HWND,
+    dc: HDC,
+    bounds: RECT,
+    theme: design::Theme,
+    dark: bool,
+    kind: usize,
+) {
+    unsafe {
+        let color = if theme.high_contrast {
+            theme.text
+        } else if kind == Badge::Active as usize {
+            if dark {
+                rgb(99, 222, 178)
+            } else {
+                rgb(0, 100, 74)
+            }
+        } else if kind == Badge::Attention as usize {
+            if dark {
+                rgb(255, 192, 117)
+            } else {
+                rgb(142, 68, 8)
+            }
+        } else if kind == Badge::Ready as usize {
+            theme.accent
+        } else {
+            theme.muted
+        };
+        let background = if theme.high_contrast {
+            theme.surface
+        } else {
+            design::blend(theme.surface, color, 10)
+        };
+        let inset = bounds.right / 14;
+        let badge = design::rect(inset, 0, bounds.right - 2 * inset, bounds.bottom);
+        design::rounded(
+            dc,
+            badge,
+            background,
+            if theme.high_contrast {
+                color
+            } else {
+                background
+            },
+            bounds.bottom / 2,
+        );
+        design::text(
+            dc,
+            &window_text(hwnd),
+            bounds,
+            SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+            color,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+    }
+}
+
 fn limitation_text(key: &str) -> &'static str {
     tr(match key {
         "third_party_hover_popups_require_separate_validation" => {
@@ -349,30 +710,6 @@ fn limitation_text(key: &str) -> &'static str {
             "系统图标和跨屏菜单需在实际操作中确认。"
         }
         _ => "部分操作仍需验证，详见诊断详情。",
-    })
-}
-fn feature_note(report: Option<&Report>, feature: Feature) -> &'static str {
-    if let Some(item) = feature_result(report, feature) {
-        match item.status {
-            FeatureStatus::UnsupportedModules => {
-                return tr("启用时会自动分析当前系统，检查通过的功能将继续运行。");
-            }
-            FeatureStatus::MissingModules => {
-                return tr("未找到所需的 Windows 文件，请稍后重新检查。");
-            }
-            FeatureStatus::InspectionFailed => return tr("没能读出检查结果，请重新检查。"),
-            FeatureStatus::DiskMatchedLiveCheckRequired => {
-                if let Some(key) = item.baseline_limitations.first() {
-                    return limitation_text(key);
-                }
-            }
-        }
-    }
-    tr(match feature {
-        Feature::ClockAppearance => "自定义时间、日期、天气和字体；启用时会再检查实际连接。",
-        Feature::ClockInput => "点击打开日历，滚轮调节音量。",
-        Feature::TrayMirroring => "在外接屏显示主屏的托盘图标。",
-        Feature::SystemAreas => "副屏上的系统图标和右键菜单。",
     })
 }
 fn scenario_name(scenario: ValidationScenario) -> &'static str {
@@ -390,7 +727,7 @@ fn validation_status(status: ValidationStatus) -> &'static str {
     tr(match status {
         ValidationStatus::Tested => "已有实测（限定范围）",
         ValidationStatus::Historical => "历史记录，当前包未复测",
-        ValidationStatus::NotRun => "尚未验收",
+        ValidationStatus::NotRun => "此版本暂无实测记录",
     })
 }
 fn selected_profile(snapshot: &Snapshot) -> Option<&SupportProfile> {
@@ -445,7 +782,7 @@ fn catalog_text(snapshot: Option<&Snapshot>) -> String {
                 tr("时钟验收："),
                 clock
                     .map(|item| validation_status(item.status))
-                    .unwrap_or(tr("尚未验收"))
+                    .unwrap_or(tr("此版本暂无实测记录"))
             )
         })
         .collect::<Vec<_>>()
@@ -603,58 +940,85 @@ fn export_snapshot(snapshot: &Snapshot, directory: &Path) -> Result<PathBuf, Str
 impl App {
     pub(super) unsafe fn compatibility_settings(&mut self, width: i32) {
         unsafe {
-            let total = width - 260;
-            let os = self.control("STATIC", "", OS, SS_LEFT as u32, 224, 92, total - 172, 24);
-            SetPropW(os, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-            self.button("重新检查", CHECK, 224 + total - 144, 84, 144);
-            let summary = self.control("STATIC", "", SUMMARY, SS_LEFT as u32, 224, 132, total, 30);
+            let (x, w) = settings::content_column(width, 748);
+            let summary = self.control("STATIC", "", SUMMARY, SS_LEFT as u32, x, 94, w - 170, 32);
             widgets::heading(summary, self.dpi);
-            self.control("STATIC", "", NEXT_STEP, SS_LEFT as u32, 224, 174, total, 36);
-            let action = self.button("前往时钟设置", CLOCK_SETTINGS, 224, 220, 196);
-            SetPropW(action, wide("LiteTray.Primary").as_ptr(), 1usize as HANDLE);
-            self.button("多屏托盘设置", TRAY_SETTINGS, 432, 220, 196);
-            let message = self.control("STATIC", "", MESSAGE, SS_LEFT as u32, 224, 266, total, 22);
-            SetPropW(message, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-            self.divider(224, 302, total);
+            self.button("重新检查", CHECK, x + w - 146, 89, 146);
+            self.control("STATIC", "", NEXT_STEP, SS_LEFT as u32, x, 137, w, 40);
+            let os = self.control("STATIC", "", OS, SS_LEFT as u32, x, 180, 167, 24);
+            let message = self.control(
+                "STATIC",
+                "",
+                MESSAGE,
+                SS_LEFT as u32,
+                x + 172,
+                180,
+                w - 172,
+                40,
+            );
+            let column = 140;
+            let support_x = x + w - column * 2 - 16;
+            let activity_x = x + w - column;
+            let name_width = w - column * 2 - 36;
+            let name = self.label("功能", x, 232, name_width, 24);
+            let support = self.control(
+                "STATIC",
+                "适配情况",
+                0,
+                SS_CENTER,
+                support_x,
+                232,
+                column,
+                24,
+            );
+            let activity = self.control(
+                "STATIC",
+                "当前状态",
+                0,
+                SS_CENTER,
+                activity_x,
+                232,
+                column,
+                24,
+            );
+            for field in [os, message, name, support, activity] {
+                SetPropW(field, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            }
+            self.divider(x, 263, w);
             for (index, feature) in FEATURES.into_iter().enumerate() {
-                let y = 318 + index as i32 * 58;
-                self.label(feature_name(feature), 224, y, total - 220, 24);
-                self.control(
-                    "STATIC",
-                    "",
-                    FEATURE_STATUS + index as u16,
-                    SS_RIGHT as u32,
-                    224 + total - 204,
-                    y,
-                    204,
-                    24,
-                );
+                let y = 281 + index as i32 * 88;
+                self.label(feature_name(feature), x, y, name_width, 24);
                 let note = self.control(
                     "STATIC",
                     "",
                     FEATURE_NOTE + index as u16,
                     SS_LEFT as u32,
-                    224,
+                    x,
                     y + 26,
-                    total,
-                    30,
+                    name_width,
+                    42,
                 );
                 SetPropW(note, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+                for (base, left) in [(FEATURE_STATUS, support_x), (FEATURE_ACTIVITY, activity_x)] {
+                    self.control(
+                        "STATIC",
+                        "",
+                        base + index as u16,
+                        SS_CENTER,
+                        left,
+                        y + 8,
+                        column,
+                        32,
+                    );
+                }
             }
-            self.divider(224, 550, total);
-            self.button("查看诊断详情", DETAILS, 224, 566, 184);
-            self.button("保存诊断报告", EXPORT, 224 + total - 368, 566, 184);
-            self.button("打开报告文件夹", OPEN_REPORT, 224 + total - 172, 566, 172);
-            self.control(
-                "STATIC",
-                "",
-                EXPORT_MESSAGE,
-                SS_LEFT as u32,
-                224,
-                612,
-                total,
-                38,
-            );
+            self.divider(x, 535, w);
+            self.button("时钟设置", CLOCK_SETTINGS, x, 559, 160);
+            self.button("交互与多屏", TRAY_SETTINGS, x + 172, 559, 190);
+            self.button("查看诊断详情", DETAILS, x + w - 176, 559, 176);
+            self.button("保存系统报告", EXPORT, x, 626, 178);
+            self.button("打开报告文件夹", OPEN_REPORT, x + 190, 626, 202);
+            self.control("STATIC", "", EXPORT_MESSAGE, SS_LEFT as u32, x, 675, w, 40);
             let details = self.control(
                 "EDIT",
                 "",
@@ -664,13 +1028,80 @@ impl App {
                     | ES_MULTILINE as u32
                     | ES_READONLY as u32
                     | ES_AUTOVSCROLL as u32,
-                224,
-                662,
-                total,
+                x,
+                722,
+                w,
                 280,
             );
             SendMessageW(details, EM_SETLIMITTEXT, 512 * 1024, 0);
             self.sync_compatibility_controls();
+        }
+    }
+    pub(super) unsafe fn show_overview(&self, overview: Overview) {
+        unsafe {
+            set_text(self.field(SUMMARY), overview.title);
+            set_text(self.field(NEXT_STEP), overview.hint);
+            for id in [CLOCK_SETTINGS, TRAY_SETTINGS, CHECK, DETAILS] {
+                let button = self.field(id);
+                if id == overview.primary {
+                    SetPropW(button, wide("LiteTray.Primary").as_ptr(), 1usize as HANDLE);
+                } else {
+                    RemovePropW(button, wide("LiteTray.Primary").as_ptr());
+                }
+                InvalidateRect(button, null(), 0);
+            }
+            for (index, row) in overview.rows.into_iter().enumerate() {
+                let offset = index as u16;
+                let support = match row.support {
+                    Support::Ready => Badge::Ready,
+                    Support::PrimaryOnly | Support::Pending | Support::Missing => Badge::Attention,
+                    _ => Badge::Quiet,
+                };
+                let activity = match row.activity {
+                    Activity::Running => Badge::Active,
+                    Activity::Off | Activity::NoClock | Activity::NoDisplay | Activity::Unknown => {
+                        Badge::Quiet
+                    }
+                    Activity::Connecting | Activity::Restoring | Activity::Desktop => Badge::Ready,
+                    _ => Badge::Attention,
+                };
+                support.show(self.field(FEATURE_STATUS + offset), row.support.label());
+                activity.show(self.field(FEATURE_ACTIVITY + offset), row.activity.label());
+                set_text(self.field(FEATURE_NOTE + offset), row.note);
+            }
+        }
+    }
+    pub(super) unsafe fn refresh_compatibility_status(&self) {
+        if self.page != PAGE {
+            return;
+        }
+        let state = &self.compatibility;
+        let session = self.taskbar.as_ref().map(|service| service.snapshot());
+        if session.as_ref().is_some_and(|s| s.status == Status::Busy)
+            && state.rendered.get().is_some()
+        {
+            return;
+        }
+        let overview = state.overview(
+            &self.saved,
+            session.as_ref(),
+            self.monitor_snapshot.displays.len() == 1,
+            !self.desktop_clocks.is_empty() && self.desktop_clock_error.is_none(),
+        );
+        let reason = session.and_then(|s| s.reason);
+        let changed = state.rendered.replace(Some(overview)) != Some(overview);
+        unsafe {
+            if changed {
+                self.show_overview(overview);
+            }
+            if state.details_open && (changed || *state.reason.borrow() != reason) {
+                let mut text = state.diagnostic_details();
+                if let Some(message) = reason.as_deref() {
+                    text = format!("{}\r\n{message}\r\n\r\n{text}", tr("当前连接"));
+                }
+                set_text(self.field(DETAIL_TEXT), &text);
+                state.reason.replace(reason);
+            }
         }
     }
     pub(super) unsafe fn sync_compatibility_controls(&self) {
@@ -682,35 +1113,8 @@ impl App {
             let snapshot = state.snapshot.as_deref();
             let has_details =
                 snapshot.is_some() || state.error.is_some() || state.export_error.is_some();
-            let can_try_clock = !state.busy
-                && state.error.is_none()
-                && feature_result(
-                    snapshot.map(|value| &value.report),
-                    Feature::ClockAppearance,
-                )
-                .is_some_and(|item| item.status == FeatureStatus::DiskMatchedLiveCheckRequired);
-            let desktop_clock_available = !state.busy
-                && state.error.is_none()
-                && snapshot.is_some_and(|s| s.report.native_clock_unsupported());
-            let primary = if can_try_clock || desktop_clock_available {
-                CLOCK_SETTINGS
-            } else if state.busy || state.error.is_some() || snapshot.is_none() {
-                CHECK
-            } else {
-                EXPORT
-            };
-            for id in [CLOCK_SETTINGS, CHECK, EXPORT] {
-                if id == primary {
-                    SetPropW(
-                        self.field(id),
-                        wide("LiteTray.Primary").as_ptr(),
-                        1usize as HANDLE,
-                    );
-                } else {
-                    RemovePropW(self.field(id), wide("LiteTray.Primary").as_ptr());
-                }
-                InvalidateRect(self.field(id), null(), 0);
-            }
+            state.rendered.set(None);
+            self.refresh_compatibility_status();
             EnableWindow(self.field(CHECK), i32::from(!state.busy));
             EnableWindow(
                 self.field(EXPORT),
@@ -734,7 +1138,7 @@ impl App {
                 if state.export_busy {
                     "保存中…"
                 } else {
-                    "保存诊断报告"
+                    "保存系统报告"
                 },
             );
             set_text(
@@ -743,22 +1147,17 @@ impl App {
                     .map(|value| value.os.short_label())
                     .unwrap_or_else(|| tr("这台电脑").into()),
             );
-            let (summary, next_step) = state.summary();
-            set_text(self.field(SUMMARY), summary);
-            set_text(self.field(NEXT_STEP), next_step);
             set_text(self.field(MESSAGE), &state.check_message());
-            set_text(self.field(EXPORT_MESSAGE), &state.export_message());
+            let export = state.export_message();
+            set_text(
+                self.field(EXPORT_MESSAGE),
+                if export.is_empty() {
+                    tr("报告仅包含系统版本和文件适配信息。")
+                } else {
+                    &export
+                },
+            );
             set_text(self.field(STATUS), &state.footer());
-            for (index, feature) in FEATURES.into_iter().enumerate() {
-                set_text(
-                    self.field(FEATURE_STATUS + index as u16),
-                    feature_status(snapshot.map(|value| &value.report), feature),
-                );
-                set_text(
-                    self.field(FEATURE_NOTE + index as u16),
-                    feature_note(snapshot.map(|value| &value.report), feature),
-                );
-            }
             set_text(
                 self.field(DETAILS),
                 if state.details_open {
@@ -767,28 +1166,16 @@ impl App {
                     "查看诊断详情"
                 },
             );
-            if state.details_open {
-                set_text(self.field(DETAIL_TEXT), &state.diagnostic_details());
+            for id in [EXPORT, OPEN_REPORT, EXPORT_MESSAGE, DETAIL_TEXT] {
+                ShowWindow(
+                    self.field(id),
+                    if state.details_open && has_details {
+                        SW_SHOWNA
+                    } else {
+                        SW_HIDE
+                    },
+                );
             }
-            ShowWindow(
-                self.field(EXPORT_MESSAGE),
-                if state.details_open && !state.export_message().is_empty() {
-                    SW_SHOWNA
-                } else {
-                    SW_HIDE
-                },
-            );
-            ShowWindow(
-                self.field(DETAIL_TEXT),
-                if state.details_open && has_details {
-                    SW_SHOWNA
-                } else {
-                    SW_HIDE
-                },
-            );
-            // A retry can temporarily hide error-only details. A new result
-            // must restore their scroll range even if the page was rebuilt
-            // while that background check was running.
             page::finish(self.page_host);
         }
     }
@@ -898,8 +1285,7 @@ mod tests {
             feature.status = FeatureStatus::DiskMatchedLiveCheckRequired;
         }
         for feature in FEATURES {
-            assert_eq!(feature_status(Some(&value.report), feature), tr("文件匹配"));
-            assert!(!feature_note(Some(&value.report), feature).is_empty());
+            assert_eq!(system_support(Some(&value.report), feature), Support::Ready);
         }
         assert!(!details_text(&value).contains("notification_click_crash"));
         let tested_ids: Vec<_> = value
@@ -931,14 +1317,18 @@ mod tests {
             assert!(evidence_text(Some(&value)).contains("cannot apply"));
             value.report.all_profile_images_matched = true;
             let evidence = evidence_text(Some(&value));
-            assert!(evidence.contains("Not validated"));
             assert!(evidence.contains("Tray mirroring"));
             assert!(evidence.contains("Recorded test (limited scope)"));
             assert_eq!(
                 evidence.matches("Recorded test (limited scope)").count(),
                 tested
             );
-            assert_eq!(evidence.matches("Not validated").count(), 7 - tested);
+            assert_eq!(
+                evidence
+                    .matches("No test recorded for this version")
+                    .count(),
+                7 - tested
+            );
         }
         for (id, version) in [
             ("windows11-26100.1742-x64", "5.16.0"),
@@ -964,6 +1354,71 @@ mod tests {
         i18n::set_language(Language::ZhCn);
     }
     #[test]
+    fn active_connection_reports_each_feature_independently_and_respects_fallbacks() {
+        use litetray::taskbar_service::ActiveFeatures;
+        let mut config = Config::default();
+        config.tray.clock_enabled = true;
+        config.tray.enabled = true;
+        let mut snapshot = snapshot();
+        for feature in &mut snapshot.report.features {
+            feature.status = FeatureStatus::UnsupportedModules;
+        }
+        let state = State {
+            snapshot: Some(Arc::new(snapshot)),
+            ..Default::default()
+        };
+        let mut service = ServiceSnapshot {
+            enabled: true,
+            clock_enabled: true,
+            status: Status::Running,
+            reason: None,
+            active: Some(ActiveFeatures {
+                clocks: 2,
+                requested_clocks: 2,
+                input: Some(true),
+                tray: Some(true),
+            }),
+        };
+        let live = state.overview(&config, Some(&service), false, false);
+        assert!(
+            live.rows
+                .iter()
+                .all(|r| r.support == Support::Ready && r.activity == Activity::Running)
+        );
+        let active = service.active.as_mut().unwrap();
+        active.clocks = 1;
+        active.input = Some(false);
+        active.tray = Some(false);
+        let partial = state.overview(&config, Some(&service), false, false);
+        assert_eq!(partial.rows[0].activity, Activity::Partial);
+        assert_eq!(partial.rows[1].activity, Activity::Disconnected);
+        assert_eq!(partial.rows[2].support, Support::Pending);
+        assert_eq!(partial.rows[2].activity, Activity::Disconnected);
+        assert_eq!(
+            state.overview(&config, Some(&service), true, false).rows[2].activity,
+            Activity::NoDisplay
+        );
+        service.active.as_mut().unwrap().input = None;
+        assert_eq!(
+            state.overview(&config, Some(&service), false, false).rows[1].activity,
+            Activity::Unknown
+        );
+        service.status = Status::Unsupported;
+        let desktop = state.overview(&config, Some(&service), false, true);
+        assert_eq!(desktop.rows[0].activity, Activity::Desktop);
+        assert_eq!(desktop.rows[0].support, Support::Pending);
+        for (status, expected) in [
+            (Status::Preparing, Activity::Connecting),
+            (Status::Waiting, Activity::Waiting),
+            (Status::Suspended, Activity::Paused),
+            (Status::RestoreBlocked, Activity::RestoreBlocked),
+        ] {
+            service.status = status;
+            let view = state.overview(&config, Some(&service), false, false);
+            assert!(view.rows.iter().all(|row| row.activity == expected));
+        }
+    }
+    #[test]
     fn failed_rescan_retains_timestamp_and_last_report_without_claiming_fresh_success() {
         i18n::set_language(Language::En);
         let mut state = State::default();
@@ -979,7 +1434,10 @@ mod tests {
                 .contains(tr("本次检查失败 · 下方为上次结果"))
         );
         assert!(state.check_message().contains(tr("上次检查：")));
-        assert_eq!(state.summary().0, tr("未能完成检查"));
+        assert_eq!(
+            state.overview(&Config::default(), None, false, false).title,
+            "未能完成检查"
+        );
         assert!(state.diagnostic_details().contains("fixture failure"));
         i18n::set_language(Language::ZhCn);
     }

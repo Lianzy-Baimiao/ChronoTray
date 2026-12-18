@@ -59,6 +59,7 @@ $stderr = Join-Path $output 'error.txt'
 $shell = (Get-Process -Id $PID).Path
 $arguments = @('-NoProfile','-File',('"' + $PSCommandPath + '"'),'-AdapterPath',('"' + $adapter + '"'),'-IsolatedChild')
 $process = Start-Process -FilePath $shell -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+$null = $process.Handle
 if (-not $process.WaitForExit(20000)) {
     $process.Kill()
     throw "Isolated fault-beacon check timed out. Logs: $output"

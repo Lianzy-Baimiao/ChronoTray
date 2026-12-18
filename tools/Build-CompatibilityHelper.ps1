@@ -27,7 +27,8 @@ if (-not $SkipDependencyInstall) {
 }
 $manifest = Join-Path $buildDirectory 'compatibility-helper.json'
 $identityScript = 'import json,pathlib,sys; sys.path.insert(0,sys.argv[1]); from runtime_probe import helper_identity; pathlib.Path(sys.argv[2]).write_text(json.dumps(helper_identity()),encoding="utf-8")'
-& $pythonExecutable -c $identityScript $sourceDirectory $manifest
+# Windows PowerShell 5.1 strips embedded quotes in native command arguments.
+$identityScript | & $pythonExecutable - $sourceDirectory $manifest
 if ($LASTEXITCODE -ne 0) { throw 'Cannot calculate the compatibility helper source identity.' }
 $arguments = @(
     '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--console',
@@ -86,7 +87,7 @@ for name in ("capstone", "pefile", "pyinstaller", "pyinstaller-hooks-contrib"):
     components[name] = package.version
 (destination / "components.json").write_text(json.dumps(components, indent=2) + "\n", encoding="utf-8")
 '@
-& $pythonExecutable -c $licenseScript $licenseDirectory
+$licenseScript | & $pythonExecutable - $licenseDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Cannot collect the bundled compatibility helper licenses.' }
 [pscustomobject]@{
     Executable = $executable
