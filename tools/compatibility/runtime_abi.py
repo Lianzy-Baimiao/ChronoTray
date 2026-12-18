@@ -53,10 +53,13 @@ def member(operand, register, base):
 def shared_copy(image, logs):
     name = "??0?$shared_ptr@VTaskbarHost@@@std@@QEAA@AEBV01@@Z"
     rva = image.exact(name)
-    code = decoded_leaf(image, rva, 40, name, logs)
-    match_instruction_template(code, """
-and qword ptr [rcx], 0
-and qword ptr [rcx + 8], 0
+    # MOV with a zero immediate takes three more bytes per store than AND.
+    uses_mov = image.bytes(rva, 3) == b"\x48\xc7\x01"
+    clear = "mov" if uses_mov else "and"
+    code = decoded_leaf(image, rva, 46 if uses_mov else 40, name, logs)
+    match_instruction_template(code, f"""
+{clear} qword ptr [rcx], 0
+{clear} qword ptr [rcx + 8], 0
 mov rax, qword ptr [rdx + 8]
 test rax, rax
 je @copy
@@ -106,20 +109,28 @@ ret
             break
     require(len(code) == 12, "Unknown inline shared host getter")
     field = member(code[6].op_str, "rax", "rcx")
-    require(member(code[2].op_str, "rax", "rcx") == field + 8
-            and member(code[8].op_str, "rax", "rcx") == field + 8,
+    require(member(code[8].op_str, "rax", "rcx") == field + 8,
             "Shared host pointer and control block are not adjacent")
-    match_instruction_template(code, f"""
+    # Some builds load the control block before clearing the output. Match
+    # both complete prefixes and bind both loads to the same adjacent field.
+    control = f"mov rax, qword ptr [rcx + {hex(field + 8)}]"
+    if code[0].mnemonic == "mov":
+        prefix = f"""{control}
+mov qword ptr [rdx], 0
+mov qword ptr [rdx + 8], 0"""
+    else:
+        prefix = f"""
 and qword ptr [rdx], 0
 and qword ptr [rdx + 8], 0
-mov rax, qword ptr [rcx + {hex(field + 8)}]
+{control}"""
+    match_instruction_template(code, f"""{prefix}
 test rax, rax
 je @copy
 lock inc dword ptr [rax + 8]
 @copy
 mov rax, qword ptr [rcx + {hex(field)}]
 mov qword ptr [rdx], rax
-mov rax, qword ptr [rcx + {hex(field + 8)}]
+{control}
 mov qword ptr [rdx + 8], rax
 mov rax, rdx
 ret

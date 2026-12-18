@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from capstone import Cs, CS_ARCH_X86, CS_MODE_64
 from evidence import EvidenceError
-from runtime_abi import validate_release
+from runtime_abi import owner_getter, shared_copy, validate_release
 from runtime_probe import (MAX_CHECK_BYTES, MAX_CHECK_SIZE, MODULE_PATHS, TRAY_PATHS, add_tray, clock_profile,
                            collect_checks, image_checks, probe, runtime_pdb, write_report)
 
@@ -365,6 +365,36 @@ class RuntimeChecks(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_report(output, {"value": 2})
             self.assertEqual(output.read_text().strip(), '{"value":1}')
+
+
+class HostGetterChecks(unittest.TestCase):
+    @staticmethod
+    def host(code):
+        value = image()
+        value.exact = lambda name: 0x1000 if not name.startswith("??_7") else 0x2000
+        value.pointer = lambda address: 0x1000 if address == 0x2020 else 0
+        value.bytes = lambda address, size: bytes.fromhex(code)[:size]
+        return value
+
+    def test_shared_copy_requires_both_zero_stores_and_the_strong_counter(self):
+        tail = "488b4208 4885c0 7404 f0ff4008 488b02 488901 488b4208 48894108 488bc1 c3"
+        for prefix in ("48832100 4883610800 ", "48c70100000000 48c7410800000000 "):
+            code = prefix + tail
+            self.assertEqual(shared_copy(self.host(code), []), 0x1000)
+            for mutation in (prefix[:-3] + "01 " + tail, code.replace("f0ff4008", "f0ff400c")):
+                with self.assertRaises(EvidenceError):
+                    shared_copy(self.host(mutation), [])
+
+    def test_inline_getter_requires_identical_adjacent_control_loads(self):
+        tail = "4885c0 7404 f0ff4008 488b4130 488902 488b4138 48894208 488bc2 c3"
+        for prefix in ("48832200 4883620800 488b4138 ", "488b4138 48c70200000000 48c7420800000000 "):
+            code = prefix + tail
+            owner_getter(self.host(code), "primary_host", 0x20, [])
+            for mutation in (prefix.replace("4138", "4140") + tail,
+                             prefix + tail.replace("4138", "4140"),
+                             code.replace("4130", "4128"), code.replace("7404", "7403")):
+                with self.assertRaises(EvidenceError):
+                    owner_getter(self.host(mutation), "primary_host", 0x20, [])
 
 
 class ReleaseAbiChecks(unittest.TestCase):

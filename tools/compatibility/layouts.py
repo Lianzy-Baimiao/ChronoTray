@@ -706,6 +706,152 @@ mov ecx, eax
 call $cold_throw
 int3
 """
+# The 29728 inline implementation keeps the window in r15 and reloads
+# the X/Y origin for the right and bottom edges. The matching bounds
+# helper initializes its diagnostic data before clearing the output.
+OWNED_TRANSFORM_INLINE_R15_BODY = """
+mov qword ptr [rsp + 8], rbx
+mov qword ptr [rsp + 0x20], rsi
+push rbp
+push rdi
+push r12
+push r14
+push r15
+mov rbp, rsp
+sub rsp, 0x80
+movaps xmmword ptr [rsp + 0x70], xmm6
+mov rax, [$security_cookie]
+xor rax, rsp
+mov qword ptr [rbp - 0x20], rax
+mov r15, r8
+mov rsi, rdx
+mov r14, rcx
+mov qword ptr [rbp - 0x48], rdx
+and qword ptr [rbp - 0x60], 0
+lea r8, [rbp - 0x60]
+lea rdx, [rbp - 0x50]
+mov rcx, rsi
+call $transform
+nop
+cmp qword ptr [rbp - 0x60], 0
+je @temporary_released
+lea rcx, [rbp - 0x60]
+call $release
+@temporary_released
+mov rcx, rsi
+call $actual_width
+xorps xmm6, xmm6
+cvtsd2ss xmm6, xmm0
+mov rcx, rsi
+call $actual_height
+xorps xmm1, xmm1
+cvtsd2ss xmm1, xmm0
+and dword ptr [rbp - 0x60], 0
+and dword ptr [rbp - 0x5c], 0
+movss dword ptr [rbp - 0x58], xmm6
+movss dword ptr [rbp - 0x54], xmm1
+lea r8, [rbp - 0x60]
+lea rdx, [rbp - 0x40]
+lea rcx, [rbp - 0x50]
+call $transform_bounds
+mov rcx, r15
+call [$get_dpi]
+mov edi, eax
+cvttss2si ecx, dword ptr [rbp - 0x40]
+mov r12d, 0x60
+mov r8d, r12d
+mov edx, eax
+call [$mul_div]
+mov dword ptr [rbp - 0x30], eax
+cvttss2si ecx, dword ptr [rbp - 0x3c]
+mov r8d, r12d
+mov edx, edi
+call [$mul_div]
+mov dword ptr [rbp - 0x2c], eax
+cvttss2si ecx, dword ptr [rbp - 0x38]
+mov r8d, r12d
+mov edx, edi
+call [$mul_div]
+mov ebx, eax
+cvttss2si ecx, dword ptr [rbp - 0x40]
+mov r8d, r12d
+mov edx, edi
+call [$mul_div]
+add ebx, eax
+mov dword ptr [rbp - 0x28], ebx
+cvttss2si ecx, dword ptr [rbp - 0x34]
+mov r8d, r12d
+mov edx, edi
+call [$mul_div]
+mov ebx, eax
+cvttss2si ecx, dword ptr [rbp - 0x3c]
+mov r8d, r12d
+mov edx, edi
+call [$mul_div]
+add ebx, eax
+mov dword ptr [rbp - 0x24], ebx
+lea r9d, [r12 - 0x5e]
+lea r8, [rbp - 0x30]
+xor edx, edx
+mov rcx, r15
+call [$map_window_points]
+movups xmm0, xmmword ptr [rbp - 0x30]
+movdqu xmmword ptr [r14], xmm0
+cmp qword ptr [rbp - 0x50], 0
+je @transform_released
+lea rcx, [rbp - 0x50]
+call $release
+nop
+@transform_released
+cmp qword ptr [rsi], 0
+je @element_released
+mov rcx, rsi
+call $release
+@element_released
+mov rax, r14
+mov rcx, qword ptr [rbp - 0x20]
+xor rcx, rsp
+call $security_check
+lea r11, [rsp + 0x80]
+mov rbx, qword ptr [r11 + 0x30]
+mov rsi, qword ptr [r11 + 0x48]
+movaps xmm6, xmmword ptr [rsp + 0x70]
+mov rsp, r11
+pop r15
+pop r14
+pop r12
+pop rdi
+pop rbp
+ret
+"""
+TRANSFORM_BOUNDS_OUTLINED_EARLY_INIT_BODY = """
+push rbx
+sub rsp, 0x50
+and qword ptr [rsp + 0x30], 0
+lea rax, [$diagnostic_message]
+xorps xmm0, xmm0
+mov dword ptr [rsp + 0x20], 0x99b
+movups xmmword ptr [rdx], xmm0
+mov rcx, qword ptr [rcx]
+mov rbx, rdx
+movups xmm0, xmmword ptr [r8]
+mov r8, rdx
+mov qword ptr [rsp + 0x28], rax
+lea rdx, [rsp + 0x40]
+movdqu xmmword ptr [rsp + 0x40], xmm0
+call $transform_bounds_vcall
+test eax, eax
+js @failed
+mov rax, rbx
+add rsp, 0x50
+pop rbx
+ret
+@failed
+lea rdx, [rsp + 0x20]
+mov ecx, eax
+call $cold_throw
+int3
+"""
 RETURNED_WRAPPER_BODY = """
 push rbx
 sub rsp, 0x40
@@ -939,8 +1085,8 @@ def inline_transform_temporary(image, code, logs, element, cleanup, releases, wr
     initialized = find_sequence(code, (("lea", "rdx, [rbp - 0x50]"), ("mov", f"rcx, {element}")))
     transform_rva, transform = function_evidence(image, TRANSFORM_TO_VISUAL, logs)
     require(initialized >= 2 and
-            (code[initialized - 2].mnemonic, code[initialized - 2].op_str) ==
-            ("mov", "qword ptr [rbp - 0x60], 0") and
+            code[initialized - 2].mnemonic in ("mov", "and") and
+            code[initialized - 2].op_str == "qword ptr [rbp - 0x60], 0" and
             (code[initialized - 1].mnemonic, code[initialized - 1].op_str) == ("lea", "r8, [rbp - 0x60]") and
             immediate_call(code, transform_rva) == initialized + 2 and
             (code[initialized + 3].mnemonic, code[initialized + 3].op_str) == ("nop", ""),
@@ -2485,8 +2631,12 @@ def owned_screen(image, code, logs):
                 ("actual_height", BORROWED_TARGETS["actual_height"]),
                 ("transform_to_visual", TRANSFORM_TO_VISUAL)), logs)
             targets["cold_throw"] = cold["cold_helper_rva"]
-            match_instruction_template(code, OWNED_TRANSFORM_INLINE_BODY, targets)
-            match_instruction_template(transform, TRANSFORM_BOUNDS_OUTLINED_BODY, targets)
+            if register_recipe == "hwnd_r15_element_rsi_result_r14_v1":
+                match_instruction_template(code, OWNED_TRANSFORM_INLINE_R15_BODY, targets)
+                match_instruction_template(transform, TRANSFORM_BOUNDS_OUTLINED_EARLY_INIT_BODY, targets)
+            else:
+                match_instruction_template(code, OWNED_TRANSFORM_INLINE_BODY, targets)
+                match_instruction_template(transform, TRANSFORM_BOUNDS_OUTLINED_BODY, targets)
     return {"recipe": "three_argument_owned_screen_rect_v1", "owned_value_cleanup": cleanup,
             "bounded_body_recipe": ("owned_transform_and_window_dpi_v1" if shape else
                                     "owned_arguments_result_and_cleanup_v1"),
