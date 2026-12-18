@@ -155,6 +155,22 @@ fn probe(root: &Path, tray: bool, refresh: bool) -> Result<(Reference, Evidence)
     if !refresh && let Ok(found) = cached(&cache, root, &key, tray, now()) {
         return Ok(found);
     }
+    // A completed tray probe also validates the clock. Recheck the full
+    // identity, expiry, and image evidence before using the clock subset.
+    if !refresh
+        && !tray
+        && let Ok(full_key) = identity(root, &helper, true)
+        && let Ok((reference, evidence)) = cached(
+            &directory.join(format!("{full_key}.json")),
+            root,
+            &full_key,
+            true,
+            now(),
+        )
+        && evidence.profile.is_some()
+    {
+        return Ok((reference, evidence));
+    }
     let output = directory.join(format!(
         "probe-{}-{}-{}.json",
         std::process::id(),
