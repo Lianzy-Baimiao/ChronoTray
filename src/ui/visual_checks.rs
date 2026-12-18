@@ -1742,6 +1742,123 @@ fn settings_open_first_click_restores_a_previously_minimized_window() {
     });
 }
 #[test]
+fn settings_open_centers_hidden_window_on_each_source_monitor() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-settings-center-unused.json"),
+        );
+        app.render();
+        app.prewarm_panels();
+        let hwnd = app.hwnd;
+        let monitors: Vec<_> = app
+            .panel_cache
+            .iter()
+            .map(|&p| MonitorFromWindow(p, MONITOR_DEFAULTTONEAREST))
+            .collect();
+        assert!(!monitors.is_empty());
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let bounds = || {
+            let mut r = RECT::default();
+            assert_ne!(GetWindowRect(hwnd, &mut r), 0);
+            (r.left, r.top, r.right, r.bottom)
+        };
+        for (index, monitor) in monitors
+            .iter()
+            .chain(monitors.iter().rev())
+            .copied()
+            .enumerate()
+        {
+            ShowWindow(hwnd, SW_HIDE);
+            let (x, y, old_right, old_bottom) = bounds();
+            let initial_dpi = GetDpiForWindow(hwnd) as i32;
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            assert_ne!(GetMonitorInfoW(monitor, &mut info), 0);
+            let work = info.rcWork;
+            let popup = STATE.with(|s| {
+                let mut state = s.borrow_mut();
+                let app = state.as_mut().unwrap();
+                app.prepare_panel_at(
+                    popup::Rect {
+                        left: work.right - 100,
+                        right: work.right,
+                        top: work.bottom,
+                        bottom: work.bottom + 1,
+                    },
+                    PanelOrigin::TaskbarClock,
+                )
+                .unwrap()
+            });
+            let dpi = GetDpiForWindow(popup);
+            let open = || {
+                ShowWindow(popup, SW_SHOWNOACTIVATE);
+                let button = GetDlgItem(GetDlgItem(popup, dashboard::ID as i32), 40);
+                assert!(!button.is_null());
+                SendMessageW(button, BM_CLICK, 0, 0);
+                dispatch_settings_requests();
+                assert_ne!(IsWindowVisible(hwnd), 0);
+                assert_ne!(IsWindow(popup), 0);
+                assert_eq!(IsWindowVisible(popup), 0);
+            };
+            open();
+            let (left, top, right, bottom) = bounds();
+            assert_eq!(GetDpiForWindow(hwnd), dpi);
+            let scaled = |size| size * dpi as i32 / initial_dpi;
+            let width = scaled(old_right - x).min(work.right - work.left);
+            let height = scaled(old_bottom - y).min(work.bottom - work.top);
+            assert!((right - left - width).abs() <= 1);
+            assert!((bottom - top - height).abs() <= 1);
+            assert!(
+                left >= work.left
+                    && top >= work.top
+                    && right <= work.right
+                    && bottom <= work.bottom
+            );
+            assert!((left + right - work.left - work.right).abs() <= 1);
+            assert!((top + bottom - work.top - work.bottom).abs() <= 1);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                work.left,
+                work.top,
+                0,
+                0,
+                SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            let moved = bounds();
+            open();
+            assert_eq!(
+                bounds(),
+                moved,
+                "raising visible settings should preserve its position"
+            );
+            if index == 0 {
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    work.left,
+                    work.top,
+                    work.right - work.left,
+                    work.bottom - work.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+        STATE.with(|s| {
+            let mut app = s.borrow_mut().take().unwrap();
+            app.close_panel();
+            DestroyWindow(hwnd);
+            app.release_resources();
+        });
+        RoUninitialize();
+    });
+}
+
+#[test]
 fn settings_open_handoff_keeps_source_until_settings_are_shown() {
     on_isolated_desktop(|| unsafe {
         struct Probe {

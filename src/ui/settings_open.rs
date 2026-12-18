@@ -141,6 +141,11 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
             !source.is_null() && (foreground == source || GetActiveWindow() == source);
         let minimized = IsIconic(hwnd) != 0;
         let previous = ACTIVATING_FROM.replace(source);
+        if !minimized && IsZoomed(hwnd) == 0 && IsWindowVisible(hwnd) == 0 {
+            // A menu or a second launch has no originating flyout. The last
+            // cached panel can be hidden on an entirely different monitor.
+            center_before_show(hwnd, pending.source);
+        }
         ShowWindow(hwnd, if minimized { SW_RESTORE } else { SW_SHOW });
         // On a process's first ShowWindow, Windows can replace our command
         // with STARTUPINFO.wShowWindow (e.g. Start-Process -WindowStyle Hidden).
@@ -198,6 +203,63 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
         Some(0)
     }
 }
+unsafe fn center_before_show(hwnd: HWND, source: HWND) {
+    unsafe {
+        let mut cursor = POINT::default();
+        let monitor = if IsWindow(source) != 0 {
+            MonitorFromWindow(source, MONITOR_DEFAULTTONEAREST)
+        } else if GetCursorPos(&mut cursor) != 0 {
+            MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        };
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return;
+        }
+        let work = info.rcWork;
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        let mut bounds = RECT::default();
+        if GetWindowRect(hwnd, &mut bounds) == 0 {
+            return;
+        }
+        let work_width = work.right - work.left;
+        let work_height = work.bottom - work.top;
+        let original_dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let center_x = |width| work.left + (work_width - width) / 2;
+        let center_y = |height| work.top + (work_height - height) / 2;
+        if monitor != MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) {
+            // Move first so the synchronous DPI change and minimum track size
+            // both use the destination monitor for the final placement.
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                center_x(bounds.right - bounds.left),
+                center_y(bounds.bottom - bounds.top),
+                0,
+                0,
+                flags | SWP_NOSIZE,
+            );
+        }
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let scale = |value: i32| (value * dpi + original_dpi / 2) / original_dpi;
+        let width = scale(bounds.right - bounds.left).min(work_width);
+        let height = scale(bounds.bottom - bounds.top).min(work_height);
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            center_x(width),
+            center_y(height),
+            width,
+            height,
+            flags,
+        );
+    }
+}
+
 unsafe fn owned_source(main: HWND, child: HWND) -> HWND {
     unsafe {
         if child.is_null() || IsWindow(child) == 0 {

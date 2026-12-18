@@ -637,7 +637,10 @@ impl App {
     unsafe fn clear_attached_panels(&mut self) {
         unsafe {
             self.panel_cache.retain(|&hwnd| {
-                if panel::detached(hwnd)
+                // Moving settings to the flyout's monitor can synchronously
+                // rebuild DPI resources before the focus handoff completes.
+                if settings_open::activating_from(hwnd)
+                    || panel::detached(hwnd)
                     || !panel::card(hwnd, agenda::ID).is_null()
                     || dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32))
                 {
