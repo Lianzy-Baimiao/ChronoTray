@@ -572,7 +572,7 @@ impl App {
                 }
                 interface::apply_window(panel, self.build, self.dark(), true);
                 dashboard::refresh_theme(GetDlgItem(panel, dashboard::ID as i32), self.dark());
-                agenda::resize_timer(panel::timer(panel), Some(self.dark()));
+                agenda::resize_timer(panel::card(panel, agenda::ID), Some(self.dark()));
             }
         }
     }
@@ -634,7 +634,7 @@ impl App {
         unsafe {
             self.panel_cache.retain(|&hwnd| {
                 if panel::detached(hwnd)
-                    || !panel::timer(hwnd).is_null()
+                    || !panel::card(hwnd, agenda::ID).is_null()
                     || dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32))
                 {
                     true
@@ -2228,7 +2228,7 @@ impl App {
             }
             self.hide_panel();
             let hwnd = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST,
+                WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST | WS_EX_COMPOSITED,
                 wide(PANEL_CLASS).as_ptr(),
                 wide(tr("LiteTray 日历与天气")).as_ptr(),
                 WS_POPUP | WS_BORDER | WS_CLIPCHILDREN,

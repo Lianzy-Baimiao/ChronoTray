@@ -5,7 +5,6 @@ use chrono::{NaiveDate, NaiveTime};
 use organizer::{Entry, Kind, Repeat, Store};
 pub(super) const ID: u16 = 970;
 pub(super) const CLOSED: u32 = WM_APP + 93;
-pub(super) const SAVED: u32 = WM_APP + 94;
 const CLASS: &str = "LiteTray.QuickAgenda.1";
 const KIND: u16 = 4600;
 const TITLE: u16 = 4610;
@@ -192,7 +191,6 @@ pub(super) unsafe fn create(parent: HWND, store: Rc<RefCell<Store>>, dark: bool)
         let mut tips = icons::Tips::new(hwnd);
         tips.add(hwnd, view.field(CLOSE), "关闭编辑（未保存的修改会取消）");
         view.tips = Some(tips);
-        view.arrange(1., dark);
         SetWindowLongPtrW(
             hwnd,
             GWLP_USERDATA,
@@ -201,7 +199,7 @@ pub(super) unsafe fn create(parent: HWND, store: Rc<RefCell<Store>>, dark: bool)
         hwnd
     }
 }
-pub(super) unsafe fn open(hwnd: HWND, entry: Entry) -> bool {
+pub(super) unsafe fn prepare(hwnd: HWND, entry: Entry) -> bool {
     unsafe {
         let Some(cell) = state(hwnd) else {
             return false;
@@ -220,16 +218,11 @@ pub(super) unsafe fn open(hwnd: HWND, entry: Entry) -> bool {
             }
         }
         v.entry = entry;
+        v.deleting = false;
         v.load();
         v.baseline = v.signature();
         v.message = String::new();
-        v.deleting = false;
-        drop(v);
-        ShowWindow(hwnd, SW_SHOWNA);
         InvalidateRect(hwnd, null(), 0);
-        if IsWindowVisible(GetAncestor(hwnd, GA_ROOT)) != 0 {
-            SetFocus(GetDlgItem(hwnd, TITLE as i32));
-        }
         true
     }
 }
@@ -283,11 +276,8 @@ pub(super) unsafe fn dismiss(hwnd: HWND) -> bool {
         if hwnd.is_null() || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
             return false;
         }
-        ShowWindow(hwnd, SW_HIDE);
         let parent = panel::card_parent(hwnd);
-        if parent != GetParent(hwnd) {
-            ShowWindow(GetParent(hwnd), SW_HIDE);
-        }
+        panel::hide_card(hwnd);
         PostMessageW(parent, CLOSED, 0, 0);
         true
     }
@@ -623,7 +613,6 @@ impl View {
                 SAVE => {
                     let entry = self.read()?;
                     self.store.borrow_mut().change(|data| data.put(entry))?;
-                    PostMessageW(panel::card_parent(self.hwnd), SAVED, 0, 0);
                     PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }
@@ -640,7 +629,6 @@ impl View {
                         data.entries.retain(|e| e.id != selected);
                         Ok(())
                     })?;
-                    PostMessageW(panel::card_parent(self.hwnd), SAVED, 0, 0);
                     PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }

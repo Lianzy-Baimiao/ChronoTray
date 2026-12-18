@@ -8,7 +8,6 @@ pub(super) const DETACH: u16 = 45;
 pub(super) const CLOSE: u16 = 46;
 const OPEN_GRACE: u64 = 250;
 struct State {
-    timer_draft: Option<agenda::Snapshot>,
     detached: bool,
     opened: u64,
     clock_press: Option<u64>,
@@ -38,7 +37,6 @@ pub(super) unsafe fn init(hwnd: HWND, main: HWND, anchor: popup::Rect) -> bool {
             hwnd,
             GWLP_USERDATA,
             Box::into_raw(Box::new(RefCell::new(State {
-                timer_draft: None,
                 detached: false,
                 opened: GetTickCount64(),
                 clock_press: None,
@@ -99,6 +97,7 @@ unsafe fn sync_cards(hwnd: HWND) {
                     && IsWindowVisible(hwnd) != 0
                 {
                     ShowWindow(extra, SW_SHOWNOACTIVATE);
+                    present(extra);
                 }
             }
         }
@@ -125,16 +124,29 @@ pub(super) unsafe fn open(hwnd: HWND, anchor: popup::Rect, activate: bool) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         sync_cards(hwnd);
+        // Foreground activation can block on another input queue. Finish the
+        // first frame before asking Windows to transfer activation.
+        present(hwnd);
         if !detached(hwnd) {
             SetTimer(hwnd, OBSERVE, 50, None);
             input::start(hwnd);
         }
         if activate && SetForegroundWindow(hwnd) != 0 {
-            if timer(hwnd).is_null() {
+            let view = timer(hwnd);
+            if view.is_null() {
                 dashboard::focus_content(GetDlgItem(hwnd, dashboard::ID as i32));
             } else {
-                agenda::focus_timer(timer(hwnd));
+                agenda::focus_timer(view);
             }
+            present(GetAncestor(GetFocus(), GA_ROOT));
+        }
+    }
+}
+// Flush only dirty regions after the view has released its mutable borrow.
+pub(super) unsafe fn present(hwnd: HWND) {
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 {
+            RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
         }
     }
 }
@@ -270,7 +282,7 @@ pub(super) unsafe fn place_card(parent: HWND, child: HWND, bounds: RECT) {
                 ..Default::default()
             });
             extra = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST,
+                WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST | WS_EX_COMPOSITED,
                 class.as_ptr(),
                 wide(&window_text(child)).as_ptr(),
                 WS_POPUP | WS_CLIPCHILDREN,
@@ -311,8 +323,35 @@ pub(super) unsafe fn place_card(parent: HWND, child: HWND, bounds: RECT) {
         }
     }
 }
+pub(super) unsafe fn show_card(child: HWND) {
+    unsafe {
+        let parent = GetParent(child);
+        let anchor = card_parent(child);
+        ShowWindow(child, SW_SHOWNA);
+        if parent != anchor && IsWindowVisible(anchor) != 0 {
+            ShowWindow(parent, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+pub(super) unsafe fn hide_card(child: HWND) {
+    unsafe {
+        let parent = GetParent(child);
+        if parent != card_parent(child) {
+            ShowWindow(parent, SW_HIDE);
+        }
+        ShowWindow(child, SW_HIDE);
+    }
+}
 pub(super) unsafe fn timer(hwnd: HWND) -> HWND {
-    unsafe { card(hwnd, agenda::ID) }
+    unsafe {
+        let view = card(hwnd, agenda::ID);
+        // The active card keeps WS_VISIBLE when the entire flyout is hidden.
+        if !view.is_null() && GetWindowLongW(view, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+            view
+        } else {
+            null_mut()
+        }
+    }
 }
 pub(super) fn content_size() -> (i32, i32) {
     let geo = dashboard::Layout::current();
@@ -339,19 +378,23 @@ pub(super) unsafe fn show_timer(hwnd: HWND, dark: bool, store: Rc<RefCell<organi
         if back_to_calendar(hwnd) {
             return;
         }
-        let Some(cell) = state(hwnd) else { return };
         let calendar = GetDlgItem(hwnd, dashboard::ID as i32);
-        let saved = cell.borrow_mut().timer_draft.take();
         let bounds = timer_bounds(hwnd);
-        let view = agenda::create(hwnd, bounds, dark, store, agenda::TIMERS, saved.as_ref());
+        let mut view = card(hwnd, agenda::ID);
         if view.is_null() {
-            cell.borrow_mut().timer_draft = saved;
-            return;
+            view = agenda::create(hwnd, bounds, dark, store, agenda::TIMERS, None);
+            if view.is_null() {
+                return;
+            }
+        } else {
+            agenda::resume(view);
         }
         place_card(hwnd, view, bounds);
+        show_card(view);
         InvalidateRect(GetDlgItem(calendar, dashboard::FOCUS as i32), null(), 0);
-        if IsWindowVisible(hwnd) != 0 {
+        if IsWindowVisible(view) != 0 {
             agenda::focus_timer(view);
+            present(GetAncestor(view, GA_ROOT));
         }
     }
 }
@@ -361,21 +404,14 @@ pub(super) unsafe fn back_to_calendar(hwnd: HWND) -> bool {
         if view.is_null() {
             return false;
         }
-        let Some(cell) = state(hwnd) else {
-            return false;
-        };
-        cell.borrow_mut().timer_draft = agenda::snapshot(view);
-        let extra = overflow(hwnd);
-        DestroyWindow(view);
-        if !extra.is_null() {
-            DestroyWindow(extra);
-        }
+        hide_card(view);
         let calendar = GetDlgItem(hwnd, dashboard::ID as i32);
         let button = GetDlgItem(calendar, dashboard::FOCUS as i32);
         InvalidateRect(button, null(), 0);
         if IsWindowVisible(hwnd) != 0 {
             SetFocus(button);
         }
+        present(hwnd);
         true
     }
 }
@@ -685,7 +721,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 None
             }
             WM_SIZE => {
-                agenda::resize_timer(timer(hwnd), None);
+                agenda::resize_timer(card(hwnd, agenda::ID), None);
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut r);
                 SetWindowPos(

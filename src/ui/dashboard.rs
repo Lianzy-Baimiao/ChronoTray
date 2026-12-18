@@ -478,14 +478,20 @@ unsafe fn edit(hwnd: HWND, id: Option<u64>) {
         if v.editor.is_null() {
             v.editor = quick_agenda::create(hwnd, store, v.dark);
         }
-        if !quick_agenda::open(v.editor, entry) {
+        let editor = v.editor;
+        if !quick_agenda::prepare(editor, entry) {
             return;
         }
         v.editing = true;
         v.almanac_hover.hide();
         drop(v);
         layout(hwnd);
+        panel::show_card(editor);
         InvalidateRect(hwnd, null(), 0);
+        if IsWindowVisible(editor) != 0 {
+            focus_content(hwnd);
+            panel::present(GetAncestor(editor, GA_ROOT));
+        }
     }
 }
 pub(super) unsafe fn selection(hwnd: HWND) -> Option<calendar::Calendar> {
@@ -1387,7 +1393,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 PostMessageW(GetParent(hwnd), WM_COMMAND, w, l);
                 0
             }
-            quick_agenda::CLOSED | quick_agenda::SAVED => {
+            quick_agenda::CLOSED => {
                 if let Ok(mut v) = (*raw).try_borrow_mut() {
                     v.editing = false;
                     refresh_agenda(&mut v);
@@ -2899,7 +2905,7 @@ mod visual_checks {
                 &mut message,
                 hwnd,
                 quick_agenda::CLOSED,
-                quick_agenda::SAVED,
+                quick_agenda::CLOSED,
                 PM_REMOVE,
             ) != 0
             {

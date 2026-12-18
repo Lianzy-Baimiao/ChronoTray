@@ -5430,6 +5430,31 @@ fn settings_background_forwards_client_drag_in_screen_coordinates() {
 
 #[test]
 fn flyout_edges_stay_fixed_through_timer_and_editing() {
+    // Record the first show, before the message pump can hide a bad frame.
+    type FirstShow = Cell<Option<(bool, RECT)>>;
+    unsafe extern "system" fn watch(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        id: usize,
+        data: usize,
+    ) -> LRESULT {
+        unsafe {
+            if msg == WM_PARENTNOTIFY && w as u16 == WM_CREATE as u16 && w >> 16 == id {
+                SetWindowSubclass(l as HWND, Some(watch), id, data);
+            }
+            if msg == WM_SHOWWINDOW && w != 0 && GetDlgCtrlID(hwnd) == id as i32 {
+                let first = &*(data as *const FirstShow);
+                if first.get().is_none() {
+                    let mut rect = RECT::default();
+                    GetWindowRect(hwnd, &mut rect);
+                    first.set(Some((GetWindowLongPtrW(hwnd, GWLP_USERDATA) != 0, rect)));
+                }
+            }
+            DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
     on_isolated_desktop(|| unsafe {
         let profile = proxy_checks::Profile::new();
         let mut app = app_for_check(true, 120, &profile.directory.join("agenda.json"));
@@ -5467,6 +5492,32 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
             );
             let calendar = GetDlgItem(popup, dashboard::ID as i32);
             let before = bounds(popup);
+            assert_eq!(GetUpdateRect(calendar, null_mut(), 0), 0);
+            let timer_show = FirstShow::new(None);
+            let editor_show = FirstShow::new(None);
+            for (parent, id, first) in [
+                (popup, agenda::ID, &timer_show),
+                (calendar, quick_agenda::ID, &editor_show),
+            ] {
+                assert_ne!(
+                    SetWindowSubclass(parent, Some(watch), id as usize, first as *const _ as usize),
+                    0
+                );
+            }
+            let check_show = |window, first: &FirstShow| {
+                let (ready, r) = first.get().expect("missing first show");
+                assert!(ready, "mode {mode}: visible before initialization");
+                assert_eq!(
+                    GetUpdateRect(window, null_mut(), 0),
+                    0,
+                    "mode {mode}: first paint pending"
+                );
+                assert_eq!(
+                    (r.left, r.top, r.right, r.bottom),
+                    bounds(window),
+                    "mode {mode}: moved after show"
+                );
+            };
             let click = |parent, id| {
                 let control = GetDlgItem(parent, id);
                 assert_ne!(IsWindowVisible(control), 0, "mode {mode}, control {id}");
@@ -5476,17 +5527,24 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
             };
             click(calendar, 1104);
             let timer = panel::timer(popup);
+            check_show(timer, &timer_show);
+            let timer_root = GetAncestor(timer, GA_ROOT);
             click(timer, 4301);
             set_text(GetDlgItem(timer, 4120), "draft");
             click(timer, 4300);
             click(calendar, 1104);
             assert!(panel::timer(popup).is_null());
+            assert_eq!(IsWindowVisible(timer), 0);
+            if timer_root != popup {
+                assert_eq!(IsWindowVisible(timer_root), 0);
+            }
             click(calendar, 1104);
-            let timer = panel::timer(popup);
+            assert_eq!(timer, panel::timer(popup));
             click(timer, 4301);
             assert_eq!(window_text(GetDlgItem(timer, 4120)), "draft");
             panel::hide(popup);
             assert_eq!(IsWindowVisible(timer), 0);
+            assert_eq!(timer, panel::timer(popup));
             panel::open(
                 popup,
                 popup::Rect {
@@ -5497,11 +5555,13 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
                 },
                 false,
             );
+            assert_eq!(GetUpdateRect(timer, null_mut(), 0), 0);
             click(timer, agenda::BACK as i32);
             assert!(panel::timer(popup).is_null());
             if mode != 4 {
                 click(calendar, 1103);
                 let editor = panel::card(calendar, quick_agenda::ID);
+                check_show(editor, &editor_show);
                 set_text(GetDlgItem(editor, 4610), "test event");
                 click(calendar, 1104);
                 SendMessageW(popup, WM_COMMAND, IDCANCEL as usize, 0);
@@ -5513,7 +5573,7 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
                     &mut msg,
                     calendar,
                     quick_agenda::CLOSED,
-                    quick_agenda::SAVED,
+                    quick_agenda::CLOSED,
                     PM_REMOVE,
                 ) != 0
                 {
@@ -5530,6 +5590,28 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
                         .any(|e| e.title == "test event")
                 );
             }
+            panel::hide(popup);
+            app.draft.interface.font_size = 18;
+            app.draft.interface.calendar_layout = config::CalendarLayout::Stacked;
+            app.draft.appearance = Appearance::Light;
+            app.recreate_resources();
+            assert_ne!(IsWindow(popup), 0);
+            assert!(panel::timer(popup).is_null());
+            panel::open(
+                popup,
+                popup::Rect {
+                    left: 100,
+                    top: 800,
+                    right: 192,
+                    bottom: 840,
+                },
+                false,
+            );
+            assert_eq!(IsWindowVisible(panel::card(popup, agenda::ID)), 0);
+            SendMessageW(GetDlgItem(calendar, 1104), BM_CLICK, 0, 0);
+            let title = GetDlgItem(panel::timer(popup), 4120);
+            assert_ne!(IsWindowVisible(title), 0);
+            assert_eq!(window_text(title), "draft");
             app.close_panel();
         }
         DestroyWindow(app.hwnd);
@@ -6003,7 +6085,7 @@ fn inline_draft_survives_hidden_flyout_theme_refresh_and_failed_save() {
                 &mut message,
                 view,
                 quick_agenda::CLOSED,
-                quick_agenda::SAVED,
+                quick_agenda::CLOSED,
                 PM_REMOVE,
             ) != 0
             {

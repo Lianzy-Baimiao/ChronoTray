@@ -307,7 +307,8 @@ pub(super) unsafe fn create(
                 PAGES[page]
             }))
             .as_ptr(),
-            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+            // Timer cards are positioned (sometimes reparented) before first show.
+            WS_CHILD | WS_CLIPCHILDREN | if page == TIMERS { 0 } else { WS_VISIBLE },
             bounds.left,
             bounds.top,
             bounds.right - bounds.left,
@@ -439,6 +440,7 @@ pub(super) unsafe fn resize_timer(hwnd: HWND, theme: Option<bool>) {
         let Ok(view) = cell.try_borrow() else {
             return;
         };
+        let shown = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0;
         let saved = view.snapshot();
         let dark = theme.unwrap_or(view.dark);
         let store = view.store.clone();
@@ -451,8 +453,11 @@ pub(super) unsafe fn resize_timer(hwnd: HWND, theme: Option<bool>) {
         drop(view);
         let new = create(parent, bounds, dark, store, TIMERS, Some(&saved));
         if !new.is_null() {
-            panel::place_card(parent, new, bounds);
             DestroyWindow(hwnd);
+            panel::place_card(parent, new, bounds);
+            if shown {
+                panel::show_card(new);
+            }
             if id > 0 {
                 SetFocus(GetDlgItem(new, id));
             }
