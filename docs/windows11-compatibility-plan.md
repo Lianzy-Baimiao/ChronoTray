@@ -36,7 +36,7 @@
 | [`discovery`](../crates/taskbar-adapter/src/discovery.rs) 与 [`topology`](../crates/adapter-protocol/src/topology.rs) | 固定 `SystemTrayFrame → SystemTrayFrameGrid`，角色名、日期时间控件和类型 | 增加经实际快照核验的拓扑方案，保留唯一性、类型、父子关系和 XamlRoot 检查 |
 | [`taskbar::prepare`](../crates/taskbar-adapter/src/taskbar.rs) | 托盘交互准备失败，会使同一接管请求失败；多屏路由要求同一线程 | 在进入写入阶段前协商功能，必要时按线程组织会话；不把跨线程 COM 对象直接交给现有流程 |
 | [`diagnostics`](../src/platform/diagnostics.rs) | 用 `build >= 22000` 直接标记“XAML 任务栏” | 检测实际窗口、模块和运行时实现；Windows 11 版本号不能证明托盘就是某一种结构 |
-| [Windows CI](../.github/workflows/ci.yml) | 一种托管 runner 上编译、测试和自建 XAML 宿主 | 保留此层，再增加真实 Windows 11 的交互会话验收 |
+| 本地 Windows 构建 | 编译、测试和自建 XAML 宿主 | 增加真实 Windows 11 的交互会话验收 |
 
 现有 `Backend::prepare/connect` 和 `Session::update/stop/take_activation` 已有合适的调用位置，无须把版本分支散落到 UI。保留来源窗口、PID/TID、XamlRoot、对象生命期检查和停止恢复语义。
 

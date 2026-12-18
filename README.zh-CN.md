@@ -29,7 +29,7 @@
 - **时钟 → 交互与多屏**　选择显示时钟的屏幕，单独开启副屏托盘复制。时钟支持自定义双行内容、字体、颜色和天气。
 - **界面 → 时间弹层**　选择左右或上下布局，拖动排列月历、天气、农历信息、日程与待办、往年今日和黄历宜忌。
 - **界面 → 外观**　选择普通或代码风格，搭配墨蓝、雾紫或暖炭。边角可选圆角或直角，导航可放在左侧或顶部。
-- **今日**　在日历里添加待办、日程、生日、纪念日和倒数日，设置闹钟，或开始番茄钟和倒计时。
+- **提醒**　管理待办、日程、生日、纪念日和倒数日，设置闹钟和专注时长。点击任务栏时间，在弹出面板顶部选择 **计时器**，即可使用番茄钟和倒计时。
 - **偏好 → 云同步**　可选 HTTPS WebDAV 目录或 GitHub、Gitee 私有仓库。自行选择同步事项和设置，首次同步合并事项，已有的云端设置优先。[配置说明](docs/usage.md)
 
 ## 安装与兼容性
@@ -43,4 +43,4 @@ Windows 11 21H2 仅支持主屏时钟。首次自动适配需要联网下载微�
 
 ---
 
-[反馈问题](https://github.com/Lianzy-Baimiao/LiteTray/issues) · [构建状态](https://github.com/Lianzy-Baimiao/LiteTray/actions/workflows/ci.yml) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md) · [爱发电](https://ifdian.net/a/lianzy)
+[反馈问题](https://github.com/Lianzy-Baimiao/LiteTray/issues) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md) · [爱发电](https://ifdian.net/a/lianzy)
