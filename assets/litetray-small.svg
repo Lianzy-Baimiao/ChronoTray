@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="29" y1="7" x2="80" y2="127">
+      <stop offset="0" stop-color="#5454ba"/>
+      <stop offset="0.5" stop-color="#393292"/>
+      <stop offset="1" stop-color="#21215e"/>
+    </linearGradient>
+    <linearGradient id="glow" gradientUnits="userSpaceOnUse" x1="26" y1="96" x2="99" y2="38">
+      <stop offset="0" stop-color="#a669f2"/>
+      <stop offset="0.5" stop-color="#7f50db"/>
+      <stop offset="1" stop-color="#4935ac"/>
+    </linearGradient>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="44" y1="21" x2="72" y2="103">
+      <stop offset="0" stop-color="#fff3ff"/>
+      <stop offset="0.5" stop-color="#ecd3ff"/>
+      <stop offset="1" stop-color="#c39bff"/>
+    </linearGradient>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="103" y1="15" x2="96" y2="56">
+      <stop offset="0" stop-color="#fffceb"/>
+      <stop offset="0.5" stop-color="#ffcc72"/>
+      <stop offset="1" stop-color="#ffa64d"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="32" fill="url(#tile)"/>
+  <circle cx="63" cy="64" r="45" fill="url(#glow)"/>
+  <path d="M87 102A45 45 0 0 1 48 22C22 53 43 94 87 102Z" fill="#ca96ff"/>
+  <path d="M56 19C31 56 68 96 106 77A45 45 0 1 1 56 19Z" fill="url(#face)"/>
+  <path d="M66 34V66L87 55" stroke="#ffffff" stroke-width="15" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M100 10Q103 24 118 28Q103 32 100 46Q96 32 82 28Q96 24 100 10Z" fill="url(#light)"/>
+</svg>

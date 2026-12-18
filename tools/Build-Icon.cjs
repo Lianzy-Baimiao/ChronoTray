@@ -5,9 +5,13 @@ const path = require('node:path');
 const sharp = require('sharp');
 const root = path.resolve(__dirname, '..');
 (async () => {
-  const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+  const sizes = [16, 20, 24, 28, 32, 36, 40, 48, 56, 60, 64, 72, 80, 96, 128, 256];
   const svg = fs.readFileSync(path.join(root, 'assets/litetray.svg'));
-  const frames = await Promise.all(sizes.map(size => sharp(svg, { density: 384 }).resize(size, size).png().toBuffer()));
+  // Keep the hands and star distinct at 100–150% taskbar scaling.
+  const small = fs.readFileSync(path.join(root, 'assets/litetray-small.svg'));
+  const frames = await Promise.all(sizes.map(size =>
+    sharp(size <= 24 ? small : svg, { density: 576 }).resize(size, size).png().toBuffer()
+  ));
   const header = Buffer.alloc(6 + 16 * sizes.length);
   header.writeUInt16LE(1, 2);
   header.writeUInt16LE(sizes.length, 4);
