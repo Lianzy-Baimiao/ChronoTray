@@ -2122,18 +2122,9 @@ fn settings_resource_soak() {
             app.page = 1;
             app.render();
             ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
-            for page in [
-                7,
-                1,
-                appearance_settings::PAGE,
-                settings::PANEL,
-                0,
-                8,
-                9,
-                3,
-                4,
-                1,
-            ] {
+            // NAV itself aliases the flyout editor. Visit each actual tab,
+            // returning to the clock before comparing resource counts.
+            for page in (2..PAGES.len()).chain([1]) {
                 app.command(NAV + page as u16);
                 assert_eq!(app.page, page);
                 RedrawWindow(
