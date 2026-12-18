@@ -8,6 +8,7 @@ use tyme4rs::tyme::{Culture, solar::SolarDay};
 pub struct Day {
     pub lunar: String,
     pub cycles: String,
+    pub summary: String,
     pub suitable: String,
     pub avoid: String,
     pub detail: String,
@@ -31,6 +32,12 @@ pub fn for_date(date: NaiveDate) -> Option<Day> {
         );
         let lunar = solar.get_lunar_day();
         let cycle = solar.get_sixty_cycle_day();
+        let month = lunar.get_lunar_month();
+        let year = month.get_lunar_year().get_sixty_cycle();
+        let month_name = month
+            .get_name()
+            .replace("十一月", "冬月")
+            .replace("十二月", "腊月");
         let branch = cycle.get_sixty_cycle().get_earth_branch();
         let items = |values: Vec<tyme4rs::tyme::culture::Taboo>| {
             let names: Vec<_> = values.iter().map(Culture::get_name).collect();
@@ -42,6 +49,13 @@ pub fn for_date(date: NaiveDate) -> Option<Day> {
         };
         let day = Day {
             lunar: lunar.to_string(),
+            summary: format!(
+                "{month_name}{}  {year}{}年  {}月  {}日",
+                lunar.get_name(),
+                year.get_earth_branch().get_zodiac(),
+                cycle.get_month(),
+                cycle.get_sixty_cycle()
+            ),
             cycles: format!(
                 "{}年  {}月  {}日",
                 cycle.get_year(),
@@ -68,6 +82,18 @@ pub fn for_date(date: NaiveDate) -> Option<Day> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lunar_summary_uses_traditional_month_names_and_the_lunar_year() {
+        let summary = |y, m, d| {
+            for_date(NaiveDate::from_ymd_opt(y, m, d).unwrap())
+                .unwrap()
+                .summary
+        };
+        assert_eq!(summary(2026, 12, 16), "冬月初八  丙午马年  庚子月  甲子日");
+        assert!(summary(2025, 7, 25).starts_with("闰六月初一"));
+        assert!(summary(2026, 2, 16).starts_with("腊月廿九  乙巳蛇年"));
+        assert!(summary(2026, 2, 17).contains("丙午马年"));
+    }
     #[test]
     fn lunar_new_year_leap_month_and_day_cycles() {
         let new_year = for_date(NaiveDate::from_ymd_opt(2026, 2, 17).unwrap()).unwrap();

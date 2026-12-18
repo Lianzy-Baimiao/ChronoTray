@@ -56,11 +56,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; file bytes on reinstall, so intact, loaded DLLs never need overwriting.
 Source: "{#PayloadDir}\LiteTray.exe"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('LiteTray.exe', '{#ExeHash}')
 Source: "{#PayloadDir}\litetray_taskbar_adapter.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('litetray_taskbar_adapter.dll', '{#AdapterHash}')
-Source: "{#PayloadDir}\litetray_popup_hook.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('litetray_popup_hook.dll', '{#HookHash}')
 Source: "{#PayloadDir}\LiteTray.Compatibility.exe"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsBinary('LiteTray.Compatibility.exe', '{#HelperHash}')
 ; Pre-stage immutable paths so a read-only installation needs no DLL writes.
 Source: "{#PayloadDir}\litetray_taskbar_adapter.{#AdapterHash}.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsImmutableBinary('litetray_taskbar_adapter.{#AdapterHash}.dll', '{#AdapterHash}')
-Source: "{#PayloadDir}\litetray_popup_hook.{#HookHash}.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsImmutableBinary('litetray_popup_hook.{#HookHash}.dll', '{#HookHash}')
 Source: "{#PayloadDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -83,13 +81,12 @@ Filename: "{#AppExe}"; Parameters: "--settings"; Description: "{cm:LaunchProgram
 [CustomMessages]
 zhcn.CloseFailed=LiteTray 未能正常退出。请从 LiteTray 托盘菜单退出后重试，安装程序不会强制结束 Explorer。
 en.CloseFailed=LiteTray could not exit normally. Exit it from its tray menu and retry. Setup will not terminate Explorer.
+zhcn.StartupFailed=无法更新 LiteTray 的登录启动项。请检查 Windows 任务计划程序服务和当前用户权限。
+en.StartupFailed=Could not update LiteTray logon settings. Check the Windows Task Scheduler service and current user permissions.
 
 [Code]
-const
-  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
   StoppedExe: String;
-  WasStartupEnabled: Boolean;
   Installed: Boolean;
 
 function GetWindowThreadProcessId(Window: HWND; var ProcessId: Cardinal): Cardinal;
@@ -171,20 +168,27 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  ExistingStartup: String;
 begin
-  WasStartupEnabled := RegQueryStringValue(HKCU, RunKey, 'LiteTray', ExistingStartup) and (ExistingStartup <> '');
   if not StopHost(False) then Result := CustomMessage('CloseFailed')
   else Result := '';
+end;
+
+procedure UpdateStartup(Argument: String);
+var
+  ResultCode: Integer;
+  Host: String;
+begin
+  Host := ExpandConstant('{#AppExe}');
+  if not Exec(Host, Argument, ExtractFileDir(Host), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then begin
+    Log(Argument + ' failed: ' + IntToStr(ResultCode));
+    SuppressibleMsgBox(CustomMessage('StartupFailed'), mbError, MB_OK, IDOK);
+  end;
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step = ssPostInstall then begin
-    { Keep the user's existing preference, but point it at the installed build. }
-    if WasStartupEnabled then
-      RegWriteStringValue(HKCU, RunKey, 'LiteTray', '"' + ExpandConstant('{#AppExe}') + '" --background');
+    UpdateStartup('--upgrade-startup');
     Installed := True;
   end;
 end;
@@ -205,11 +209,7 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
-var
-  Startup: String;
 begin
-  if (Step = usUninstall) and RegQueryStringValue(HKCU, RunKey, 'LiteTray', Startup) then
-    if Pos('"' + Lowercase(AddBackslash(ExpandConstant('{app}'))), Lowercase(Startup)) = 1 then
-      RegDeleteValue(HKCU, RunKey, 'LiteTray');
+  if Step = usUninstall then UpdateStartup('--uninstall-startup');
   { Never delete %LOCALAPPDATA%\LiteTray or credentials: these are user data. }
 end;

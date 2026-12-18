@@ -34,9 +34,80 @@ pub enum CornerStyle {
     Square,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Skin {
+    #[default]
+    Standard,
+    Code,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Palette {
+    #[default]
+    Ink,
+    Mist,
+    Ember,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarLayout {
+    #[default]
+    SideBySide,
+    Stacked,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Navigation {
+    #[default]
+    Sidebar,
+    Top,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelModule {
+    Calendar,
+    Weather,
+    Lunar,
+    Agenda,
+    History,
+    Almanac,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PanelItem {
+    pub module: PanelModule,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct PanelContent(pub [PanelItem; 6]);
+
+impl Default for PanelContent {
+    fn default() -> Self {
+        use PanelModule::*;
+        Self(
+            [Calendar, Weather, Lunar, Agenda, History, Almanac].map(|module| PanelItem {
+                module,
+                visible: module != Almanac,
+            }),
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct InterfaceConfig {
+    pub skin: Skin,
+    pub palette: Palette,
+    pub calendar_layout: CalendarLayout,
+    pub panel_content: PanelContent,
+    pub navigation: Navigation,
     pub style: InterfaceStyle,
     pub corners: CornerStyle,
     /// Percent of the window tint removed to expose the system backdrop.
@@ -53,6 +124,11 @@ pub struct InterfaceConfig {
 impl Default for InterfaceConfig {
     fn default() -> Self {
         Self {
+            skin: Skin::Standard,
+            palette: Palette::Ink,
+            calendar_layout: CalendarLayout::SideBySide,
+            panel_content: PanelContent::default(),
+            navigation: Navigation::Sidebar,
             style: InterfaceStyle::RefinedNative,
             corners: CornerStyle::Rounded,
             transparency: 60,
@@ -68,6 +144,14 @@ impl InterfaceConfig {
     pub const MAX_FONT_SIZE: u32 = 20;
 
     pub fn validate(&self) -> Result<(), String> {
+        for (i, item) in self.panel_content.0.iter().enumerate() {
+            if self.panel_content.0[..i]
+                .iter()
+                .any(|other| other.module == item.module)
+            {
+                return Err("时间弹层中有重复模块".into());
+            }
+        }
         if self.transparency > 100 || self.card_clarity > 100 {
             return Err("透明程度和控件清晰度应为 0–100%".into());
         }
@@ -116,6 +200,11 @@ mod tests {
     fn appearance_round_trips_independent_transparency_and_font_choices() {
         let config = Config {
             interface: InterfaceConfig {
+                skin: Skin::Code,
+                palette: Palette::Mist,
+                calendar_layout: CalendarLayout::Stacked,
+                navigation: Navigation::Top,
+                panel_content: PanelContent::default(),
                 style: InterfaceStyle::LiquidGlass,
                 corners: CornerStyle::Square,
                 transparency: 85,

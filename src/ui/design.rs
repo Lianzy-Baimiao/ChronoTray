@@ -40,6 +40,65 @@ impl Theme {
             theme
         })
     }
+    fn palette(dark: bool, palette: config::Palette, skin: config::Skin) -> Self {
+        use config::Palette::*;
+        let code = skin == config::Skin::Code;
+        let (bg, surface, accent) = match (dark, palette, code) {
+            (true, Ink, false) => (0x101116, 0x191b22, 0xbba8ff),
+            (true, Mist, false) => (0x151320, 0x211e31, 0xdebaff),
+            (true, Ember, false) => (0x181311, 0x261d1a, 0xffc083),
+            (true, Ink, true) => (0x090f18, 0x12171e, 0xb595ff),
+            (true, Mist, true) => (0x100e1c, 0x1b1828, 0xd79aff),
+            (true, Ember, true) => (0x110e0c, 0x201914, 0xffb679),
+            (false, Ink, _) => (0xeef1f8, 0xfbfcff, 0x6041b0),
+            (false, Mist, _) => (0xf1edf7, 0xfdfbff, 0x7939a4),
+            (false, Ember, _) => (0xf6eee7, 0xfffcf8, 0xa34519),
+        };
+        let color = |hex: u32| rgb(hex >> 16, (hex >> 8) & 255, hex & 255);
+        let bg = color(bg);
+        let surface = color(surface);
+        let accent = color(accent);
+        let text = color(if dark { 0xeff1f6 } else { 0x202330 });
+        let muted = blend(surface, text, if dark { 66 } else { 70 });
+        let tone = |amount| blend(surface, text, amount);
+        Self {
+            bg,
+            surface,
+            text,
+            muted,
+            accent,
+            control: tone(if dark { 8 } else { 5 }),
+            field: if dark {
+                blend(surface, bg, 55)
+            } else {
+                rgb(255, 255, 255)
+            },
+            control_border: tone(17),
+            border: tone(if code { 19 } else { 11 }),
+            selection: tone(8),
+            tint: blend(surface, accent, 14),
+            on_accent: bg,
+            high_contrast: false,
+        }
+    }
+    pub fn secondary(self) -> u32 {
+        if self.high_contrast {
+            self.text
+        } else if self.text & 255 > self.bg & 255 {
+            rgb(114, 218, 204)
+        } else {
+            rgb(8, 111, 105)
+        }
+    }
+    pub fn warm(self) -> u32 {
+        if self.high_contrast {
+            self.text
+        } else if self.text & 255 > self.bg & 255 {
+            rgb(255, 188, 118)
+        } else {
+            rgb(160, 72, 14)
+        }
+    }
     fn read(dark: bool, style: config::InterfaceStyle) -> Self {
         unsafe {
             let mut contrast: HIGHCONTRASTW = std::mem::zeroed();
@@ -69,84 +128,18 @@ impl Theme {
                 };
             }
         }
-        let mut theme = if dark {
-            Self {
-                bg: rgb(32, 32, 32),
-                surface: rgb(43, 43, 43),
-                field: rgb(51, 51, 51),
-                control: rgb(55, 55, 55),
-                control_border: rgb(70, 70, 70),
-                selection: rgb(48, 48, 48),
-                text: rgb(255, 255, 255),
-                muted: rgb(195, 195, 195),
-                border: rgb(66, 66, 66),
-                accent: rgb(146, 185, 255),
-                tint: rgb(43, 62, 89),
-                on_accent: rgb(20, 37, 62),
-                high_contrast: false,
-            }
-        } else {
-            Self {
-                bg: rgb(243, 243, 243),
-                surface: rgb(255, 255, 255),
-                field: rgb(250, 250, 250),
-                control: rgb(255, 255, 255),
-                control_border: rgb(212, 212, 212),
-                selection: rgb(234, 234, 234),
-                text: rgb(26, 26, 26),
-                muted: rgb(96, 96, 96),
-                border: rgb(225, 225, 225),
-                accent: rgb(35, 95, 187),
-                tint: rgb(231, 238, 249),
-                on_accent: rgb(255, 255, 255),
-                high_contrast: false,
-            }
-        };
-        // One layout serves every material. A style only replaces these
-        // tokens, so cards, fields and buttons keep the same relationships.
-        let pick = |light: u32, dark_value: u32| if dark { dark_value } else { light };
-        let gray = |light: u32, dark_value: u32| {
-            let value = pick(light, dark_value);
-            rgb(value, value, value)
-        };
+        let config = interface::current();
+        let mut theme = Self::palette(dark, config.palette, config.skin);
         match style {
             config::InterfaceStyle::RefinedNative => {}
             config::InterfaceStyle::SoftSkeuomorphic => {
-                theme.bg = pick(rgb(239, 235, 228), rgb(35, 33, 31));
-                theme.surface = pick(rgb(250, 247, 242), rgb(46, 44, 41));
-                theme.field = pick(rgb(255, 253, 249), rgb(56, 53, 50));
-                theme.control = pick(rgb(255, 254, 251), rgb(62, 59, 55));
-                theme.border = pick(rgb(226, 219, 208), rgb(64, 60, 55));
-                theme.control_border = pick(rgb(209, 200, 187), rgb(26, 24, 22));
-                theme.selection = pick(rgb(238, 231, 220), rgb(66, 62, 56));
-                theme.text = pick(rgb(38, 33, 27), rgb(240, 236, 228));
-                theme.muted = pick(rgb(104, 94, 82), rgb(190, 182, 170));
+                theme.control = blend(theme.control, theme.text, 4);
+                theme.field = blend(theme.surface, theme.control, 46);
             }
             config::InterfaceStyle::LiquidGlass => {
-                theme.bg = gray(240, 28);
-                theme.surface = gray(250, 40);
-                theme.field = gray(255, 50);
-                theme.control = gray(254, 54);
-                // Hairlines become light rims once the fills turn translucent.
-                theme.control_border = gray(200, 112);
-                theme.border = gray(216, 92);
-                theme.selection = gray(234, 60);
-                theme.text = gray(26, 245);
-                theme.muted = gray(88, 196);
+                theme.control_border = blend(theme.surface, theme.text, 28);
+                theme.border = blend(theme.surface, theme.text, 20);
             }
-        }
-        use windows::UI::ViewManagement::{UIColorType, UISettings};
-        if let Ok(color) = UISettings::new().and_then(|ui| {
-            ui.GetColorValue(if dark {
-                UIColorType::AccentLight2
-            } else {
-                UIColorType::AccentDark1
-            })
-        }) {
-            theme.accent = rgb(color.R as u32, color.G as u32, color.B as u32);
-        }
-        if style == config::InterfaceStyle::SoftSkeuomorphic {
-            theme.accent = pick(rgb(170, 72, 26), rgb(240, 164, 112));
         }
         let luminance = |c: u32| {
             let c = c as f64 / 255.;
@@ -164,7 +157,7 @@ impl Theme {
         } else {
             rgb(255, 255, 255)
         };
-        theme.tint = if style == config::InterfaceStyle::RefinedNative {
+        theme.tint = if style != config::InterfaceStyle::LiquidGlass {
             blend(theme.surface, theme.accent, if dark { 18 } else { 10 })
         } else {
             blend(theme.selection, theme.accent, if dark { 10 } else { 6 })
@@ -181,6 +174,9 @@ pub(super) fn blend(base: u32, color: u32, percent: u32) -> u32 {
 pub(super) fn font_face() -> String {
     if let Some(face) = interface::font_override() {
         return face;
+    }
+    if interface::code() {
+        return "Consolas".into();
     }
     unsafe {
         let mut metrics: NONCLIENTMETRICSW = std::mem::zeroed();
@@ -241,6 +237,112 @@ pub(super) unsafe fn combo_text(hwnd: HWND, index: i32) -> String {
         String::from_utf16_lossy(&text[..count as usize])
     }
 }
+// Keep the native combo's selection, keyboard and accessibility semantics.
+// Pointer users can choose a visible segment without opening a second surface.
+unsafe fn segmented(hwnd: HWND) -> bool {
+    unsafe {
+        matches!(
+            GetDlgCtrlID(hwnd) as u16,
+            appearance_settings::PALETTE_CHOICE
+                | panel_settings::LAYOUT
+                | appearance_settings::NAVIGATION
+                | appearance_settings::CORNERS
+                | 501
+        )
+    }
+}
+
+unsafe fn draw_segments(hwnd: HWND, dc: HDC, bounds: RECT, dark: bool, dpi: i32) {
+    unsafe {
+        let count = SendMessageW(hwnd, CB_GETCOUNT, 0, 0) as i32;
+        if count <= 0 {
+            return;
+        }
+        let s = |n: i32| n * dpi / 96;
+        let selected = SendMessageW(hwnd, CB_GETCURSEL, 0, 0) as i32;
+        let t = Theme::new(dark);
+        let focus = GetFocus() == hwnd
+            && SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
+        rounded(
+            dc,
+            bounds,
+            t.field,
+            if focus { t.accent } else { t.border },
+            s(12),
+        );
+        let font = SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT;
+        let id = GetDlgCtrlID(hwnd) as u16;
+        for i in 0..count {
+            let left = i * bounds.right / count;
+            let mut area = rect(
+                left,
+                0,
+                (i + 1) * bounds.right / count - left,
+                bounds.bottom,
+            );
+            InflateRect(&mut area, -s(3), -s(3));
+            let active = selected == i;
+            if active {
+                rounded(
+                    dc,
+                    area,
+                    t.tint,
+                    if t.high_contrast { t.accent } else { t.tint },
+                    s(9),
+                );
+            }
+            let label = match (id, i) {
+                (501, 0) => tr("系统").to_owned(),
+                (panel_settings::LAYOUT, 0) => tr("左右").to_owned(),
+                (panel_settings::LAYOUT, 1) => tr("上下").to_owned(),
+                _ => combo_text(hwnd, i),
+            };
+            if id == appearance_settings::PALETTE_CHOICE {
+                area.left += s(4);
+                palette_sample(hwnd, dc, &mut area, i, dark);
+            }
+            text(
+                dc,
+                &label,
+                area,
+                font,
+                if active { t.accent } else { t.muted },
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+            );
+        }
+    }
+}
+unsafe fn palette_sample(hwnd: HWND, dc: HDC, label: &mut RECT, index: i32, dark: bool) {
+    unsafe {
+        if GetDlgCtrlID(hwnd) != appearance_settings::PALETTE_CHOICE as i32
+            || Theme::new(dark).high_contrast
+        {
+            return;
+        }
+        let palette = match index {
+            0 => config::Palette::Ink,
+            1 => config::Palette::Mist,
+            2 => config::Palette::Ember,
+            _ => return,
+        };
+        let sample = Theme::palette(dark, palette, interface::current().skin);
+        let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
+        let s = |n: i32| n * dpi / 96;
+        let side = s(13);
+        let y = (label.top + label.bottom - side) / 2;
+        for (i, tone) in [sample.bg, sample.accent].into_iter().enumerate() {
+            rounded(
+                dc,
+                rect(label.left + s(8) * i as i32, y, side, side),
+                tone,
+                sample.control_border,
+                side,
+            );
+        }
+        label.left += s(21);
+    }
+}
+
 pub(super) unsafe fn draw_combo(item: &DRAWITEMSTRUCT, dark: bool) {
     unsafe {
         let t = Theme::new(dark);
@@ -252,6 +354,7 @@ pub(super) unsafe fn draw_combo(item: &DRAWITEMSTRUCT, dark: bool) {
         );
         let mut r = item.rcItem;
         r.left += 8;
+        palette_sample(item.hwndItem, item.hDC, &mut r, item.itemID as i32, dark);
         text(
             item.hDC,
             &combo_text(item.hwndItem, item.itemID as i32),
@@ -295,45 +398,70 @@ unsafe extern "system" fn combo_proc(
                 let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
                 let s = |n| n * dpi / 96;
                 fill(dc, r, t.surface);
-                card(
-                    dc,
-                    r,
-                    t.field,
-                    if GetFocus() == hwnd {
-                        t.accent
-                    } else {
-                        t.control_border
-                    },
-                    s(6),
-                );
-                let mut label = r;
-                label.left += s(10);
-                label.right -= s(30);
-                let value = combo_text(hwnd, SendMessageW(hwnd, CB_GETCURSEL, 0, 0) as i32);
-                text(
-                    dc,
-                    &value,
-                    label,
-                    SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
-                    if IsWindowEnabled(hwnd) != 0 {
-                        t.text
-                    } else {
-                        t.muted
-                    },
-                    DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-                );
-                let pen = CreatePen(PS_SOLID, s(1).max(1), t.muted);
-                let old = SelectObject(dc, pen);
-                let x = r.right - s(20);
-                let y = r.bottom / 2 - s(2);
-                MoveToEx(dc, x, y, null_mut());
-                LineTo(dc, x + s(4), y + s(4));
-                LineTo(dc, x + s(8), y);
-                SelectObject(dc, old);
-                DeleteObject(pen);
+                if segmented(hwnd) {
+                    draw_segments(hwnd, dc, r, dark, dpi);
+                } else {
+                    card(
+                        dc,
+                        r,
+                        t.field,
+                        if GetFocus() == hwnd {
+                            t.accent
+                        } else {
+                            t.control_border
+                        },
+                        s(6),
+                    );
+                    let mut label = r;
+                    label.left += s(10);
+                    label.right -= s(30);
+                    let index = SendMessageW(hwnd, CB_GETCURSEL, 0, 0) as i32;
+                    let value = combo_text(hwnd, index);
+                    text(
+                        dc,
+                        &value,
+                        label,
+                        SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+                        if IsWindowEnabled(hwnd) != 0 {
+                            t.text
+                        } else {
+                            t.muted
+                        },
+                        DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                    );
+                    let pen = CreatePen(PS_SOLID, s(1).max(1), t.muted);
+                    let old = SelectObject(dc, pen);
+                    let x = r.right - s(20);
+                    let y = r.bottom / 2 - s(2);
+                    MoveToEx(dc, x, y, null_mut());
+                    LineTo(dc, x + s(4), y + s(4));
+                    LineTo(dc, x + s(8), y);
+                    SelectObject(dc, old);
+                    DeleteObject(pen);
+                }
                 drop(buffer);
                 if msg != WM_PRINTCLIENT {
                     EndPaint(hwnd, &ps);
+                }
+                return 0;
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if segmented(hwnd) => {
+                let mut bounds = RECT::default();
+                GetClientRect(hwnd, &mut bounds);
+                let x = l as i16 as i32;
+                let count = SendMessageW(hwnd, CB_GETCOUNT, 0, 0) as i32;
+                if count > 0 && (0..bounds.right).contains(&x) {
+                    let choice = x * count / bounds.right;
+                    SetFocus(hwnd);
+                    if SendMessageW(hwnd, CB_GETCURSEL, 0, 0) as i32 != choice {
+                        SendMessageW(hwnd, CB_SETCURSEL, choice as usize, 0);
+                        SendMessageW(
+                            GetParent(hwnd),
+                            WM_COMMAND,
+                            GetDlgCtrlID(hwnd) as usize | ((CBN_SELCHANGE as usize) << 16),
+                            hwnd as isize,
+                        );
+                    }
                 }
                 return 0;
             }
@@ -605,6 +733,28 @@ thread_local! {
     static STAGED_DCS: RefCell<Vec<HDC>> = const { RefCell::new(Vec::new()) };
 }
 impl PaintBuffer {
+    /// A device-independent surface retained for repeated preview blits.
+    pub unsafe fn offscreen(width: i32, height: i32) -> Option<Self> {
+        unsafe { Self::stage(null_mut(), rect(0, 0, width, height), None) }
+    }
+
+    pub unsafe fn copy_to(&self, dc: HDC, left: i32, top: i32) {
+        let r = self.bounds;
+        unsafe {
+            BitBlt(
+                dc,
+                left,
+                top,
+                r.right - r.left,
+                r.bottom - r.top,
+                self.dc,
+                r.left,
+                r.top,
+                SRCCOPY,
+            );
+        }
+    }
+
     pub unsafe fn new(destination: HDC, bounds: RECT) -> Option<Self> {
         unsafe {
             if GetObjectType(destination) == OBJ_MEMDC as u32 {
@@ -695,17 +845,9 @@ impl Drop for PaintBuffer {
                     (r.right - r.left) as usize,
                 );
             }
-            BitBlt(
-                self.destination,
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                self.dc,
-                r.left,
-                r.top,
-                SRCCOPY,
-            );
+            if !self.destination.is_null() {
+                self.copy_to(self.destination, r.left, r.top);
+            }
             SelectObject(self.dc, self.old);
             STAGED_DCS.with(|dcs| dcs.borrow_mut().retain(|&dc| dc != self.dc));
             DeleteObject(self.bitmap);

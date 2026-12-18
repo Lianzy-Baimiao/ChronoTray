@@ -9,8 +9,6 @@ if (-not $BinaryPath) {
 }
 if(-not (Test-Path -LiteralPath $BinaryPath)){throw 'Build the release executable first.'}
 $adapter=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_taskbar_adapter.dll'
-$popupHook=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_popup_hook.dll'
-if(-not(Test-Path -LiteralPath $popupHook)){throw 'Build the complete release workspace; the popup hook DLL is required.'}
 if(-not(Test-Path -LiteralPath $adapter)){throw 'Build the complete release workspace; the adapter DLL is required.'}
 $helper=Join-Path (Split-Path $BinaryPath -Parent) 'LiteTray.Compatibility.exe'
 if(-not(Test-Path -LiteralPath $helper)){throw 'Build the automatic compatibility helper with tools/Build-CompatibilityHelper.ps1 for this binary directory.'}
@@ -26,7 +24,6 @@ function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
 }
 Copy-BinaryIfChanged $BinaryPath (Join-Path $output 'LiteTray.exe')
 Copy-BinaryIfChanged $adapter (Join-Path $output 'litetray_taskbar_adapter.dll')
-Copy-BinaryIfChanged $popupHook (Join-Path $output 'litetray_popup_hook.dll')
 Copy-BinaryIfChanged $helper (Join-Path $output 'LiteTray.Compatibility.exe')
 $licenses = Join-Path (Split-Path $BinaryPath -Parent) 'Compatibility-Licenses'
 if (-not (Test-Path -LiteralPath (Join-Path $licenses 'components.json'))) {
@@ -59,10 +56,10 @@ function Add-ContentNamedDll([string]$Name) {
     }
     return $contentName
 }
-$contentDlls=@(Add-ContentNamedDll 'litetray_taskbar_adapter.dll'; Add-ContentNamedDll 'litetray_popup_hook.dll')
+$contentDlls=@(Add-ContentNamedDll 'litetray_taskbar_adapter.dll')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md') -Destination (Join-Path $output 'README.md')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'THIRD-PARTY-NOTICES.md') -Destination (Join-Path $output 'THIRD-PARTY-NOTICES.md')
-$documents=@('docs/implementation-plan.md','docs/progress.md','docs/taskbar-source-binding.md','docs/live-clock-acceptance.md','docs/images/panel-light.png','docs/images/panel-dark.png','docs/images/agenda-dark.png','docs/images/sounds-dark.png','crates/taskbar-adapter/ABI.md','crates/popup-hook/README.md')
+$documents=@('docs/implementation-plan.md','docs/progress.md','docs/taskbar-source-binding.md','docs/live-clock-acceptance.md','docs/images/panel-light.png','docs/images/panel-dark.png','docs/images/agenda-dark.png','docs/images/sounds-dark.png','crates/taskbar-adapter/ABI.md')
 $documents += @('docs/images/settings-light.png','docs/images/settings-style-dark.png')
 $documents += @('data/holidays/README.md','data/holidays/LICENSE')
 $documents += @('docs/images/panel-editor-dark.png')
@@ -80,8 +77,8 @@ $documents += @('README.en.md','CHANGELOG.md','docs/usage.md','docs/licensing.md
 $documents += @('docs/languages.md')
 $documents += @('LICENSE','NOTICE')
 $documents += @('docs/images/taskbar-5.12.0.png','docs/images/README.md')
-$documents += @('docs/images/calendar-5.17.1-zh-light.png','docs/images/calendar-5.17.1-zh-dark.png')
-$documents += @('docs/images/calendar-5.17.1-en-light.png','docs/images/calendar-5.17.1-en-dark.png')
+$documents += @('docs/images/calendar-5.19.0-zh-light.png','docs/images/calendar-5.19.0-zh-dark.png')
+$documents += @('docs/images/calendar-5.19.0-en-light.png','docs/images/calendar-5.19.0-en-dark.png')
 $documents += @('docs/compatibility.md','docs/windows11-compatibility-plan.md','docs/windows11-compatibility-research.md')
 $documents += @('docs/stability-5.13.1.md')
 $documents += @('docs/sandbox-compatibility.md','docs/compatibility-matrix.template.json')
@@ -113,14 +110,15 @@ $documents += @('docs/diagnostic-responsiveness-5.16.4.md')
 $documents += @('docs/explorer-safety-audit-2026-11-14.md')
 $documents += @('docs/explorer-recheck-5.16.5-2026-11-14.md')
 $documents += @('docs/explorer-recheck-5.16.6-2026-11-14.md')
-$documents += @('docs/images/appearance-5.17.1-zh-light.png','docs/images/appearance-5.17.1-zh-dark.png','docs/images/appearance-5.17.1-en-light.png','docs/images/appearance-5.17.1-en-dark.png')
-$documents += @('docs/images/compatibility-5.17.1-zh-light.png','docs/images/compatibility-5.17.1-zh-dark.png','docs/images/compatibility-5.17.1-en-light.png','docs/images/compatibility-5.17.1-en-dark.png')
+$documents += @('docs/images/appearance-5.19.0-zh-light.png','docs/images/appearance-5.19.0-zh-dark.png','docs/images/appearance-5.19.0-en-light.png','docs/images/appearance-5.19.0-en-dark.png')
+$documents += @('docs/images/compatibility-5.19.0-zh-light.png','docs/images/compatibility-5.19.0-zh-dark.png','docs/images/compatibility-5.19.0-en-light.png','docs/images/compatibility-5.19.0-en-dark.png')
+$documents += @('docs/images/modules-5.19.0-zh-light.png','docs/images/modules-5.19.0-zh-dark.png','docs/images/modules-5.19.0-en-light.png','docs/images/modules-5.19.0-en-dark.png')
 foreach($name in $documents){
     $destination=Join-Path $output $name
     [IO.Directory]::CreateDirectory((Split-Path $destination -Parent))|Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination $destination
 }
-$hashes=foreach($name in (@('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll','LiteTray.Compatibility.exe','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents+$licenseFiles)){
+$hashes=foreach($name in (@('LiteTray.exe','litetray_taskbar_adapter.dll','LiteTray.Compatibility.exe','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents+$licenseFiles)){
     $hash=Get-FileHash -LiteralPath (Join-Path $output $name) -Algorithm SHA256
     $hash.Hash.ToLowerInvariant()+'  '+$name
 }

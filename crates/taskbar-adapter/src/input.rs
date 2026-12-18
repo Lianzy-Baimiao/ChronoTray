@@ -35,11 +35,55 @@ struct HandlerTable {
     base: IUnknown_Vtbl,
     invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventKind {
+    Tap,
+    Key,
+    Wheel,
+    Press,
+    Release,
+    Cancel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gesture {
+    Idle,
+    LeftDown(u32),
+    Unconfirmed,
+    Consumed,
+}
+
+#[derive(Default)]
+struct ClickCounts {
+    pressed: u64,
+    captured: u64,
+    release_events: u64,
+    released: u64,
+    tapped: u64,
+    accepted: u64,
+    unconfirmed: u64,
+}
+thread_local! { static CLICKS: RefCell<ClickCounts> = RefCell::default(); }
+
+pub(crate) fn click_counts() -> serde_json::Value {
+    CLICKS.with_borrow(|counts| {
+        serde_json::json!({
+            "mouse_down": counts.pressed,
+            "mouse_captured": counts.captured,
+            "release_events": counts.release_events,
+            "mouse_up_inside": counts.released,
+            "tapped": counts.tapped,
+            "accepted": counts.accepted,
+            "unconfirmed": counts.unconfirmed,
+        })
+    })
+}
+
 #[repr(C)]
 struct Handler {
     table: &'static HandlerTable,
     refs: AtomicU32,
-    kind: Input,
+    kind: EventKind,
     context: Rc<Context>,
 }
 struct Context {
@@ -51,7 +95,7 @@ struct Context {
     island: HWND,
     publish: Box<dyn Fn(Activation) -> bool>,
     options: Options,
-    mute_gesture: Cell<bool>,
+    gesture: Cell<Gesture>,
 }
 /// Shared by every clock in one session. The busy flag prevents nested native
 /// events from publishing the same sequence while a callback pumps messages.
@@ -79,8 +123,8 @@ unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *
         *out = null_mut();
         let handler = &*(this as *const Handler);
         let expected = match handler.kind {
-            Input::Pointer => IID_TAPPED,
-            Input::Keyboard => IID_KEY,
+            EventKind::Tap => IID_TAPPED,
+            EventKind::Key => IID_KEY,
             _ => IID_POINTER,
         };
         if !guid_eq(*iid, IID_IUnknown) && !guid_eq(*iid, expected) {
@@ -142,7 +186,7 @@ static TABLE: HandlerTable = HandlerTable {
     },
     invoke,
 };
-fn handler(context: Rc<Context>, kind: Input) -> Result<Object, String> {
+fn handler(context: Rc<Context>, kind: EventKind) -> Result<Object, String> {
     LIVE_HANDLERS.fetch_add(1, Ordering::Relaxed);
     unsafe {
         Object::owned(
@@ -158,7 +202,7 @@ fn handler(context: Rc<Context>, kind: Input) -> Result<Object, String> {
 }
 unsafe fn dispatch(
     context: &Context,
-    kind: Input,
+    kind: EventKind,
     sender: *mut c_void,
     args: *mut c_void,
 ) -> Result<(), String> {
@@ -166,22 +210,30 @@ unsafe fn dispatch(
         let args = Object::query_borrowed(
             args,
             match kind {
-                Input::Pointer => &IID_ITappedRoutedEventArgs,
-                Input::Keyboard => &IID_IKeyRoutedEventArgs,
+                EventKind::Tap => &IID_ITappedRoutedEventArgs,
+                EventKind::Key => &IID_IKeyRoutedEventArgs,
                 _ => &IID_IPointerRoutedEventArgs,
             },
         )?;
-        let (handled, set_handled, input) = if kind == Input::Pointer {
+        let (handled, set_handled, input) = if kind == EventKind::Tap {
             let table = args.table::<ITappedRoutedEventArgs_Vtbl>();
-            // XAML may raise Tapped even when the preceding middle press was
-            // Handled. Consume that gesture before checking the calendar mode,
-            // so it cannot activate either our panel or the native calendar.
-            if context.mute_gesture.get() {
-                check((table.SetHandled)(args.raw(), true), "Consume middle tap")?;
+            CLICKS.with_borrow_mut(|counts| counts.tapped += 1);
+            // A missing reply does not prove that the receiver missed the
+            // release. Leave default handling available without sending twice.
+            if context.gesture.get() == Gesture::Unconfirmed {
                 return Ok(());
             }
-            (table.Handled, table.SetHandled, kind)
-        } else if kind == Input::Keyboard {
+            // A handled mouse release or middle press may still be followed
+            // by Tapped. Only the next press starts a new gesture.
+            if context.gesture.get() == Gesture::Consumed {
+                check(
+                    (table.SetHandled)(args.raw(), true),
+                    "Consume follow-up tap",
+                )?;
+                return Ok(());
+            }
+            (table.Handled, table.SetHandled, Input::Pointer)
+        } else if kind == EventKind::Key {
             let table = args.table::<IKeyRoutedEventArgs_Vtbl>();
             let mut key = VirtualKey(0);
             check((table.Key)(args.raw(), &mut key), "Key")?;
@@ -193,16 +245,27 @@ unsafe fn dispatch(
             if status.WasKeyDown {
                 return Ok(());
             }
-            (table.Handled, table.SetHandled, kind)
+            (table.Handled, table.SetHandled, Input::Keyboard)
         } else {
             let table = args.table::<IPointerRoutedEventArgs_Vtbl>();
-            if kind == Input::VolumeMute {
-                // This delegate observes every press on this clock. A new
-                // left/touch/pen press starts a different gesture, even when
-                // the previous middle press produced no Tapped event.
-                context.mute_gesture.set(false);
+            if kind == EventKind::Press {
+                context.gesture.set(Gesture::Idle);
             }
-            let Some(input) = pointer_input(&args, sender, kind)? else {
+            if kind == EventKind::Cancel {
+                if matches!(context.gesture.get(), Gesture::LeftDown(_)) {
+                    context.gesture.set(Gesture::Consumed);
+                }
+                return Ok(());
+            }
+            if kind == EventKind::Release {
+                CLICKS.with_borrow_mut(|counts| counts.release_events += 1);
+            }
+            let mut already = false;
+            check((table.Handled)(args.raw(), &mut already), "Pointer handled")?;
+            if already {
+                return Ok(());
+            }
+            let Some(input) = pointer_input(context, &args, sender, kind)? else {
                 return Ok(());
             };
             (table.Handled, table.SetHandled, input)
@@ -233,10 +296,32 @@ unsafe fn dispatch(
             input,
         };
         event.validate()?;
-        if (context.publish)(event) && context.active.get() {
-            context.sequence.value.set(sequence);
+        // The receiver may have committed this sequence even if the reply
+        // timed out. Gaps are valid, but reusing a number can stall all clocks.
+        context.sequence.value.set(sequence);
+        let accepted = (context.publish)(event) && context.active.get();
+        if input == Input::Pointer {
+            CLICKS.with_borrow_mut(|counts| {
+                if accepted {
+                    counts.accepted += 1;
+                } else {
+                    counts.unconfirmed += 1;
+                }
+            });
+            if context.active.get()
+                && (kind == EventKind::Release
+                    || matches!(context.gesture.get(), Gesture::LeftDown(_)))
+            {
+                context.gesture.set(if accepted {
+                    Gesture::Consumed
+                } else {
+                    Gesture::Unconfirmed
+                });
+            }
+        }
+        if accepted {
             if input == Input::VolumeMute {
-                context.mute_gesture.set(true);
+                context.gesture.set(Gesture::Consumed);
             }
             check(set_handled(args.raw(), true), "SetHandled")?;
         }
@@ -244,11 +329,22 @@ unsafe fn dispatch(
     }
 }
 unsafe fn pointer_input(
+    context: &Context,
     args: &Object,
     sender: *mut c_void,
-    kind: Input,
+    kind: EventKind,
 ) -> Result<Option<Input>, String> {
     unsafe {
+        let pressed = if kind == EventKind::Release {
+            let Gesture::LeftDown(id) = context.gesture.get() else {
+                return Ok(None);
+            };
+            // A release outside the clock must also invalidate a late tap.
+            context.gesture.set(Gesture::Consumed);
+            Some(id)
+        } else {
+            None
+        };
         let mut point = null_mut();
         let relative = Object::query_borrowed(sender, &IID_IUIElement)?;
         check(
@@ -289,7 +385,7 @@ unsafe fn pointer_input(
         )?;
         let properties = Object::owned(properties)?.query(&IID_IPointerPointProperties)?;
         let table = properties.table::<IPointerPointProperties_Vtbl>();
-        if matches!(kind, Input::VolumeWheel(_)) {
+        if kind == EventKind::Wheel {
             let (mut horizontal, mut delta) = (false, 0);
             check(
                 (table.IsHorizontalMouseWheel)(properties.raw(), &mut horizontal),
@@ -306,8 +402,84 @@ unsafe fn pointer_input(
                 (table.PointerUpdateKind)(properties.raw(), &mut update),
                 "Pointer update",
             )?;
-            Ok((update.0 == PointerUpdateKind::MiddleButtonPressed.0).then_some(Input::VolumeMute))
+            if kind == EventKind::Press && update.0 == PointerUpdateKind::MiddleButtonPressed.0 {
+                return Ok(Some(Input::VolumeMute));
+            }
+            // XAML can omit Tapped for an ordinary mouse click. Pair the
+            // actual press and release on this clock. Touch/pen retain their
+            // native tap recognition (including cancellation while scrolling).
+            let expected = if kind == EventKind::Press {
+                PointerUpdateKind::LeftButtonPressed
+            } else {
+                PointerUpdateKind::LeftButtonReleased
+            };
+            if !context.options.calendar || update.0 != expected.0 {
+                return Ok(None);
+            }
+            let mut device = null_mut();
+            let point_table = point.table::<IPointerPoint_Vtbl>();
+            check(
+                (point_table.PointerDevice)(point.raw(), &mut device),
+                "Pointer device",
+            )?;
+            let device = Object::owned(device)?.query(&IID_IPointerDevice)?;
+            let mut device_type = PointerDeviceType::Touch;
+            check(
+                (device.table::<IPointerDevice_Vtbl>().PointerDeviceType)(
+                    device.raw(),
+                    &mut device_type,
+                ),
+                "Pointer device type",
+            )?;
+            if device_type.0 != PointerDeviceType::Mouse.0 {
+                return Ok(None);
+            }
+            let mut id = 0;
+            check((point_table.PointerId)(point.raw(), &mut id), "Pointer id")?;
+            if kind == EventKind::Press {
+                CLICKS.with_borrow_mut(|counts| counts.pressed += 1);
+                context.gesture.set(Gesture::LeftDown(id));
+                // The enclosing IconView can capture the mouse when the press
+                // bubbles up. Keep the matching release on this clock even if
+                // the pointer moves. XAML ends capture on release or cancel.
+                if capture_mouse(&relative, args)? {
+                    CLICKS.with_borrow_mut(|counts| counts.captured += 1);
+                    check(
+                        (args.table::<IPointerRoutedEventArgs_Vtbl>().SetHandled)(args.raw(), true),
+                        "Clock mouse press",
+                    )?;
+                }
+                return Ok(None);
+            }
+            if pressed != Some(id) {
+                return Ok(None);
+            }
+            CLICKS.with_borrow_mut(|counts| counts.released += 1);
+            Ok(Some(Input::Pointer))
         }
+    }
+}
+fn capture_mouse(element: &Object, args: &Object) -> Result<bool, String> {
+    unsafe {
+        let mut pointer = null_mut();
+        check(
+            (args.table::<IPointerRoutedEventArgs_Vtbl>().Pointer)(args.raw(), &mut pointer),
+            "Clock pointer",
+        )?;
+        if pointer.is_null() {
+            return Ok(false);
+        }
+        let pointer = Object::owned(pointer)?;
+        let mut captured = false;
+        check(
+            (element.table::<IUIElement_Vtbl>().CapturePointer)(
+                element.raw(),
+                pointer.raw(),
+                &mut captured,
+            ),
+            "Capture clock pointer",
+        )?;
+        Ok(captured)
     }
 }
 fn guid_eq(a: GUID, b: GUID) -> bool {
@@ -422,8 +594,10 @@ pub struct Subscription {
     tap: Option<i64>,
     key: Option<i64>,
     wheel: Option<i64>,
-    middle: Option<i64>,
-    hit_area: RefCell<Option<crate::input_surface::Surface>>,
+    press: Option<i64>,
+    release: Option<i64>,
+    cancel: Option<i64>,
+    hit_area: RefCell<crate::input_surface::Surface>,
 }
 impl Subscription {
     pub fn prepare(
@@ -469,7 +643,7 @@ impl Subscription {
             island,
             publish: Box::new(publish),
             options,
-            mute_gesture: Cell::new(false),
+            gesture: Cell::new(Gesture::Idle),
         });
         let mut subscription = Self {
             element: element.query(&IID_IUIElement)?,
@@ -477,26 +651,31 @@ impl Subscription {
             tap: None,
             key: None,
             wheel: None,
-            middle: None,
-            hit_area: RefCell::new(crate::input_surface::Surface::prepare(element)?),
+            press: None,
+            release: None,
+            cancel: None,
+            hit_area: RefCell::new(crate::input_surface::Surface::prepare(
+                element,
+                options.calendar,
+            )?),
         };
         unsafe {
             let table = subscription.element.table::<IUIElement_Vtbl>();
-            let tap = handler(subscription.context.clone(), Input::Pointer)?;
+            let tap = handler(subscription.context.clone(), EventKind::Tap)?;
             let mut token = 0;
             check(
                 (table.Tapped)(subscription.element.raw(), tap.raw(), &mut token),
                 "Tapped subscription",
             )?;
             subscription.tap = Some(token);
-            let key = handler(subscription.context.clone(), Input::Keyboard)?;
+            let key = handler(subscription.context.clone(), EventKind::Key)?;
             check(
                 (table.KeyDown)(subscription.element.raw(), key.raw(), &mut token),
                 "KeyDown subscription",
             )?;
             subscription.key = Some(token);
             if options.volume_scroll {
-                let delegate = handler(subscription.context.clone(), Input::VolumeWheel(0))?;
+                let delegate = handler(subscription.context.clone(), EventKind::Wheel)?;
                 check(
                     (table.PointerWheelChanged)(
                         subscription.element.raw(),
@@ -507,13 +686,34 @@ impl Subscription {
                 )?;
                 subscription.wheel = Some(token);
             }
-            if options.volume_mute {
-                let delegate = handler(subscription.context.clone(), Input::VolumeMute)?;
-                check(
-                    (table.PointerPressed)(subscription.element.raw(), delegate.raw(), &mut token),
-                    "Middle subscription",
-                )?;
-                subscription.middle = Some(token);
+            for (enabled, kind, subscribe, token_slot) in [
+                (
+                    options.volume_mute || options.calendar,
+                    EventKind::Press,
+                    table.PointerPressed,
+                    &mut subscription.press,
+                ),
+                (
+                    options.calendar,
+                    EventKind::Release,
+                    table.PointerReleased,
+                    &mut subscription.release,
+                ),
+                (
+                    options.calendar,
+                    EventKind::Cancel,
+                    table.PointerCanceled,
+                    &mut subscription.cancel,
+                ),
+            ] {
+                if enabled {
+                    let delegate = handler(subscription.context.clone(), kind)?;
+                    check(
+                        subscribe(subscription.element.raw(), delegate.raw(), &mut token),
+                        "Clock pointer subscription",
+                    )?;
+                    *token_slot = Some(token);
+                }
             }
         }
         Ok(subscription)
@@ -522,9 +722,7 @@ impl Subscription {
         if self.tap.is_none() || self.key.is_none() {
             return Err("点击订阅已解除或不完整".into());
         }
-        if let Some(surface) = self.hit_area.borrow_mut().as_mut() {
-            surface.activate()?;
-        }
+        self.hit_area.borrow_mut().activate()?;
         self.context.active.set(true);
         Ok(())
     }
@@ -535,7 +733,7 @@ impl Subscription {
         self.suspend();
         // Temporary suspension during tray refresh must preserve the in-flight
         // gesture. Only a full detach or the next press ends its lifetime.
-        self.context.mute_gesture.set(false);
+        self.context.gesture.set(Gesture::Idle);
         let mut errors = Vec::new();
         unsafe {
             let table = self.element.table::<IUIElement_Vtbl>();
@@ -564,9 +762,19 @@ impl Subscription {
                     "Remove wheel handler",
                 ),
                 (
-                    &mut self.middle,
+                    &mut self.press,
                     table.RemovePointerPressed,
-                    "Remove middle handler",
+                    "Remove press handler",
+                ),
+                (
+                    &mut self.release,
+                    table.RemovePointerReleased,
+                    "Remove release handler",
+                ),
+                (
+                    &mut self.cancel,
+                    table.RemovePointerCanceled,
+                    "Remove cancel handler",
                 ),
             ] {
                 if let Some(value) = *token {
@@ -577,9 +785,7 @@ impl Subscription {
                 }
             }
         }
-        if let Some(surface) = self.hit_area.borrow_mut().as_mut()
-            && let Err(e) = surface.restore()
-        {
+        if let Err(e) = self.hit_area.borrow_mut().restore() {
             errors.push(e);
         }
         if errors.is_empty() {
@@ -627,7 +833,7 @@ impl Probe {
 impl Subscription {
     pub(crate) fn probe(&self) -> Result<Probe, String> {
         Ok(Probe {
-            handler: handler(self.context.clone(), Input::Pointer)?,
+            handler: handler(self.context.clone(), EventKind::Tap)?,
             element: self.element.query(&IID_IUIElement)?,
             args: crate::preview::activate("Windows.UI.Xaml.Input.TappedRoutedEventArgs")?
                 .query(&IID_ITappedRoutedEventArgs)?,
@@ -676,7 +882,7 @@ pub(crate) fn self_test(
         },
     )?;
     subscription.activate()?;
-    let tap = handler(subscription.context.clone(), Input::Pointer)?;
+    let tap = handler(subscription.context.clone(), EventKind::Tap)?;
     let args = crate::preview::activate("Windows.UI.Xaml.Input.TappedRoutedEventArgs")?
         .query(&IID_ITappedRoutedEventArgs)?;
     unsafe {
@@ -711,12 +917,24 @@ pub(crate) fn self_test(
     }
     drop(tap);
     drop(subscription);
-    let mut rejected =
-        Subscription::prepare(element, island, owner.clone(), 1, Sequence::new(), |_| {
-            false
-        })?;
+    // The receiver can accept a message whose synchronous reply times out.
+    let gate = RefCell::new(litetray_adapter_protocol::activation::Gate::new(
+        owner.clone(),
+        vec![(1, island as u64)],
+    )?);
+    let mut rejected = Subscription::prepare(
+        element,
+        island,
+        owner.clone(),
+        1,
+        Sequence::new(),
+        move |event| {
+            let bytes = serde_json::to_vec(&event).unwrap();
+            gate.borrow_mut().accept(&bytes).is_ok() && event.sequence > 1
+        },
+    )?;
     rejected.activate()?;
-    let tap = handler(rejected.context.clone(), Input::Pointer)?;
+    let tap = handler(rejected.context.clone(), EventKind::Tap)?;
     unsafe {
         check(
             (args.table::<ITappedRoutedEventArgs_Vtbl>().SetHandled)(args.raw(), false),
@@ -731,8 +949,11 @@ pub(crate) fn self_test(
             (args.table::<ITappedRoutedEventArgs_Vtbl>().Handled)(args.raw(), &mut handled),
             "Rejected Handled",
         )?;
-        if handled || rejected.context.sequence.value.get() != 0 {
-            return Err("发布失败不应吞掉输入或递增序号".into());
+        if handled {
+            return Err("发布失败不应吞掉输入".into());
+        }
+        if !rejected.probe()?.invoke()? {
+            return Err("回执超时后，下一次时钟单击被当成重复消息".into());
         }
     }
     rejected.detach()?;
@@ -768,14 +989,29 @@ pub(crate) fn self_test(
             return Err("准备阶段不能消费输入".into());
         }
         sub.activate()?;
-        if sub.wheel.is_none() || sub.middle.is_none() || probe.invoke()? != calendar {
+        if sub.wheel.is_none()
+            || sub.press.is_none()
+            || sub.release.is_some() != calendar
+            || sub.cancel.is_some() != calendar
+            || probe.invoke()? != calendar
+        {
             return Err("音量订阅未生效或影响系统日历选项".into());
         }
-        for kind in [Input::VolumeWheel(0), Input::VolumeMute] {
+        for kind in [
+            EventKind::Wheel,
+            EventKind::Press,
+            EventKind::Release,
+            EventKind::Cancel,
+        ] {
             handler(sub.context.clone(), kind)?.query(&IID_POINTER)?;
         }
         sub.detach()?;
-        if sub.wheel.is_some() || sub.middle.is_some() || probe.invoke()? {
+        if sub.wheel.is_some()
+            || sub.press.is_some()
+            || sub.release.is_some()
+            || sub.cancel.is_some()
+            || probe.invoke()?
+        {
             return Err("音量订阅未完全解除".into());
         }
     }
@@ -788,9 +1024,12 @@ pub(crate) fn self_test(
         "xaml_input_detach_suppresses_callback",
         "xaml_input_repeated_subscription_cleanup",
         "xaml_input_rejected_delivery_preserves_default",
+        "xaml_input_lost_ack_does_not_block_next_click",
         "xaml_volume_subscriptions_respect_system_calendar",
         "xaml_volume_delegates_release_on_stop",
         "xaml_middle_gesture_does_not_open_calendar",
+        "xaml_mouse_release_toggles_once_with_or_without_tapped",
+        "xaml_cancelled_mouse_and_outside_release_ignore_late_tap",
     ])
 }
 

@@ -51,15 +51,15 @@ impl State {
     }
 }
 impl App {
-    pub(super) unsafe fn location_controls(&mut self, total: i32) {
+    pub(super) unsafe fn location_controls(&mut self, x: i32, total: i32) {
         unsafe {
             self.control(
                 "EDIT",
                 &self.location.query.clone(),
                 QUERY,
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                224,
-                128,
+                x,
+                142,
                 total - 236,
                 30,
             );
@@ -71,12 +71,13 @@ impl App {
                 wide(tr("输入城市名、区县名或拼音")).as_ptr() as isize,
             );
             SetWindowSubclass(self.field(QUERY), Some(search_edit_proc), 23, 0);
-            self.button("搜索城市", SEARCH, 224 + total - 220, 126, 100);
-            self.button("获取当地", NEARBY, 224 + total - 108, 126, 108);
-            self.combo(&[""], 0, CHOICE, 224, 173, total);
+            self.button("搜索城市", SEARCH, x + total - 220, 140, 100);
+            self.button("获取当地", NEARBY, x + total - 108, 140, 108);
+            self.combo(&[""], 0, CHOICE, x, 188, total);
             SendMessageW(self.field(CHOICE), CB_SETMINVISIBLE, 8, 0);
-            let message = self.control("STATIC", "", MESSAGE, SS_LEFT as u32, 224, 213, total, 44);
+            let message = self.control("STATIC", "", MESSAGE, SS_LEFT as u32, x, 228, total, 44);
             SetPropW(message, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            widgets::caption_font(message, self.dpi);
             self.sync_location_controls();
         }
     }
@@ -95,7 +96,8 @@ impl App {
                 combo,
                 CB_ADDSTRING,
                 0,
-                wide(&format!("当前位置：{}", self.draft.weather.city)).as_ptr() as isize,
+                wide(&format!("{} · {}", tr("当前城市"), self.draft.weather.city)).as_ptr()
+                    as isize,
             );
             let mut selected = 0;
             for (index, place) in self.location.results.iter().enumerate() {
@@ -119,7 +121,7 @@ impl App {
             set_text(
                 self.field(MESSAGE),
                 if self.location.message.is_empty() {
-                    "搜索由 Open-Meteo / GeoNames 提供，无需填写经纬度。\r\n获取当地按公网 IP 定位，可能受代理或 VPN 影响。"
+                    "Open-Meteo / GeoNames · 公网 IP 定位可能受代理或 VPN 影响。"
                 } else {
                     &self.location.message
                 },
@@ -217,6 +219,9 @@ impl App {
             self.draft.weather.city = place.name.clone();
             self.draft.weather.latitude = place.latitude;
             self.draft.weather.longitude = place.longitude;
+            unsafe {
+                self.sync_draft_actions(false);
+            }
             self.location.message = if place.source == "Open-Meteo / GeoNames" {
                 "位置已更新，经纬度已自动填写。\r\nOpen-Meteo / GeoNames · 点击“保存设置”生效。"
                     .into()

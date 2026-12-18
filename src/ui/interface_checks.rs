@@ -143,6 +143,61 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
 
         SendMessageW(style, BM_CLICK, 0, 0);
         dispatch_appearance(hwnd);
+        let code = STATE.with(|state| {
+            state
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .field(appearance_settings::CODE)
+        });
+        SendMessageW(code, BM_CLICK, 0, 0);
+        dispatch_appearance(hwnd);
+        for (id, index) in [
+            (appearance_settings::PALETTE_CHOICE, 2),
+            (appearance_settings::NAVIGATION, 1),
+            (panel_settings::LAYOUT, 1),
+        ] {
+            if id == panel_settings::LAYOUT {
+                STATE.with(|state| {
+                    let mut state = state.borrow_mut();
+                    let app = state.as_mut().unwrap();
+                    assert!(app.field(id).is_null());
+                    app.command(NAV + settings::PANEL as u16);
+                });
+            }
+            let combo = STATE.with(|state| state.borrow().as_ref().unwrap().field(id));
+            let mut bounds = RECT::default();
+            GetClientRect(combo, &mut bounds);
+            let count = SendMessageW(combo, CB_GETCOUNT, 0, 0);
+            let x = (2 * index + 1) * bounds.right as isize / (2 * count);
+            let point = x | ((bounds.bottom as isize / 2) << 16);
+            SendMessageW(combo, WM_LBUTTONDOWN, 1, point);
+            SendMessageW(combo, WM_LBUTTONUP, 0, point);
+            assert_eq!(SendMessageW(combo, CB_GETCURSEL, 0, 0), index);
+            assert_eq!(SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0), 0);
+            dispatch_appearance(hwnd);
+        }
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            let app = state.as_mut().unwrap();
+            app.command(NAV + PAGE as u16);
+            app.apply_interface_preview();
+        });
+        let mut bounds: RECT = std::mem::zeroed();
+        GetClientRect(calendar, &mut bounds);
+        assert!(bounds.bottom > bounds.right);
+        let mut form: RECT = std::mem::zeroed();
+        GetWindowRect(editor, &mut form);
+        MapWindowPoints(null_mut(), calendar, (&mut form as *mut RECT).cast(), 2);
+        let mut date: RECT = std::mem::zeroed();
+        GetWindowRect(GetDlgItem(calendar, 1041), &mut date);
+        MapWindowPoints(null_mut(), calendar, (&mut date as *mut RECT).cast(), 2);
+        assert!(
+            date.bottom <= form.top
+                && form.bottom <= bounds.bottom
+                && form.left >= 0
+                && form.right <= bounds.right
+        );
         let (font, size, corners, transparency, clarity) = STATE.with(|state| {
             let state = state.borrow();
             let app = state.as_ref().unwrap();
@@ -194,6 +249,11 @@ fn native_appearance_controls_preview_preserve_clock_and_discard_the_draft() {
                 card_clarity: 35,
                 font_family: Some("Segoe UI".into()),
                 font_size: 20,
+                skin: config::Skin::Code,
+                palette: config::Palette::Ember,
+                calendar_layout: config::CalendarLayout::Stacked,
+                navigation: config::Navigation::Top,
+                panel_content: config::PanelContent::default(),
             };
             assert_eq!(app.draft.interface, expected);
             assert_eq!(interface::current(), expected);
@@ -366,6 +426,12 @@ fn slider_preview_keeps_native_controls_and_keyboard_navigation_alive() {
         app.render();
         let slider = app.field(TRANSPARENCY);
         let clarity = app.field(CLARITY);
+        let label = GetWindow(clarity, GW_HWNDPREV);
+        assert!(window_text(label).contains("35%"));
+        ShowWindow(label, SW_HIDE);
+        app.update_interface_controls();
+        assert_eq!(GetWindowLongW(label, GWL_STYLE) as u32 & WS_VISIBLE, 0);
+        ShowWindow(label, SW_SHOWNA);
         SendMessageW(slider, WM_KEYDOWN, VK_RIGHT as usize, 0);
         app.interface_input_changed(true);
         assert_eq!(app.draft.interface.transparency, 61);
@@ -397,6 +463,16 @@ fn restoring_interface_defaults_moves_every_control_and_survives_leaving_the_pag
             96,
             &std::env::temp_dir().join("litetray-interface-reset-unused.json"),
         );
+        let mut panel = config::PanelContent::default();
+        panel.0.swap(0, 1);
+        panel.0[2].visible = false;
+        let defaults = InterfaceConfig {
+            calendar_layout: config::CalendarLayout::Stacked,
+            panel_content: panel,
+            ..Default::default()
+        };
+        app.draft.interface = defaults.clone();
+        app.recreate_resources();
         app.page = PAGE;
         app.render();
         let hwnd = app.hwnd;
@@ -419,7 +495,6 @@ fn restoring_interface_defaults_moves_every_control_and_survives_leaving_the_pag
             STATE.with(|state| {
                 let state = state.borrow();
                 let app = state.as_ref().unwrap();
-                let defaults = InterfaceConfig::default();
                 assert_eq!(app.page, PAGE, "{context}");
                 assert_eq!(app.draft.interface, defaults, "{context}");
                 assert_eq!(app.draft.appearance, Appearance::System, "{context}");
@@ -524,6 +599,7 @@ fn restoring_interface_defaults_moves_every_control_and_survives_leaving_the_pag
                     card_clarity: 90,
                     font_family: Some("Segoe UI".into()),
                     font_size: InterfaceConfig::MAX_FONT_SIZE,
+                    ..defaults.clone()
                 }
             );
             assert_eq!(app.dark(), !system);

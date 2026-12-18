@@ -9,9 +9,13 @@ enum NodeKind {
     Args,
     Point,
     Properties,
+    Device,
 }
 struct Event {
     update: PointerUpdateKind,
+    id: u32,
+    device: PointerDeviceType,
+    x: f32,
     handled: Cell<bool>,
 }
 #[repr(C)]
@@ -36,6 +40,7 @@ unsafe extern "system" fn query_node(
             NodeKind::Args => IID_IPointerRoutedEventArgs,
             NodeKind::Point => IID_IPointerPoint,
             NodeKind::Properties => IID_IPointerPointProperties,
+            NodeKind::Device => IID_IPointerDevice,
         };
         if !guid_eq(*iid, expected)
             && !guid_eq(*iid, IID_IUnknown)
@@ -114,12 +119,49 @@ unsafe extern "system" fn current(this: *mut c_void, _: *mut c_void, out: *mut *
     }
     S_OK
 }
-unsafe extern "system" fn position(_: *mut c_void, out: *mut Point) -> i32 {
+// A replay has no live OS pointer to capture. Exercise the fallback route.
+unsafe extern "system" fn no_pointer(_: *mut c_void, out: *mut *mut c_void) -> i32 {
+    unsafe { *out = null_mut() };
+    S_OK
+}
+unsafe extern "system" fn position(this: *mut c_void, out: *mut Point) -> i32 {
     unsafe {
-        *out = Point { X: 1., Y: 1. };
+        *out = Point {
+            X: (&*(this as *const Node)).event.x,
+            Y: 1.,
+        };
     }
     S_OK
 }
+unsafe extern "system" fn device(this: *mut c_void, out: *mut *mut c_void) -> i32 {
+    unsafe {
+        *out = node(NodeKind::Device, (*(this as *const Node)).event.clone());
+    }
+    S_OK
+}
+unsafe extern "system" fn device_type(this: *mut c_void, out: *mut PointerDeviceType) -> i32 {
+    unsafe {
+        *out = (&*(this as *const Node)).event.device;
+    }
+    S_OK
+}
+unsafe extern "system" fn pointer_id(this: *mut c_void, out: *mut u32) -> i32 {
+    unsafe {
+        *out = (&*(this as *const Node)).event.id;
+    }
+    S_OK
+}
+#[repr(C)]
+struct DeviceTable {
+    base: IInspectable_Vtbl,
+    device_type: unsafe extern "system" fn(*mut c_void, *mut PointerDeviceType) -> i32,
+    unused: [usize; 5],
+}
+static DEVICE: DeviceTable = DeviceTable {
+    base: BASE,
+    device_type,
+    unused: [0; 5],
+};
 unsafe extern "system" fn properties(this: *mut c_void, out: *mut *mut c_void) -> i32 {
     unsafe {
         *out = node(NodeKind::Properties, (*(this as *const Node)).event.clone());
@@ -135,7 +177,7 @@ unsafe extern "system" fn update(this: *mut c_void, out: *mut PointerUpdateKind)
 #[repr(C)]
 struct ArgsTable {
     base: IInspectable_Vtbl,
-    pointer: usize,
+    pointer: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
     modifiers: usize,
     handled: unsafe extern "system" fn(*mut c_void, *mut bool) -> i32,
     set_handled: unsafe extern "system" fn(*mut c_void, bool) -> i32,
@@ -145,9 +187,11 @@ struct ArgsTable {
 #[repr(C)]
 struct PointTable {
     base: IInspectable_Vtbl,
-    device: usize,
+    device: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
     position: unsafe extern "system" fn(*mut c_void, *mut Point) -> i32,
-    unused: [usize; 5],
+    raw: usize,
+    id: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32,
+    unused: [usize; 3],
     properties: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
 }
 #[repr(C)]
@@ -159,7 +203,7 @@ struct PropertiesTable {
 }
 static ARGS: ArgsTable = ArgsTable {
     base: BASE,
-    pointer: 0,
+    pointer: no_pointer,
     modifiers: 0,
     handled,
     set_handled,
@@ -168,9 +212,11 @@ static ARGS: ArgsTable = ArgsTable {
 };
 static POINT: PointTable = PointTable {
     base: BASE,
-    device: 0,
+    device,
     position,
-    unused: [0; 5],
+    raw: 0,
+    id: pointer_id,
+    unused: [0; 3],
     properties,
 };
 static PROPERTIES: PropertiesTable = PropertiesTable {
@@ -184,6 +230,7 @@ fn node(kind: NodeKind, event: Rc<Event>) -> *mut c_void {
         NodeKind::Args => &ARGS as *const _ as _,
         NodeKind::Point => &POINT as *const _ as _,
         NodeKind::Properties => &PROPERTIES as *const _ as _,
+        NodeKind::Device => &DEVICE as *const _ as _,
     };
     Box::into_raw(Box::new(Node {
         table,
@@ -196,11 +243,25 @@ fn node(kind: NodeKind, event: Rc<Event>) -> *mut c_void {
 fn pointer(
     sub: &Subscription,
     element: &Object,
-    kind: Input,
+    kind: EventKind,
     update: PointerUpdateKind,
+) -> Result<bool, String> {
+    pointer_at(sub, element, kind, update, 42, PointerDeviceType::Mouse, 1.)
+}
+fn pointer_at(
+    sub: &Subscription,
+    element: &Object,
+    kind: EventKind,
+    update: PointerUpdateKind,
+    id: u32,
+    device: PointerDeviceType,
+    x: f32,
 ) -> Result<bool, String> {
     let event = Rc::new(Event {
         update,
+        id,
+        device,
+        x,
         handled: Cell::new(false),
     });
     let args = unsafe { Object::owned(node(NodeKind::Args, event.clone()))? };
@@ -224,6 +285,11 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
         offset_of!(IPointerRoutedEventArgs_Vtbl, GetCurrentPoint)
     );
     assert_eq!(size_of::<PointTable>(), size_of::<IPointerPoint_Vtbl>());
+    assert_eq!(size_of::<DeviceTable>(), size_of::<IPointerDevice_Vtbl>());
+    assert_eq!(
+        offset_of!(PointTable, id),
+        offset_of!(IPointerPoint_Vtbl, PointerId)
+    );
     assert_eq!(
         offset_of!(PointTable, properties),
         offset_of!(IPointerPoint_Vtbl, Properties)
@@ -241,6 +307,8 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
         let seen = events.clone();
         let accepting = Rc::new(Cell::new(true));
         let accepted = accepting.clone();
+        let reply = Rc::new(Cell::new(true));
+        let acknowledged = reply.clone();
         let sub = Subscription::prepare_with_options(
             element,
             island,
@@ -257,17 +325,88 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
                     return false;
                 }
                 seen.borrow_mut().push(event.input);
-                true
+                acknowledged.get()
             },
         )?;
         sub.activate()?;
         let tap = sub.probe()?;
+        let down = PointerUpdateKind::LeftButtonPressed;
+        let up = PointerUpdateKind::LeftButtonReleased;
+        let press = || pointer(&sub, element, EventKind::Press, down);
+        let release = || pointer(&sub, element, EventKind::Release, up);
+        let expected = if calendar {
+            vec![Input::Pointer]
+        } else {
+            vec![]
+        };
+        for follow_up in [false, true, false, true] {
+            events.borrow_mut().clear();
+            if press()? || release()? != calendar || *events.borrow() != expected {
+                return Err("时钟左键在内部按下和松开，缺少 Tapped 时单击丢失".into());
+            }
+            if follow_up && (tap.invoke()? != calendar || *events.borrow() != expected) {
+                return Err("时钟松手后又重复展开日历".into());
+            }
+        }
+        events.borrow_mut().clear();
+        reply.set(false);
+        press()?;
+        if release()? {
+            return Err("没有回执的松手不应标为已处理".into());
+        }
+        reply.set(true);
+        if tap.invoke()? || *events.borrow() != expected {
+            return Err("松手回执丢失时，Tapped 重复发布同一次点击".into());
+        }
+        events.borrow_mut().clear();
+        press()?;
+        pointer(&sub, element, EventKind::Cancel, PointerUpdateKind::Other)?;
+        if release()? || !events.borrow().is_empty() {
+            return Err("取消指针操作后仍然展开日历".into());
+        }
+        if tap.invoke()? != calendar || !events.borrow().is_empty() {
+            return Err("取消鼠标点击后的迟到 Tapped 触发日历".into());
+        }
+        for (id, x) in [(43, 1.), (42, -1.)] {
+            press()?;
+            if pointer_at(
+                &sub,
+                element,
+                EventKind::Release,
+                up,
+                id,
+                PointerDeviceType::Mouse,
+                x,
+            )? || release()?
+                || !events.borrow().is_empty()
+            {
+                return Err("错误指针或区域外松手触发日历".into());
+            }
+            if tap.invoke()? != calendar || !events.borrow().is_empty() {
+                return Err("无效松手后的迟到 Tapped 触发日历".into());
+            }
+        }
+        for device in [PointerDeviceType::Touch, PointerDeviceType::Pen] {
+            events.borrow_mut().clear();
+            if pointer_at(&sub, element, EventKind::Press, down, 42, device, 1.)?
+                || pointer_at(&sub, element, EventKind::Release, up, 42, device, 1.)?
+                || tap.invoke()? != calendar
+                || *events.borrow() != expected
+            {
+                return Err("触摸或笔未按系统手势处理".into());
+            }
+        }
+        events.borrow_mut().clear();
+        press()?;
+        if tap.invoke()? != calendar || release()? || *events.borrow() != expected {
+            return Err("时钟先收到 Tapped 后松手时重复处理".into());
+        }
         for _ in 0..10 {
             events.borrow_mut().clear();
             if !pointer(
                 &sub,
                 element,
-                Input::VolumeMute,
+                EventKind::Press,
                 PointerUpdateKind::MiddleButtonPressed,
             )? || *events.borrow() != vec![Input::VolumeMute]
             {
@@ -293,10 +432,10 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
                 pointer(
                     &sub,
                     element,
-                    Input::VolumeMute,
+                    EventKind::Press,
                     PointerUpdateKind::MiddleButtonPressed,
                 )?;
-                if pointer(&sub, element, Input::VolumeMute, primary)? {
+                if pointer(&sub, element, EventKind::Press, primary)? {
                     return Err("中键回归：左键／触摸按下被错误消费".into());
                 }
                 if tap.invoke()? != calendar {
@@ -319,7 +458,7 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
         if pointer(
             &sub,
             element,
-            Input::VolumeMute,
+            EventKind::Press,
             PointerUpdateKind::MiddleButtonPressed,
         )? || tap.invoke()?
             || !events.borrow().is_empty()
@@ -330,7 +469,7 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
         pointer(
             &sub,
             element,
-            Input::VolumeMute,
+            EventKind::Press,
             PointerUpdateKind::MiddleButtonPressed,
         )?;
         sub.suspend();
@@ -349,7 +488,7 @@ pub(super) fn run(element: &Object, island: HWND, owner: Owner) -> Result<(), St
         pointer(
             &sub,
             element,
-            Input::VolumeMute,
+            EventKind::Press,
             PointerUpdateKind::LeftButtonPressed,
         )?;
         if tap.invoke()? != calendar {

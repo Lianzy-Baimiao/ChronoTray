@@ -1,7 +1,7 @@
 //! A single draft controls the settings shell and the click flyout. Preview
 //! does not write the profile; Save and discard use the normal transaction.
 use super::*;
-use config::{CornerStyle, InterfaceConfig, InterfaceStyle};
+use config::{CornerStyle, InterfaceConfig, InterfaceStyle, Navigation, Palette as Scheme, Skin};
 
 pub(super) const PAGE: usize = 13;
 pub(super) const FIRST_STYLE: u16 = 550;
@@ -15,20 +15,23 @@ pub(super) const RESET: u16 = 559;
 const TRANSPARENCY_LABEL: u16 = 560;
 const CLARITY_LABEL: u16 = 561;
 const EFFECT_STATUS: u16 = 562;
+pub(super) const STANDARD: u16 = 563;
+pub(super) const CODE: u16 = 564;
+pub(super) const PALETTE_CHOICE: u16 = 565;
+pub(super) const NAVIGATION: u16 = 567;
 pub(super) const PREVIEW_TIMER: usize = 87;
 // TBM_GETPOS is WM_USER itself; Windows metadata omits zero-offset messages.
 pub(super) const TBM_GETPOS: u32 = WM_USER;
-const STYLE_CARD_HEIGHT: i32 = 104;
+const STYLE_CARD_HEIGHT: i32 = 46;
 const ROW: i32 = 40;
 
-/// Draws one style choice as a miniature of that material in its own
-/// palette, so the three cards can be compared before any is applied.
 pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool {
     unsafe {
-        let Some(style) = (item.CtlID as usize)
+        let style = (item.CtlID as usize)
             .checked_sub(FIRST_STYLE as usize)
-            .and_then(|index| InterfaceStyle::ALL.get(index).copied())
-        else {
+            .and_then(|index| InterfaceStyle::ALL.get(index).copied());
+        let id = item.CtlID as u16;
+        if style.is_none() && !matches!(id, STANDARD | CODE) {
             return false;
         };
         let t = design::Theme::new(dark);
@@ -41,124 +44,43 @@ pub(super) unsafe fn draw_style_card(item: &DRAWITEMSTRUCT, dark: bool) -> bool 
         let focus = item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT) == ODS_FOCUS;
         let r = item.rcItem;
         design::fill(item.hDC, r, t.surface);
-        let face = if pressed || hover { t.tint } else { t.control };
+        let face = if pressed || hover || selected {
+            t.tint
+        } else {
+            t.field
+        };
         let outline = if selected || focus {
             t.accent
         } else {
             t.control_border
         };
         design::rounded(item.hDC, r, face, outline, s(12));
-        if selected && !t.high_contrast {
-            // A two-pixel ring reads as chosen without recoloring the card.
-            let mut inner = r;
-            InflateRect(&mut inner, -1, -1);
-            design::rounded(item.hDC, inner, face, t.accent, s(12) - 2);
-        }
 
-        // Miniature: backdrop, a navigation rail and one card with content.
-        let m = design::Theme::for_style(dark, style);
-        let glass = style == InterfaceStyle::LiquidGlass && !m.high_contrast;
-        let mini = design::rect(
-            r.left + s(10),
-            r.top + s(10),
-            r.right - r.left - s(20),
-            s(44),
-        );
-        let backdrop = if glass {
-            design::blend(m.bg, m.accent, if dark { 22 } else { 14 })
-        } else {
-            m.bg
-        };
-        design::rounded(item.hDC, mini, backdrop, m.border, s(8));
-        for line in 0..3 {
-            let color = if line == 0 { m.accent } else { m.border };
-            design::rounded(
+        let label = window_text(item.hwndItem);
+        let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
+        let mut bounds = r;
+        if style.is_none() {
+            let glyph = if id == CODE { "\u{e943}" } else { "\u{e787}" };
+            let icon = make_font(s(17), 400, "Segoe MDL2 Assets");
+            design::text(
                 item.hDC,
-                design::rect(mini.left + s(8), mini.top + s(9 + line * 11), s(26), s(4)),
-                color,
-                color,
-                s(4),
+                glyph,
+                design::rect(s(12), 0, s(26), r.bottom),
+                icon,
+                if id == CODE { t.secondary() } else { t.accent },
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
+            DeleteObject(icon);
+            bounds.left += s(28);
         }
-        let card = design::rect(
-            mini.left + s(44),
-            mini.top + s(7),
-            mini.right - mini.left - s(52),
-            s(30),
-        );
-        let surface = if glass {
-            design::blend(m.surface, backdrop, 30)
-        } else {
-            m.surface
-        };
-        design::rounded(item.hDC, card, surface, m.border, s(6));
-        if style == InterfaceStyle::SoftSkeuomorphic && !m.high_contrast {
-            let width = card.right - card.left - s(8);
-            design::fill(
-                item.hDC,
-                design::rect(card.left + s(4), card.top + 1, width, 1),
-                design::blend(surface, rgb(255, 255, 255), 45),
-            );
-            design::fill(
-                item.hDC,
-                design::rect(card.left + s(4), card.bottom - 2, width, 1),
-                design::blend(surface, rgb(0, 0, 0), 9),
-            );
-        }
-        let available = card.right - card.left - s(20);
-        for (line, length, strength) in [(0, 70, 70), (1, 45, 45)] {
-            let ink = if line == 0 { m.text } else { m.muted };
-            let color = design::blend(surface, ink, strength);
-            design::rounded(
-                item.hDC,
-                design::rect(
-                    card.left + s(10),
-                    card.top + s(8 + line * 10),
-                    (available * length / 100).max(s(8)),
-                    s(4),
-                ),
-                color,
-                color,
-                s(4),
-            );
-        }
-
         design::text(
             item.hDC,
-            &window_text(item.hwndItem),
-            design::rect(
-                r.left + s(12),
-                r.top + s(59),
-                r.right - r.left - s(24),
-                s(22),
-            ),
-            SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT,
+            &label,
+            bounds,
+            font,
             if selected { t.accent } else { t.text },
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        let caption = make_font(
-            interface::text_pixels(12, device_dpi),
-            400,
-            &design::font_face(),
-        );
-        design::text(
-            item.hDC,
-            tr(match style {
-                InterfaceStyle::RefinedNative => "清晰分区，贴近 Windows",
-                InterfaceStyle::SoftSkeuomorphic => "暖色纸感，细微浮起",
-                InterfaceStyle::LiquidGlass => "透出桌面，文字清晰",
-            }),
-            design::rect(
-                r.left + s(12),
-                r.top + s(80),
-                r.right - r.left - s(24),
-                s(18),
-            ),
-            caption,
-            t.muted,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-        DeleteObject(caption);
         true
     }
 }
@@ -175,59 +97,81 @@ impl App {
     pub(super) unsafe fn interface_settings(&mut self, c: &Config, width: i32) {
         unsafe {
             let total = width - 260;
-            let input = 224 + total - 16;
-            self.section("界面风格", 224, 88, total - 336);
-            // Page actions sit beside the first heading, as on other pages.
-            self.button("预览点击弹层", PREVIEW, 224 + total - 324, 84, 156);
-            self.button("恢复界面默认", RESET, 224 + total - 156, 84, 156);
-            let third = (total - 24) / 3;
-            for (index, style) in InterfaceStyle::ALL.into_iter().enumerate() {
-                let hwnd = self.control(
+            let inspector = (total * 40 / 100).clamp(382, 412);
+            let left = 224 + total - inspector;
+            let field = inspector - 136;
+            let input = left + 136;
+            self.create_canvas(c, 224, 80, total - inspector - 28, 566);
+            self.section("界面风格", left, 86, inspector - 150);
+            self.button("恢复界面默认", RESET, left + inspector - 146, 80, 146);
+            let half = (inspector - 10) / 2;
+            for (id, name, x, skin) in [
+                (STANDARD, "普通风格", left, Skin::Standard),
+                (CODE, "代码风格", left + half + 10, Skin::Code),
+            ] {
+                let button = self.control(
                     "BUTTON",
-                    style.label(),
-                    FIRST_STYLE + index as u16,
+                    name,
+                    id,
                     WS_TABSTOP | BS_OWNERDRAW as u32,
-                    224 + index as i32 * (third + 12),
-                    122,
-                    third,
-                    STYLE_CARD_HEIGHT,
+                    x,
+                    126,
+                    half,
+                    42,
                 );
-                if c.interface.style == style {
-                    SetPropW(hwnd, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
+                if skin == c.interface.skin {
+                    SetPropW(button, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
                 }
             }
-
-            // One setting per row: its name on the left, its input on the right.
-            self.section("形状与文字", 224, 242, total);
-            let group = self.control("STATIC", "", 0, SS_LEFT as u32, 224, 274, total, 4 * ROW);
-            widgets::card_group(group, 4);
-            let row = |index: i32| 274 + index * ROW;
-            self.label("颜色模式", 240, row(0) + 8, 200, 24);
+            self.label("配色", left, 192, 130, 24);
+            self.combo(
+                &["墨蓝", "雾紫", "暖炭"],
+                c.interface.palette as usize,
+                PALETTE_CHOICE,
+                input,
+                186,
+                field,
+            );
+            self.label("颜色模式", left, 238, 130, 24);
             self.combo(
                 &["跟随 Windows", "浅色", "深色"],
                 appearance_choice(c.appearance),
                 501,
-                input - 220,
-                row(0) + 3,
-                220,
+                input,
+                232,
+                field,
             );
-            self.label("边角形状", 240, row(1) + 8, 200, 24);
+            self.divider(left, 284, inspector);
+            self.label("设置导航", left, 310, 130, 24);
+            self.combo(
+                &["左侧导航", "顶部导航"],
+                c.interface.navigation as usize,
+                NAVIGATION,
+                input,
+                304,
+                field,
+            );
+            self.label("边角形状", left, 352, 130, 24);
             self.combo(
                 &["圆角", "直角"],
                 usize::from(c.interface.corners == CornerStyle::Square),
                 CORNERS,
-                input - 220,
-                row(1) + 3,
-                220,
+                input,
+                346,
+                field,
             );
-            self.label("界面字体", 240, row(2) + 8, 200, 24);
+            self.label("界面字体", left, 394, 130, 24);
             self.font_combo(
-                Some("跟随系统字体"),
+                Some(if c.interface.skin == Skin::Code {
+                    "等宽字体 · Consolas"
+                } else {
+                    "跟随系统字体"
+                }),
                 c.interface.font_family.as_deref(),
                 FONT,
-                input - 220,
-                row(2) + 3,
-                220,
+                input,
+                388,
+                field,
             );
             SendMessageW(
                 self.field(FONT),
@@ -236,7 +180,7 @@ impl App {
                 0,
             );
             SendMessageW(self.field(FONT), CB_SETMINVISIBLE, 10, 0);
-            self.label("界面字号", 240, row(3) + 8, 200, 24);
+            self.label("界面字号", left, 436, 130, 24);
             let sizes = (InterfaceConfig::MIN_FONT_SIZE..=InterfaceConfig::MAX_FONT_SIZE)
                 .map(|size| size.to_string())
                 .collect::<Vec<_>>();
@@ -244,24 +188,29 @@ impl App {
                 &sizes.iter().map(String::as_str).collect::<Vec<_>>(),
                 (c.interface.font_size - InterfaceConfig::MIN_FONT_SIZE) as usize,
                 SIZE,
-                input - 220,
-                row(3) + 3,
-                220,
+                input,
+                430,
+                field,
             );
-
-            let glass = row(4) + 14;
-            self.section("玻璃效果", 224, glass, total);
-            let group = self.control(
-                "STATIC",
-                "",
-                0,
-                SS_LEFT as u32,
-                224,
-                glass + 32,
-                total,
-                2 * ROW,
-            );
-            widgets::card_group(group, 2);
+            self.divider(left, 476, inspector);
+            self.section("窗口材质", left, 486, 128);
+            let third = (inspector - 12) / 3;
+            for (index, style) in InterfaceStyle::ALL.into_iter().enumerate() {
+                let hwnd = self.control(
+                    "BUTTON",
+                    style.label(),
+                    FIRST_STYLE + index as u16,
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    left + index as i32 * (third + 6),
+                    520,
+                    third,
+                    STYLE_CARD_HEIGHT,
+                );
+                if c.interface.style == style {
+                    SetPropW(hwnd, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
+                }
+            }
+            let enabled = c.interface.style == InterfaceStyle::LiquidGlass;
             for (index, (id, label_id, value, label)) in [
                 (
                     TRANSPARENCY,
@@ -279,28 +228,19 @@ impl App {
             .into_iter()
             .enumerate()
             {
-                let y = glass + 32 + index as i32 * ROW;
+                let y = 570 + index as i32 * ROW;
                 // A native trackbar takes its accessible name from the
                 // preceding label. Keep each label next to its own control
                 // in creation order as well as in the visual layout.
-                self.control(
-                    "STATIC",
-                    "",
-                    label_id,
-                    SS_LEFT as u32,
-                    240,
-                    y + 8,
-                    total - 300,
-                    24,
-                );
+                self.control("STATIC", "", label_id, SS_LEFT as u32, left, y + 8, 176, 24);
                 let slider = self.control(
                     "msctls_trackbar32",
                     label,
                     id,
                     WS_TABSTOP | TBS_NOTICKS,
-                    input - 220,
+                    left + 182,
                     y + 6,
-                    220,
+                    inspector - 182,
                     28,
                 );
                 SendMessageW(slider, TBM_SETRANGE, 0, 100 << 16);
@@ -308,16 +248,15 @@ impl App {
                 SendMessageW(slider, TBM_SETPOS, 1, value as isize);
                 widgets::slider(slider);
             }
-            let footer = glass + 32 + 2 * ROW;
             self.control(
                 "STATIC",
                 "",
                 EFFECT_STATUS,
-                SS_LEFT as u32,
-                224,
-                footer + 6,
-                total,
-                18,
+                SS_RIGHT as u32,
+                input,
+                491,
+                field,
+                20,
             );
             SetPropW(
                 self.field(EFFECT_STATUS),
@@ -325,6 +264,17 @@ impl App {
                 1usize as HANDLE,
             );
             widgets::caption_font(self.field(EFFECT_STATUS), self.dpi);
+            if !enabled {
+                for id in [
+                    TRANSPARENCY,
+                    CLARITY,
+                    TRANSPARENCY_LABEL,
+                    CLARITY_LABEL,
+                    EFFECT_STATUS,
+                ] {
+                    ShowWindow(self.field(id), SW_HIDE);
+                }
+            }
             self.update_interface_controls();
         }
     }
@@ -333,6 +283,19 @@ impl App {
         let family = self.text(FONT);
         let config = InterfaceConfig {
             style: self.draft.interface.style,
+            panel_content: self.draft.interface.panel_content,
+            skin: self.draft.interface.skin,
+            palette: match self.selected(PALETTE_CHOICE) {
+                1 => Scheme::Mist,
+                2 => Scheme::Ember,
+                _ => Scheme::Ink,
+            },
+            calendar_layout: self.draft.interface.calendar_layout,
+            navigation: if self.selected(NAVIGATION) == 1 {
+                Navigation::Top
+            } else {
+                Navigation::Sidebar
+            },
             corners: if self.selected(CORNERS) == 1 {
                 CornerStyle::Square
             } else {
@@ -388,6 +351,8 @@ impl App {
             };
             for (id, choice) in [
                 (501, appearance_choice(self.draft.appearance)),
+                (PALETTE_CHOICE, interface.palette as usize),
+                (NAVIGATION, interface.navigation as usize),
                 (
                     CORNERS,
                     usize::from(interface.corners == CornerStyle::Square),
@@ -440,12 +405,10 @@ impl App {
             );
             set_text(
                 self.field(EFFECT_STATUS),
-                if !glass {
-                    "选择液态玻璃后，可调节透明程度和控件清晰度。"
-                } else if interface::glass_active(self.hwnd) {
-                    "背景越透明，越能看见桌面；控件越清晰，按钮和输入框越醒目。"
+                if glass && !interface::glass_active(self.hwnd) {
+                    "系统透明效果不可用"
                 } else {
-                    "系统透明效果不可用，当前使用清晰的玻璃配色。"
+                    ""
                 },
             );
         }
@@ -473,7 +436,12 @@ impl App {
         unsafe {
             KillTimer(self.hwnd, PREVIEW_TIMER);
             let previous = interface::current();
-            let rebuild = previous.style != self.draft.interface.style
+            let rebuild = previous.skin != self.draft.interface.skin
+                || previous.palette != self.draft.interface.palette
+                || previous.calendar_layout != self.draft.interface.calendar_layout
+                || previous.panel_content != self.draft.interface.panel_content
+                || previous.navigation != self.draft.interface.navigation
+                || previous.style != self.draft.interface.style
                 || previous.corners != self.draft.interface.corners
                 || previous.font_family != self.draft.interface.font_family
                 || previous.font_size != self.draft.interface.font_size
@@ -521,7 +489,7 @@ impl App {
                 );
             }
             self.update_interface_controls();
-            self.set_status(tr("外观预览中 · 点击保存后保留设置"));
+            self.set_status(tr("预览中 · 保存后生效"));
         }
     }
 

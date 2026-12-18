@@ -145,7 +145,7 @@ fn replacement_child() {
     let source = directory.join("litetray_taskbar_adapter.dll");
     std::fs::copy(&first, &source).unwrap();
     let worker_directory = directory.clone();
-    let prepared = std::thread::spawn(move || prepare(&worker_directory, Kind::Taskbar).unwrap())
+    let prepared = std::thread::spawn(move || prepare(&worker_directory).unwrap())
         .join()
         .unwrap();
     assert_eq!(
@@ -159,11 +159,11 @@ fn replacement_child() {
         1,
         "worker-verified bytes and their identity survive source replacement"
     );
-    let updated = load_from(&directory, Kind::Taskbar).unwrap();
+    let updated = load_from(&directory).unwrap();
     assert_ne!(current.handle(), updated.handle());
     assert_eq!(value(current.handle()), 1);
     assert_eq!(value(updated.handle()), 2);
-    let prepared = prepare(&directory, Kind::Taskbar).unwrap();
+    let prepared = prepare(&directory).unwrap();
     let path = &prepared.path;
     assert_eq!(
         prepared.sha256,
@@ -185,14 +185,14 @@ fn replacement_child() {
     {
         let _restore = ReadOnlyDirectory(directory.clone());
         assert!(File::create(directory.join("must-not-write.tmp")).is_err());
-        let packaged = load_from(&directory, Kind::Taskbar).unwrap();
+        let packaged = load_from(&directory).unwrap();
         assert_eq!(value(packaged.handle()), 2);
     }
 
     // Publish races reuse complete files and cannot overwrite an occupied name.
     let concurrent = directory.join("concurrent");
     std::fs::create_dir(&concurrent).unwrap();
-    std::fs::copy(&second, concurrent.join("litetray_popup_hook.dll")).unwrap();
+    std::fs::copy(&second, concurrent.join("litetray_taskbar_adapter.dll")).unwrap();
     let gate = std::sync::Arc::new(std::sync::Barrier::new(8));
     let threads: Vec<_> = (0..8)
         .map(|_| {
@@ -200,7 +200,7 @@ fn replacement_child() {
             let gate = gate.clone();
             std::thread::spawn(move || {
                 gate.wait();
-                prepare(&directory, Kind::Popup).unwrap().path
+                prepare(&directory).unwrap().path
             })
         })
         .collect();
@@ -208,13 +208,17 @@ fn replacement_child() {
     assert!(paths.iter().all(|p| p == &paths[0]));
     assert_eq!(std::fs::read_dir(&concurrent).unwrap().count(), 2);
     std::fs::write(&paths[0], b"damaged cached image").unwrap();
-    assert!(prepare(&concurrent, Kind::Popup).is_err());
+    assert!(prepare(&concurrent).is_err());
     assert_eq!(std::fs::read(&paths[0]).unwrap(), b"damaged cached image");
     std::fs::remove_file(&paths[0]).unwrap();
     std::fs::create_dir(&paths[0]).unwrap();
-    assert!(prepare(&concurrent, Kind::Popup).is_err());
-    std::fs::write(concurrent.join("litetray_popup_hook.dll"), b"invalid PE").unwrap();
-    assert!(prepare(&concurrent, Kind::Popup).is_err());
+    assert!(prepare(&concurrent).is_err());
+    std::fs::write(
+        concurrent.join("litetray_taskbar_adapter.dll"),
+        b"invalid PE",
+    )
+    .unwrap();
+    assert!(prepare(&concurrent).is_err());
     println!(
         "DLL loader: stale fixed-path image reproduced; distinct content versions, export values, file locking, read-only directory, eight publishers, corruption and non-file rejection passed"
     );

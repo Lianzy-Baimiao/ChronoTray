@@ -1,8 +1,4 @@
 use super::*;
-#[path = "../../tests/support/windows_registry.rs"]
-mod registry;
-
-const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 struct Profile {
     directory: std::path::PathBuf,
@@ -28,9 +24,8 @@ impl Drop for Profile {
 }
 
 #[test]
-fn saving_enabled_startup_repairs_a_stale_or_missing_run_entry() {
+fn saving_startup_repairs_enabled_registration_and_rolls_back_on_write_error() {
     visual_checks::on_isolated_desktop(|| unsafe {
-        let registry = registry::CurrentUser::new();
         let parent = std::fs::canonicalize(std::env::temp_dir()).unwrap();
         let directory = parent.join(format!(
             "litetray-startup-save-{}-{}",
@@ -52,30 +47,29 @@ fn saving_enabled_startup_repairs_a_stale_or_missing_run_entry() {
         app.render();
         assert!(app.checked(502));
 
-        let expected = format!(
-            "\"{}\" --background",
-            std::env::current_exe().unwrap().display()
-        );
-        registry.write_string(
-            RUN,
-            "LiteTray",
-            "\"C:\\old-portable\\LiteTray.exe\" --background",
-        );
-        app.save().unwrap();
-        assert_eq!(
-            registry.string(RUN, "LiteTray"),
-            Some(expected.clone()),
-            "saving an already enabled preference must repair the old executable path"
-        );
-        startup::set_enabled(false).unwrap();
-        app.save().unwrap();
-        assert_eq!(registry.string(RUN, "LiteTray"), Some(expected));
+        let changes = RefCell::new(Vec::new());
+        let register = |enabled| {
+            changes.borrow_mut().push(enabled);
+            Ok(())
+        };
+        app.save_with_startup(register).unwrap();
+        assert_eq!(*changes.borrow(), [true]);
         assert!(
             config::load(&profile.directory.join("config.json"))
                 .unwrap()
                 .start_with_windows
         );
 
+        SendMessageW(app.field(502), BM_SETCHECK, BST_UNCHECKED as usize, 0);
+        let config = profile.directory.join("config.json");
+        std::fs::remove_file(&config).unwrap();
+        std::fs::create_dir(&config).unwrap();
+        assert!(app.save_with_startup(register).is_err());
+        assert_eq!(*changes.borrow(), [true, false, true]);
+        std::fs::remove_dir(&config).unwrap();
+        app.save_with_startup(register).unwrap();
+        assert_eq!(*changes.borrow(), [true, false, true, false]);
+        assert!(!config::load(&config).unwrap().start_with_windows);
         DestroyWindow(app.hwnd);
         app.release_resources();
     });

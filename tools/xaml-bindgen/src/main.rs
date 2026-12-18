@@ -27,6 +27,8 @@ fn main() {
         "Windows.UI.Xaml.Input.IPointerRoutedEventArgs",
         "Windows.UI.Input.IPointerPoint",
         "Windows.UI.Input.IPointerPointProperties",
+        "Windows.Devices.Input.IPointerDevice",
+        "Windows.Devices.Input.PointerDeviceType",
         "Windows.UI.Input.PointerUpdateKind",
         "Windows.UI.Xaml.Hosting.IDesktopWindowXamlSource",
         "Windows.UI.Xaml.Media.IGeneralTransform",
@@ -75,6 +77,10 @@ fn main() {
     let mut source = std::fs::read_to_string(&output).unwrap();
     let getter = "unsafe extern \"system\" fn(*mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> windows_sys::core::HRESULT";
     for (method, signature) in [
+        (
+            "CapturePointer",
+            "*mut core::ffi::c_void, *mut core::ffi::c_void, *mut bool",
+        ),
         (
             "GetCurrentPoint",
             "*mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void",
@@ -147,6 +153,7 @@ fn main() {
     for method in [
         "OpacityProperty",
         "IsHitTestVisibleProperty",
+        "IsDoubleTapEnabledProperty",
         "MinWidthProperty",
         "BackgroundProperty",
     ] {
@@ -209,12 +216,19 @@ fn main() {
         assert_eq!(source.matches(&before).count(), 1);
         source=source.replace(&before,&format!("    pub {method}: unsafe extern \"system\" fn({signature}) -> windows_sys::core::HRESULT,"));
     }
-    for method in ["Tapped", "KeyDown", "PointerPressed", "PointerWheelChanged"] {
+    for method in [
+        "Tapped",
+        "KeyDown",
+        "PointerPressed",
+        "PointerReleased",
+        "PointerCanceled",
+        "PointerWheelChanged",
+    ] {
         let before = format!("    {method}: usize,");
         assert_eq!(source.matches(&before).count(), 1);
         source = source.replace(&before, &format!("    pub {method}: unsafe extern \"system\" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut i64) -> windows_sys::core::HRESULT,"));
     }
-    for method in ["Properties"] {
+    for method in ["Properties", "PointerDevice", "Pointer"] {
         let before = format!("    {method}: usize,");
         assert_eq!(source.matches(&before).count(), 1);
         source = source.replace(&before, &format!("    pub {method}: {getter},"));

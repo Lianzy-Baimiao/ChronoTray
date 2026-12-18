@@ -16,7 +16,13 @@ pub fn in_child(check: impl FnOnce()) {
     use std::{os::windows::process::CommandExt, process::Command};
     let name = std::thread::current().name().unwrap().to_owned();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &name, "--test-threads=1", "--nocapture"])
+        .args([
+            "--exact",
+            &name,
+            "--include-ignored",
+            "--test-threads=1",
+            "--nocapture",
+        ])
         .env(CHILD, "1")
         .creation_flags(0x08000000)
         .stdout(std::process::Stdio::piped())

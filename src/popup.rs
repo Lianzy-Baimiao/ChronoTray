@@ -1,13 +1,18 @@
 //! Physical-screen placement shared by clock and tray entry points.
 pub use litetray_adapter_protocol::activation::Rect;
 pub const WIDTH: i32 = 720;
-pub const HEIGHT: i32 = 656;
+pub const HEIGHT: i32 = 640;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
     pub rect: Rect,
     pub scale_percent: u32,
 }
 pub fn place(anchor: Rect, work: Rect, dpi: u32) -> Result<Placement, String> {
+    // The bell can move the clock without moving the work area. Keep the
+    // original hit rectangle for monitor selection and input handling.
+    place_sized_aligned(anchor, work, dpi, WIDTH + 2, HEIGHT + 2, true)
+}
+pub fn place_at_anchor(anchor: Rect, work: Rect, dpi: u32) -> Result<Placement, String> {
     place_sized(anchor, work, dpi, WIDTH + 2, HEIGHT + 2)
 }
 pub fn place_sized(
@@ -16,6 +21,16 @@ pub fn place_sized(
     dpi: u32,
     logical_width: i32,
     logical_height: i32,
+) -> Result<Placement, String> {
+    place_sized_aligned(anchor, work, dpi, logical_width, logical_height, false)
+}
+pub fn place_sized_aligned(
+    anchor: Rect,
+    work: Rect,
+    dpi: u32,
+    logical_width: i32,
+    logical_height: i32,
+    align_work_right: bool,
 ) -> Result<Placement, String> {
     anchor.validate()?;
     work.validate()?;
@@ -44,7 +59,10 @@ pub fn place_sized(
     let bottom = i64::from(work.bottom) - margin;
     let horizontal = anchor.bottom <= work.top || anchor.top >= work.bottom;
     let vertical = anchor.right <= work.left || anchor.left >= work.right;
-    let x = if !horizontal && vertical {
+    // Auto-hide can place the horizontal clock inside the work area.
+    let x = if align_work_right && (horizontal || !vertical) {
+        right - width
+    } else if !horizontal && vertical {
         if anchor.right <= work.left {
             i64::from(anchor.right) + margin
         } else {
@@ -77,6 +95,53 @@ pub fn place_sized(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clock_regression_bell_space_keeps_the_calendar_right_margin() {
+        for right in [1920, 0, -1920] {
+            let work = Rect {
+                left: right - 1920,
+                top: -1080,
+                right,
+                bottom: 0,
+            };
+            for dpi in [96, 120, 144, 192] {
+                for bell in [0, 24, 40] {
+                    let end = right - (12 + bell) * dpi / 96;
+                    let anchor = Rect {
+                        left: end - 128,
+                        top: 0,
+                        right: end,
+                        bottom: 48,
+                    };
+                    let panel = place(anchor, work, dpi as u32).unwrap();
+                    assert_eq!(right - panel.rect.right, 10 * dpi / 96);
+                    let hidden_bar = Rect {
+                        top: -48,
+                        bottom: 0,
+                        ..anchor
+                    };
+                    assert_eq!(
+                        place(hidden_bar, work, dpi as u32).unwrap().rect.right,
+                        panel.rect.right
+                    );
+                    assert_eq!(
+                        place_at_anchor(anchor, work, dpi as u32)
+                            .unwrap()
+                            .rect
+                            .right,
+                        end
+                    );
+                    assert_eq!(
+                        place_sized(anchor, work, dpi as u32, 208, 72)
+                            .unwrap()
+                            .rect
+                            .right,
+                        end
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn anchors_to_each_edge_on_negative_monitor() {
         let work = Rect {

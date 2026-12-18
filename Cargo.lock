@@ -531,7 +531,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "litetray"
-version = "5.18.0"
+version = "5.19.0"
 dependencies = [
  "chrono",
  "litetray-adapter-protocol",
@@ -561,15 +561,6 @@ dependencies = [
 [[package]]
 name = "litetray-event-log"
 version = "0.1.0"
-
-[[package]]
-name = "litetray-popup-hook"
-version = "0.1.0"
-dependencies = [
- "litetray-adapter-protocol",
- "serde_json",
- "windows-sys",
-]
 
 [[package]]
 name = "litetray-taskbar-adapter"

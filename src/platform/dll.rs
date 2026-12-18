@@ -18,18 +18,7 @@ use windows_sys::Win32::{
     },
 };
 
-pub(crate) enum Kind {
-    Taskbar,
-    Popup,
-}
-impl Kind {
-    fn stem(&self) -> &'static str {
-        match self {
-            Self::Taskbar => "litetray_taskbar_adapter",
-            Self::Popup => "litetray_popup_hook",
-        }
-    }
-}
+const STEM: &str = "litetray_taskbar_adapter";
 
 pub(crate) struct Library {
     module: HMODULE,
@@ -76,17 +65,17 @@ impl Drop for Library {
     }
 }
 
-pub(crate) fn load(kind: Kind) -> Result<Library, String> {
+pub(crate) fn load() -> Result<Library, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    load_from(exe.parent().ok_or("程序目录无效")?, kind)
+    load_from(exe.parent().ok_or("程序目录无效")?)
 }
-pub(crate) fn prepare_current(kind: Kind) -> Result<Prepared, String> {
+pub(crate) fn prepare_current() -> Result<Prepared, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    prepare(exe.parent().ok_or("程序目录无效")?, kind)
+    prepare(exe.parent().ok_or("程序目录无效")?)
 }
 
-fn load_from(directory: &Path, kind: Kind) -> Result<Library, String> {
-    prepare(directory, kind)?.load()
+fn load_from(directory: &Path) -> Result<Library, String> {
+    prepare(directory)?.load()
 }
 
 fn wide_path(path: &Path) -> Vec<u16> {
@@ -148,14 +137,14 @@ fn validate_image(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn prepare(directory: &Path, kind: Kind) -> Result<Prepared, String> {
-    let source = directory.join(format!("{}.dll", kind.stem()));
+fn prepare(directory: &Path) -> Result<Prepared, String> {
+    let source = directory.join(format!("{}.dll", STEM));
     // One handle and one byte buffer supply both the hash and the copy.
     let mut original = open_regular(&source)?;
     let bytes = read_image(&mut original)?;
     validate_image(&bytes)?;
     let digest = format!("{:x}", Sha256::digest(&bytes));
-    let path = directory.join(format!("{}.{digest}.dll", kind.stem()));
+    let path = directory.join(format!("{}.{digest}.dll", STEM));
     if !path.try_exists().map_err(|e| e.to_string())? {
         publish(&path, &bytes).map_err(|e| {
             format!(

@@ -631,12 +631,34 @@ pub struct IPanelStatics_Vtbl {
     IsItemsHostProperty: usize,
     ChildrenTransitionsProperty: usize,
 }
+pub const IID_IPointerDevice: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0x93c9bafc_ebcb_467e_82c6_276feae36b5a);
+#[repr(C)]
+pub struct IPointerDevice_Vtbl {
+    pub base__: windows_sys::core::IInspectable_Vtbl,
+    pub PointerDeviceType: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut PointerDeviceType,
+    ) -> windows_sys::core::HRESULT,
+    pub IsIntegrated:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_sys::core::HRESULT,
+    pub MaxContacts:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut u32) -> windows_sys::core::HRESULT,
+    pub PhysicalDeviceRect:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Rect) -> windows_sys::core::HRESULT,
+    pub ScreenRect:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Rect) -> windows_sys::core::HRESULT,
+    SupportedUsages: usize,
+}
 pub const IID_IPointerPoint: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0xe995317d_7296_42d9_8233_c5be73b74a4a);
 #[repr(C)]
 pub struct IPointerPoint_Vtbl {
     pub base__: windows_sys::core::IInspectable_Vtbl,
-    PointerDevice: usize,
+    pub PointerDevice: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
     pub Position:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut Point) -> windows_sys::core::HRESULT,
     pub RawPosition:
@@ -723,7 +745,10 @@ pub const IID_IPointerRoutedEventArgs: windows_sys::core::GUID =
 #[repr(C)]
 pub struct IPointerRoutedEventArgs_Vtbl {
     pub base__: windows_sys::core::IInspectable_Vtbl,
-    Pointer: usize,
+    pub Pointer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
     KeyModifiers: usize,
     pub Handled:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_sys::core::HRESULT,
@@ -1089,7 +1114,10 @@ pub const IID_ITappedRoutedEventArgs: windows_sys::core::GUID =
 #[repr(C)]
 pub struct ITappedRoutedEventArgs_Vtbl {
     pub base__: windows_sys::core::IInspectable_Vtbl,
-    PointerDeviceType: usize,
+    pub PointerDeviceType: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut PointerDeviceType,
+    ) -> windows_sys::core::HRESULT,
     pub Handled:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_sys::core::HRESULT,
     pub SetHandled:
@@ -1333,7 +1361,11 @@ pub struct IUIElement_Vtbl {
     PointerMoved: usize,
     pub RemovePointerMoved:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_sys::core::HRESULT,
-    PointerReleased: usize,
+    pub PointerReleased: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_sys::core::HRESULT,
     pub RemovePointerReleased:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_sys::core::HRESULT,
     PointerEntered: usize,
@@ -1345,7 +1377,11 @@ pub struct IUIElement_Vtbl {
     PointerCaptureLost: usize,
     pub RemovePointerCaptureLost:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_sys::core::HRESULT,
-    PointerCanceled: usize,
+    pub PointerCanceled: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_sys::core::HRESULT,
     pub RemovePointerCanceled:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_sys::core::HRESULT,
     pub PointerWheelChanged: unsafe extern "system" fn(
@@ -1390,7 +1426,11 @@ pub struct IUIElement_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, Size) -> windows_sys::core::HRESULT,
     pub Arrange:
         unsafe extern "system" fn(*mut core::ffi::c_void, Rect) -> windows_sys::core::HRESULT,
-    CapturePointer: usize,
+    pub CapturePointer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut bool,
+    ) -> windows_sys::core::HRESULT,
     ReleasePointerCapture: usize,
     pub ReleasePointerCaptures:
         unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_sys::core::HRESULT,
@@ -1488,7 +1528,10 @@ pub struct IUIElementStatics_Vtbl {
     TransitionsProperty: usize,
     CacheModeProperty: usize,
     IsTapEnabledProperty: usize,
-    IsDoubleTapEnabledProperty: usize,
+    pub IsDoubleTapEnabledProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
     IsRightTapEnabledProperty: usize,
     IsHoldingEnabledProperty: usize,
     ManipulationModeProperty: usize,
@@ -1573,6 +1616,15 @@ pub struct IXamlRoot_Vtbl {
 pub struct Point {
     pub X: f32,
     pub Y: f32,
+}
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct PointerDeviceType(pub i32);
+impl PointerDeviceType {
+    pub const Touch: Self = Self(0i32);
+    pub const Pen: Self = Self(1i32);
+    pub const Mouse: Self = Self(2i32);
+    pub const Touchpad: Self = Self(3i32);
 }
 #[repr(transparent)]
 #[derive(Clone, Copy)]

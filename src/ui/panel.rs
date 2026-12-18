@@ -10,6 +10,7 @@ const OPEN_GRACE: u64 = 250;
 struct State {
     detached: bool,
     opened: u64,
+    clock_press: Option<u64>,
     settled_foreground: Option<HWND>,
     anchor: popup::Rect,
     buttons: bool,
@@ -17,19 +18,34 @@ struct State {
 unsafe fn state(hwnd: HWND) -> Option<&'static RefCell<State>> {
     unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<State>).as_ref() }
 }
-pub(super) unsafe fn init(hwnd: HWND, anchor: popup::Rect) {
+// Keep an explicit message target. A Win32 owner couples the settings
+// window's z-order and minimize state to the topmost calendar.
+const HOST: &str = "LiteTray.Calendar.Host";
+pub(super) unsafe fn host(child: HWND) -> HWND {
     unsafe {
+        let root = GetAncestor(child, GA_ROOT);
+        let target = GetPropW(root, wide(HOST).as_ptr()) as HWND;
+        if target.is_null() { root } else { target }
+    }
+}
+pub(super) unsafe fn init(hwnd: HWND, main: HWND, anchor: popup::Rect) -> bool {
+    unsafe {
+        if SetPropW(hwnd, wide(HOST).as_ptr(), main) == 0 {
+            return false;
+        }
         SetWindowLongPtrW(
             hwnd,
             GWLP_USERDATA,
             Box::into_raw(Box::new(RefCell::new(State {
                 detached: false,
                 opened: GetTickCount64(),
+                clock_press: None,
                 settled_foreground: None,
                 anchor,
                 buttons: buttons_down(),
             }))) as isize,
         );
+        true
     }
 }
 pub(super) unsafe fn detached(hwnd: HWND) -> bool {
@@ -46,6 +62,7 @@ pub(super) unsafe fn set_detached(hwnd: HWND, value: bool) {
         {
             s.detached = value;
             s.opened = GetTickCount64();
+            s.clock_press = None;
         }
         dashboard::set_detached(GetDlgItem(hwnd, dashboard::ID as i32), value);
         if value {
@@ -74,6 +91,7 @@ pub(super) unsafe fn open(hwnd: HWND, anchor: popup::Rect, activate: bool) {
             && let Ok(mut s) = cell.try_borrow_mut()
         {
             s.opened = GetTickCount64();
+            s.clock_press = None;
             s.settled_foreground = None;
             s.anchor = anchor;
             s.buttons = buttons_down();
@@ -103,8 +121,19 @@ pub(super) unsafe fn hide(hwnd: HWND) {
         ShowWindow(hwnd, SW_HIDE);
     }
 }
-pub(super) unsafe fn scale_for_interface(hwnd: HWND, size: u32, previous: u32) {
+pub(super) unsafe fn scale_for_interface(hwnd: HWND) {
     unsafe {
+        resize_for_editor(
+            hwnd,
+            dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32)),
+        );
+    }
+}
+pub(super) unsafe fn resize_for_editor(hwnd: HWND, editing: bool) {
+    unsafe {
+        if state(hwnd).is_none() {
+            return;
+        }
         let mut bounds: RECT = std::mem::zeroed();
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = size_of::<MONITORINFO>() as u32;
@@ -113,23 +142,34 @@ pub(super) unsafe fn scale_for_interface(hwnd: HWND, size: u32, previous: u32) {
         {
             return;
         }
-        let margin = (10 * GetDpiForWindow(hwnd).max(96) / 96) as i32;
         let work = info.rcWork;
-        let old_width = (bounds.right - bounds.left).max(1);
-        let old_height = (bounds.bottom - bounds.top).max(1);
-        let factor = (size as f64 / previous.max(1) as f64)
-            .min((work.right - work.left - 2 * margin).max(1) as f64 / old_width as f64)
-            .min((work.bottom - work.top - 2 * margin).max(1) as f64 / old_height as f64);
-        let width = (old_width as f64 * factor).round().max(1.) as i32;
-        let height = (old_height as f64 * factor).round().max(1.) as i32;
+        let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96));
+        let geo = if editing {
+            dashboard::Layout::editor()
+        } else {
+            dashboard::Layout::current()
+        };
+        let area = popup::Rect {
+            left: work.left,
+            top: work.top,
+            right: work.right,
+            bottom: work.bottom,
+        };
+        let Ok(placement) = popup::place_sized(area, area, dpi, geo.width + 2, geo.height + 2)
+        else {
+            return;
+        };
+        let margin = (10 * dpi / 96) as i32;
+        let width = placement.rect.right - placement.rect.left;
+        let height = placement.rect.bottom - placement.rect.top;
         SetWindowPos(
             hwnd,
             null_mut(),
-            bounds.left.clamp(
+            (bounds.right - width).clamp(
                 work.left + margin,
                 (work.right - margin - width).max(work.left + margin),
             ),
-            bounds.top.clamp(
+            (bounds.bottom - height).clamp(
                 work.top + margin,
                 (work.bottom - margin - height).max(work.top + margin),
             ),
@@ -182,6 +222,14 @@ unsafe fn belongs_to_panel(hwnd: HWND, target: HWND) -> bool {
         false
     }
 }
+// A clock tap toggles on release. Deactivation can reach us while the
+// button is still down, or just before the queued activation arrives.
+fn awaiting_toggle(state: &State) -> bool {
+    state.clock_press.is_some_and(|pressed| unsafe {
+        GetAsyncKeyState(VK_LBUTTON as i32) < 0
+            || GetTickCount64().saturating_sub(pressed) < OPEN_GRACE
+    })
+}
 pub(super) unsafe fn pointer_down(hwnd: HWND, point: POINT, buttons: u16, time: u32) {
     unsafe {
         if buttons == 0 || IsWindowVisible(hwnd) == 0 {
@@ -190,7 +238,7 @@ pub(super) unsafe fn pointer_down(hwnd: HWND, point: POINT, buttons: u16, time: 
         let Some(cell) = state(hwnd) else {
             return;
         };
-        let Ok(s) = cell.try_borrow() else {
+        let Ok(mut s) = cell.try_borrow_mut() else {
             return;
         };
         if s.detached || (time.wrapping_sub(s.opened as u32) as i32) < 0 {
@@ -203,6 +251,7 @@ pub(super) unsafe fn pointer_down(hwnd: HWND, point: POINT, buttons: u16, time: 
         // The clock's left click is handled by the existing toggle on release.
         // Hiding on down there would make that same release reopen the panel.
         let clock_toggle = buttons == input::LEFT_DOWN && contains(s.anchor, point);
+        s.clock_press = clock_toggle.then(|| GetTickCount64());
         let inside =
             PtInRect(&bounds, point) != 0 || belongs_to_panel(hwnd, WindowFromPoint(point));
         drop(s);
@@ -229,12 +278,16 @@ unsafe fn observe(hwnd: HWND) {
         let pressed = !input::active(hwnd) && buttons_down();
         let click = pressed && !s.buttons;
         s.buttons = pressed;
-        if GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE {
-            return;
-        }
-        let foreground = GetForegroundWindow();
         let mut point: POINT = std::mem::zeroed();
         GetCursorPos(&mut point);
+        if click && contains(s.anchor, point) && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+            s.clock_press = Some(GetTickCount64());
+        }
+        if GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE || awaiting_toggle(&s) {
+            return;
+        }
+        s.clock_press = None;
+        let foreground = GetForegroundWindow();
         let mut bounds: RECT = std::mem::zeroed();
         GetWindowRect(hwnd, &mut bounds);
         let inside = PtInRect(&bounds, point) != 0;
@@ -260,6 +313,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
     unsafe {
         match msg {
             WM_NCDESTROY => {
+                RemovePropW(hwnd, wide(HOST).as_ptr());
                 KillTimer(hwnd, OBSERVE);
                 input::stop(hwnd);
                 let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut RefCell<State>;
@@ -270,11 +324,20 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 None
             }
             WM_ACTIVATE if w & 0xffff == WA_INACTIVE as usize => {
+                // Hiding the active popup synchronously during ShowWindow can
+                // give foreground back to the application behind it. The
+                // settings command dismisses this popup after the transfer.
+                if settings_open::activating_from(hwnd) {
+                    return Some(0);
+                }
                 if !detached(hwnd) && IsWindowVisible(hwnd) != 0 {
                     let target = l as HWND;
                     let opening = state(hwnd)
                         .and_then(|s| s.try_borrow().ok())
-                        .is_none_or(|s| GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE);
+                        .is_none_or(|s| {
+                            GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE
+                                || awaiting_toggle(&s)
+                        });
                     if !opening
                         && !target.is_null()
                         && !shell_window(target)
@@ -342,11 +405,15 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 ScreenToClient(hwnd, &mut point);
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut r);
-                let factor = (r.right as f64 / popup::WIDTH as f64)
-                    .min(r.bottom as f64 / popup::HEIGHT as f64);
+                let geo = if dashboard::editing(GetDlgItem(hwnd, dashboard::ID as i32)) {
+                    dashboard::Layout::editor()
+                } else {
+                    dashboard::Layout::current()
+                };
+                let factor = geo.scale(r);
                 if point.y >= 0
                     && point.y < (72. * factor) as i32
-                    && point.x < (425. * factor) as i32
+                    && point.x < (geo.drag_width() as f64 * factor) as i32
                 {
                     Some(HTCAPTION as isize)
                 } else {

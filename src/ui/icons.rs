@@ -4,7 +4,12 @@
 use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
+    Calendar,
+    Layout,
+    Clock,
+    Weather,
     Settings,
+    About,
     Detach,
     Close,
     Refresh,
@@ -13,13 +18,19 @@ pub(super) enum Icon {
     List,
     Left,
     Right,
+    Drop,
     Volume,
     Muted,
 }
 impl Icon {
     fn source(self) -> &'static str {
         match self {
+            Self::Calendar => include_str!("../../assets/icons/calendar.svg"),
+            Self::Layout => include_str!("../../assets/icons/layout.svg"),
+            Self::Clock => include_str!("../../assets/icons/clock.svg"),
+            Self::Weather => include_str!("../../assets/icons/weather/partly-cloudy.svg"),
             Self::Settings => include_str!("../../assets/icons/settings.svg"),
+            Self::About => include_str!("../../assets/icons/about.svg"),
             Self::Detach => include_str!("../../assets/icons/detach.svg"),
             Self::Close => include_str!("../../assets/icons/close.svg"),
             Self::Refresh => include_str!("../../assets/icons/refresh.svg"),
@@ -28,6 +39,7 @@ impl Icon {
             Self::List => include_str!("../../assets/icons/list.svg"),
             Self::Left => include_str!("../../assets/icons/chevron-left.svg"),
             Self::Right => include_str!("../../assets/icons/chevron-right.svg"),
+            Self::Drop => include_str!("../../assets/icons/drop.svg"),
             Self::Volume => include_str!("../../assets/icons/volume.svg"),
             Self::Muted => include_str!("../../assets/icons/volume-muted.svg"),
         }
@@ -161,6 +173,21 @@ impl Tips {
                 hwnd,
                 labels: vec![],
             }
+        }
+    }
+    pub unsafe fn add_region(&mut self, owner: HWND, rect: RECT, label: &str) {
+        unsafe {
+            self.labels.push(wide(label));
+            let info = TTTOOLINFOW {
+                cbSize: size_of::<TTTOOLINFOW>() as u32,
+                uFlags: TTF_SUBCLASS,
+                hwnd: owner,
+                uId: self.labels.len(),
+                rect,
+                lpszText: self.labels.last_mut().unwrap().as_mut_ptr(),
+                ..Default::default()
+            };
+            SendMessageW(self.hwnd, TTM_ADDTOOLW, 0, &info as *const _ as isize);
         }
     }
     pub unsafe fn add(&mut self, owner: HWND, button: HWND, label: &str) {

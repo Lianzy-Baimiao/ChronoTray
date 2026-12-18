@@ -3,11 +3,347 @@
 use super::*;
 const SS_ENDELLIPSIS: u32 = 0x4000;
 
+pub(super) const RAIL: i32 = 100;
+pub(super) const FOOTER: i32 = 74;
+pub(super) fn page_left() -> i32 {
+    if interface::top_navigation() {
+        24
+    } else {
+        RAIL + 16
+    }
+}
+pub(super) fn page_top() -> i32 {
+    if interface::top_navigation() { 126 } else { 92 }
+}
+
+// Keep each destination's native id for tab activation, deep links and drafts.
+pub(super) const GROUP: u16 = 120;
+pub(super) unsafe fn draw_action(
+    item: &DRAWITEMSTRUCT,
+    t: design::Theme,
+    hover: bool,
+    focus: bool,
+) -> bool {
+    let glyph = match item.CtlID as u16 {
+        503 => "\u{e838}",
+        701 => "\u{e8b5}",
+        504 => "\u{e9d9}",
+        EXIT => "\u{e7e8}",
+        _ => return false,
+    };
+    unsafe {
+        let dpi = interface::layout_dpi(GetDpiForWindow(item.hwndItem).max(96)) as i32;
+        let s = |n: i32| n * dpi / 96;
+        let r = item.rcItem;
+        let dc = item.hDC;
+        if focus || hover || item.itemState & ODS_SELECTED != 0 {
+            design::rounded(
+                dc,
+                r,
+                t.selection,
+                if focus { t.accent } else { t.selection },
+                s(10),
+            );
+        }
+        let icon = make_font(s(17), 400, "Segoe MDL2 Assets");
+        let flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+        design::text(
+            dc,
+            glyph,
+            design::rect(0, 0, s(38), r.bottom),
+            icon,
+            if hover { t.accent } else { t.muted },
+            flags,
+        );
+        if item.CtlID != u32::from(EXIT) {
+            design::text(
+                dc,
+                "\u{e76c}",
+                design::rect(r.right - s(38), 0, s(38), r.bottom),
+                icon,
+                t.muted,
+                flags,
+            );
+        }
+        DeleteObject(icon);
+        let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
+        design::text(
+            dc,
+            &window_text(item.hwndItem),
+            RECT {
+                left: s(48),
+                right: r.right - s(44),
+                ..r
+            },
+            font,
+            t.text,
+            DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+        );
+    }
+    true
+}
+pub(super) unsafe fn draw_preset(
+    item: &DRAWITEMSTRUCT,
+    t: design::Theme,
+    selected: bool,
+    hover: bool,
+    focus: bool,
+) -> bool {
+    let Some(index) = (item.CtlID as u16).checked_sub(PRESET).map(usize::from) else {
+        return false;
+    };
+    let Some(&(name, top, bottom)) = PRESETS.get(index) else {
+        return false;
+    };
+    unsafe {
+        let r = item.rcItem;
+        let scale = |n: i32| n * r.bottom / 96;
+        let active = hover || selected || item.itemState & ODS_SELECTED != 0;
+        let fill = if active { t.tint } else { t.field };
+        let edge = if focus || selected {
+            t.accent
+        } else if hover {
+            t.control_border
+        } else {
+            t.border
+        };
+        design::rounded(item.hDC, r, fill, edge, scale(18));
+        let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
+        let display = make_font(scale(19), 600, &design::font_face());
+        let caption = make_font(scale(12), 400, &design::font_face());
+        let now = Local::now();
+        let sample = config::ClockConfig {
+            top_line: top.into(),
+            bottom_line: bottom.into(),
+            show_seconds: false,
+            date_format: preset_date(index).into(),
+            ..Default::default()
+        };
+        let lines =
+            clock::frame_with_weather(&sample, Some(&clock::weather_format::sample(now)), now).text;
+        let flags = DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+        let bounds =
+            |top, height| design::rect(scale(6), scale(top), r.right - scale(12), scale(height));
+        design::text(item.hDC, &lines.top, bounds(9, 26), display, t.text, flags);
+        design::text(item.hDC, &lines.bottom, bounds(35, 22), font, t.text, flags);
+        design::text(
+            item.hDC,
+            tr(name),
+            bounds(64, 22),
+            caption,
+            if selected { t.accent } else { t.muted },
+            flags,
+        );
+        DeleteObject(display);
+        DeleteObject(caption);
+        if focus {
+            let mut ring = r;
+            InflateRect(&mut ring, -scale(4), -scale(4));
+            DrawFocusRect(item.hDC, &ring);
+        }
+    }
+    true
+}
+pub(super) const DISCARD: u16 = 21;
+pub(super) const PANEL: usize = 14;
+pub(super) const HOME_CLOCK_SETTINGS: u16 = 235;
+pub(super) const TOP_TOKEN: u16 = 236;
+pub(super) const BOTTOM_TOKEN: u16 = 237;
+const LINE_FIELDS: &[(&str, &str)] = &[
+    ("时间", "%time%"),
+    ("日期", "%date%"),
+    ("星期", "%weekday%"),
+    ("星期简写", "%weekday_short%"),
+    ("天气", "%weather%"),
+    ("年份", "%year%"),
+    ("月份", "%month2%"),
+    ("日期中的日", "%day2%"),
+    ("小时", "%hour%"),
+    ("分钟", "%minute%"),
+    ("秒钟", "%second%"),
+    ("上午或下午", "%ampm%"),
+];
+
+pub(super) fn preset_date(index: usize) -> &'static str {
+    if index == 3 { "yyyymmdd" } else { "yyyy/MM/dd" }
+}
+
+// Keep related options within reading distance on a maximized window.
+pub(super) fn content_column(width: i32, limit: i32) -> (i32, i32) {
+    let available = width - 260;
+    let w = available.min(limit);
+    (224 + (available - w) / 2, w)
+}
+pub(super) const CREDENTIALS: u16 = 421;
+const HOST_LABEL: u16 = 422;
+pub(super) const FORMAT_HELP: u16 = 233;
+const TEMPLATE_HINT: u16 = 234;
+const ABOUT_TITLE: u16 = 238;
+struct Area {
+    title: &'static str,
+    icon: icons::Icon,
+    pages: &'static [usize],
+}
+const AREAS: [Area; 6] = [
+    Area {
+        title: "今日",
+        icon: icons::Icon::Calendar,
+        pages: &[0, 8, 9],
+    },
+    Area {
+        title: "界面",
+        icon: icons::Icon::Layout,
+        pages: &[PANEL, 13],
+    },
+    Area {
+        title: "时钟",
+        icon: icons::Icon::Clock,
+        pages: &[1, 7, 2],
+    },
+    Area {
+        title: "天气",
+        icon: icons::Icon::Weather,
+        pages: &[3, 10],
+    },
+    Area {
+        title: "偏好",
+        icon: icons::Icon::Settings,
+        pages: &[4, 12, 11],
+    },
+    Area {
+        title: "关于",
+        icon: icons::Icon::About,
+        pages: &[5],
+    },
+];
+impl Area {
+    fn id(&self) -> u16 {
+        GROUP + self.pages[0] as u16
+    }
+}
+fn area(page: usize) -> &'static Area {
+    // The import report is opened from General after a file is selected.
+    let page = if page == 6 { 4 } else { page };
+    AREAS
+        .iter()
+        .find(|area| area.pages.contains(&page))
+        .expect("settings page has a navigation area")
+}
+pub(super) fn main_id(page: usize) -> u16 {
+    area(page).id()
+}
+pub(super) fn main_icon(id: u16) -> Option<icons::Icon> {
+    AREAS.iter().find(|a| a.id() == id).map(|a| a.icon)
+}
+pub(super) fn is_tab(id: u16) -> bool {
+    id != NAV + 6 && (NAV..NAV + PAGES.len() as u16).contains(&id)
+}
+// Keep the full accessible name on the button, including in narrow windows.
+pub(super) fn tab_label(id: u16) -> &'static str {
+    let page = (id - NAV) as usize;
+    tr(match page {
+        1 => "时钟内容",
+        2 => "交互与多屏",
+        3 => "天气来源",
+        7 => "时钟样式",
+        10 => "天气格式",
+        13 => "外观",
+        _ => PAGES[page],
+    })
+}
+impl App {
+    pub(super) unsafe fn create_navigation(&mut self, width: i32) {
+        unsafe {
+            let top = interface::top_navigation();
+            for (index, a) in AREAS.iter().enumerate() {
+                let index = index as i32;
+                let (x, y, w, h) = if top {
+                    (index * 114, 0, 108, 38)
+                } else {
+                    (8, index * 86, RAIL - 16, 74)
+                };
+                let button = self.control(
+                    "BUTTON",
+                    a.title,
+                    a.id(),
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    x,
+                    y,
+                    w,
+                    h,
+                );
+                if !top {
+                    widgets::caption_font(button, self.dpi);
+                }
+            }
+            if !top {
+                page::finish(self.sidebar);
+            }
+            let tab_y = page_top() - 46;
+            let left = page_left();
+            for a in &AREAS {
+                if a.pages.len() == 1 {
+                    continue;
+                }
+                let cell = ((width - left + 28) / a.pages.len() as i32).min(158);
+                for (index, &page) in a.pages.iter().enumerate() {
+                    let tab = self.button(
+                        PAGES[page],
+                        NAV + page as u16,
+                        left + index as i32 * cell,
+                        tab_y,
+                        cell - 4,
+                    );
+                    ShowWindow(tab, SW_HIDE);
+                }
+            }
+            self.button("设置时钟", HOME_CLOCK_SETTINGS, width - 112, tab_y, 116);
+            let title = self.control(
+                "STATIC",
+                "关于与更新",
+                ABOUT_TITLE,
+                SS_LEFT as u32,
+                left + 20,
+                tab_y + 5,
+                330,
+                28,
+            );
+            SendMessageW(title, WM_SETFONT, self.title_font as usize, 0);
+            ShowWindow(title, SW_HIDE);
+        }
+    }
+    pub(super) unsafe fn select_navigation(&self) {
+        unsafe {
+            let group = area(self.page);
+            for a in &AREAS {
+                if a.pages.len() == 1 {
+                    continue;
+                }
+                for &page in a.pages {
+                    let tab = self.field(NAV + page as u16);
+                    let show = group.pages.contains(&page);
+                    if (GetWindowLongW(tab, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show {
+                        ShowWindow(tab, if show { SW_SHOWNA } else { SW_HIDE });
+                    }
+                }
+            }
+            ShowWindow(
+                self.field(HOME_CLOCK_SETTINGS),
+                if self.page == 0 { SW_SHOWNA } else { SW_HIDE },
+            );
+            ShowWindow(
+                self.field(ABOUT_TITLE),
+                if self.page == 5 { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+    }
+}
+
 /// Pages kept alive while hidden, and built during idle time before their
 /// first visit, most expensive first. They are the form pages whose controls
 /// show nothing but draft values, and the calendar and organizer views,
 /// which own their state and catch up with the store when shown.
-pub(super) const KEPT_PAGES: [usize; 8] = [7, appearance_settings::PAGE, 8, 9, 1, 10, 4, 0];
+pub(super) const KEPT_PAGES: [usize; 9] = [PANEL, appearance_settings::PAGE, 7, 8, 9, 1, 10, 4, 0];
 
 /// Identifies one built page: its layout, its palette and the draft values
 /// its own controls show. Another page's edits leave the key unchanged.
@@ -51,9 +387,9 @@ fn bound_values(page: usize, config: &Config) -> Option<Vec<u8>> {
         font_family,
         font_size,
         width,
-        click_action,
-        volume_scroll,
-        volume_mute,
+        click_action: _,
+        volume_scroll: _,
+        volume_mute: _,
         compact_two_lines,
         top_color,
         bottom_color,
@@ -69,12 +405,7 @@ fn bound_values(page: usize, config: &Config) -> Option<Vec<u8>> {
             date_format,
             time_format,
             show_seconds,
-            show_lunar,
-            show_almanac,
             width,
-            click_action,
-            volume_scroll,
-            volume_mute,
             compact_two_lines,
         )),
         7 => serde_json::to_vec(&(
@@ -88,11 +419,13 @@ fn bound_values(page: usize, config: &Config) -> Option<Vec<u8>> {
             bottom_style,
         )),
         10 => serde_json::to_vec(weather_format),
-        4 => serde_json::to_vec(&(
-            config.appearance,
-            config.language,
-            config.start_with_windows,
+        PANEL => serde_json::to_vec(&(
+            config.interface.panel_content,
+            config.interface.calendar_layout,
+            show_lunar,
+            show_almanac,
         )),
+        4 => serde_json::to_vec(&(config.language, config.start_with_windows)),
         appearance_settings::PAGE => serde_json::to_vec(&(&config.interface, config.appearance)),
         0 | 8 | 9 => Ok(Vec::new()),
         _ => return None,
@@ -117,14 +450,12 @@ pub(super) const VOLUME_SCROLL: u16 = 227;
 pub(super) const VOLUME_MUTE: u16 = 228;
 pub(super) const COMPACT_LAYOUT: u16 = 229;
 pub(super) const HOME_CLOCK_ACTION: u16 = 230;
-pub(super) const HOME_CLOCK_SETTINGS: u16 = 231;
-pub(super) const HOME_CLOCK_STATUS: u16 = 232;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HomeClockAction {
     Enable,
-    Restore,
     RetryRestore,
     Wait,
+    Hidden,
 }
 pub(super) fn home_clock_action(
     enabled: bool,
@@ -134,7 +465,7 @@ pub(super) fn home_clock_action(
     if status == Some(Status::RestoreBlocked) {
         HomeClockAction::RetryRestore
     } else if enabled {
-        HomeClockAction::Restore
+        HomeClockAction::Hidden
     } else if matches!(
         status,
         Some(Status::Preparing | Status::Busy | Status::Restoring)
@@ -152,81 +483,33 @@ pub(super) const PRESETS: [(&str, &str, &str); 4] = [
     ("紧凑年月日", "%time%", "%date%"),
 ];
 impl App {
-    pub(super) unsafe fn home_clock_controls(&mut self, width: i32) {
-        unsafe {
-            let total = width - 260;
-            self.section("任务栏时钟", 224, 88, total - 398);
-            self.button(
-                "启用任务栏时钟",
-                HOME_CLOCK_ACTION,
-                224 + total - 382,
-                84,
-                214,
-            );
-            self.button("时钟设置", HOME_CLOCK_SETTINGS, 224 + total - 156, 84, 156);
-            self.control(
-                "STATIC",
-                "",
-                HOME_CLOCK_STATUS,
-                SS_LEFT as u32,
-                224,
-                128,
-                total,
-                24,
-            );
-            self.divider(224, 164, total);
-            self.update_home_clock_controls();
-        }
-    }
-
     pub(super) unsafe fn update_home_clock_controls(&self) {
         unsafe {
-            if self.page != 0 {
-                return;
-            }
-            use litetray::taskbar_service::Status;
-            let enabled = self.clock_enabled();
-            let snapshot = self.taskbar.as_ref().map(|service| service.snapshot());
-            let state = snapshot.as_ref().map(|value| value.status);
-            let status = match state {
-                Some(Status::RestoreBlocked) => "系统时钟恢复未完成，请点击“重试恢复”。",
-                Some(Status::Restoring) => "正在恢复系统时钟；可在时钟设置中查看进度或重试。",
-                _ if !enabled => "当前使用系统时钟。启用后，可在任务栏显示自定义时间和天气。",
-                Some(Status::Unsupported) => self.desktop_clock_message(),
-                Some(Status::Running)
-                    if snapshot
-                        .as_ref()
-                        .is_some_and(|value| value.reason.is_some()) =>
-                {
-                    "时钟托管正在运行；部分托盘功能待适配，详情见兼容性页签。"
-                }
-                Some(Status::Running) => "时钟托管正在运行，可随时恢复系统时钟。",
-                Some(Status::Preparing | Status::Busy) => {
-                    "正在连接任务栏时钟，完成后将显示自定义时间和天气。"
-                }
-                Some(Status::Waiting | Status::Suspended) => {
-                    "任务栏时钟尚未连接；请在时钟设置中查看原因或重试。"
-                }
-                _ => "已启用时钟托管，可在时钟设置中查看连接状态。",
+            let button = self.field(HOME_CLOCK_ACTION);
+            let action = if self.page == 0 {
+                let status = self
+                    .taskbar
+                    .as_ref()
+                    .map(|service| service.snapshot().status);
+                home_clock_action(self.clock_enabled(), status)
+            } else {
+                HomeClockAction::Hidden
             };
-            set_text(self.field(HOME_CLOCK_STATUS), status);
-            set_text(
-                self.field(HOME_CLOCK_ACTION),
-                match home_clock_action(enabled, state) {
-                    HomeClockAction::RetryRestore => "重试恢复",
-                    HomeClockAction::Restore if state == Some(Status::Unsupported) => {
-                        "关闭独立时钟"
-                    }
-                    HomeClockAction::Restore => "恢复系统时钟",
-                    HomeClockAction::Enable | HomeClockAction::Wait => "启用任务栏时钟",
-                },
-            );
-            // A requested stop remains available while connection work is in
-            // flight. Enabling waits for any preceding restoration to finish.
-            EnableWindow(
-                self.field(HOME_CLOCK_ACTION),
-                i32::from(home_clock_action(enabled, state) != HomeClockAction::Wait),
-            );
+            let show = action != HomeClockAction::Hidden;
+            if show {
+                set_text(
+                    button,
+                    if action == HomeClockAction::RetryRestore {
+                        "重试恢复"
+                    } else {
+                        "启用任务栏时钟"
+                    },
+                );
+                EnableWindow(button, i32::from(action != HomeClockAction::Wait));
+            }
+            if (GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show {
+                ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
+            }
         }
     }
 
@@ -259,9 +542,39 @@ impl App {
     pub(super) unsafe fn tray_settings(&mut self, c: &Config, width: i32) {
         unsafe {
             let total = width - 260;
-            let half = (total - 24) / 2;
-            self.section("时钟与图标", 224, 88, total);
-            self.label("时钟显示范围", 224, 137, half, 24);
+            let w = total.min(720);
+            let x = 224 + (total - w) / 2;
+            let field = x + w - 226;
+            self.section("鼠标操作", x, 96, w);
+            self.label("点击时钟", x, 148, w - 240, 24);
+            self.combo(
+                &["时间弹层", "系统日历"],
+                usize::from(c.clock.click_action == ClickAction::SystemCalendar),
+                208,
+                field,
+                142,
+                226,
+            );
+            self.check(
+                "时钟滚轮调音量 · 每格 2%",
+                c.clock.volume_scroll,
+                VOLUME_SCROLL,
+                x,
+                194,
+                w,
+            );
+            self.check(
+                "时钟中键静音 / 恢复",
+                c.clock.volume_mute,
+                VOLUME_MUTE,
+                x,
+                242,
+                w,
+            );
+            self.divider(x, 292, w);
+            let base = 320;
+            self.section("时钟与图标", x, base, w);
+            self.label("时钟显示范围", x, base + 53, w - 240, 24);
             self.combo(
                 &["所有显示器", "仅主显示器", "指定显示器"],
                 match c.tray.scope {
@@ -270,54 +583,29 @@ impl App {
                     MonitorScope::Selected => 2,
                 },
                 301,
-                248 + half,
-                130,
-                half,
+                field,
+                base + 46,
+                226,
             );
             self.check(
                 "复制主屏托盘图标到副屏",
                 c.tray.enabled && c.tray.show_icons,
                 308,
-                224,
-                185,
-                total,
+                x,
+                base + 105,
+                w,
             );
-            self.caption(
-                "图标顺序、显隐和宽度跟随主屏，按实际内容排列。",
-                224,
-                225,
-                total,
-                24,
-            );
-            self.check(
-                "QQ 悬停卡片副屏定位 · 实验性",
-                c.tray.qq_popup_compatibility,
-                309,
-                224,
-                257,
-                total,
-            );
-            self.caption("开启后会把定位 DLL 加载到 QQ 进程，无法保证不触发其安全检测。\r\n默认关闭；关闭后已加载的模块在 QQ 下次退出时释放。", 224, 292, total, 44);
-            self.divider(224, 350, total);
-            self.section("选择显示器", 224, 365, total - 160);
-            self.button("刷新", 307, 224 + total - 112, 359, 112);
-            self.caption(
-                "使用“指定显示器”时，在下面选择需要显示时钟的屏幕。",
-                224,
-                408,
-                total,
-                24,
-            );
+            self.button("刷新", 307, x + w - 112, base + 158, 112);
             self.monitor_rows = monitors::choices(&self.monitor_snapshot, &c.tray.selected_devices);
             let list = self.control(
                 "LISTBOX",
                 "",
                 305,
                 WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_MULTIPLESEL as u32,
-                224,
-                446,
-                total,
-                70,
+                x,
+                base + 212,
+                w,
+                144,
             );
             for (index, row) in self.monitor_rows.iter().enumerate() {
                 SendMessageW(list, LB_ADDSTRING, 0, wide(&row.label).as_ptr() as isize);
@@ -328,33 +616,40 @@ impl App {
                 &self.monitor_summary(),
                 306,
                 SS_LEFT as u32,
-                224,
-                531,
-                total,
-                44,
+                x,
+                base + 164,
+                w - 136,
+                46,
             );
+            self.sync_monitor_list();
+        }
+    }
+    pub(super) unsafe fn sync_monitor_list(&self) {
+        unsafe {
+            let selected = self.selected(301) == 2;
+            for id in [305, 306, 307] {
+                ShowWindow(self.field(id), if selected { SW_SHOWNA } else { SW_HIDE });
+            }
+            set_text(self.field(306), &self.monitor_summary());
+            InvalidateRect(self.page_host, null(), 0);
         }
     }
 
     pub(super) unsafe fn general_settings(&mut self, c: &Config, width: i32) {
         unsafe {
             let total = width - 260;
-            let half = (total - 24) / 2;
-            self.section("外观", 224, 88, total);
-            self.label("颜色模式", 224, 140, half, 24);
-            self.combo(
-                &["跟随 Windows", "浅色", "深色"],
-                match c.appearance {
-                    Appearance::System => 0,
-                    Appearance::Light => 1,
-                    Appearance::Dark => 2,
-                },
-                501,
-                248 + half,
-                133,
-                half,
+            let w = total.min(720);
+            let x = 224 + (total - w) / 2;
+            self.section("启动与语言", x, 96, w);
+            self.check(
+                "登录 Windows 时启动 LiteTray",
+                c.start_with_windows,
+                502,
+                x,
+                148,
+                w,
             );
-            self.label("界面语言", 224, 184, half, 24);
+            self.label("界面语言", x, 206, w - 240, 24);
             self.combo(
                 &["跟随系统", "简体中文", "English"],
                 match c.language {
@@ -363,108 +658,86 @@ impl App {
                     Language::En => 2,
                 },
                 LANGUAGE,
-                248 + half,
-                177,
-                half,
+                x + w - 226,
+                200,
+                226,
             );
-            self.caption(
-                "保存后应用语言；时钟模板和日程内容保留原文。",
-                224,
-                224,
-                total,
-                24,
-            );
-            self.divider(224, 270, total);
-            self.section("启动与后台运行", 224, 289, total);
-            self.check(
-                "登录 Windows 时启动 LiteTray",
-                c.start_with_windows,
-                502,
-                224,
-                336,
-                total,
-            );
-            self.caption("关闭窗口后继续计时和提醒。\r\n退出 LiteTray 后停止提醒，已保存的数据仍保留在本机。", 224, 379, total, 44);
-            self.divider(224, 447, total);
-            self.section("数据与维护", 224, 466, total);
-            let button = (total - 32) / 3;
+            self.divider(x, 266, w);
+            self.section("数据与维护", x, 294, w);
             for (i, (name, id)) in [
                 ("打开配置目录", 503),
+                ("导入 Windhawk 配置", 701),
                 ("导出诊断信息", 504),
                 ("退出 LiteTray", EXIT),
             ]
             .into_iter()
             .enumerate()
             {
-                self.button(name, id, 224 + i as i32 * (button + 16), 514, button);
+                let y = 338 + i as i32 * 58;
+                self.control(
+                    "BUTTON",
+                    name,
+                    id,
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    x,
+                    y,
+                    w,
+                    50,
+                );
             }
-            self.caption(
-                "配置、日程和提醒记录均保存在本机配置目录。",
-                224,
-                570,
-                total,
-                24,
-            );
         }
     }
 
     pub(super) unsafe fn weather_settings(&mut self, c: &Config, width: i32) {
         unsafe {
-            let total = width - 260;
+            let (x, total) = content_column(width, 752);
+            self.section("城市", x, 96, total - 180);
+            self.check("启用天气", c.weather.enabled, 400, x + total - 150, 94, 150);
+            self.location_controls(x, total);
+            self.divider(x, 276, total);
+            self.weather_services(c, x, total);
+        }
+    }
+
+    pub(super) unsafe fn weather_services(&mut self, c: &Config, x: i32, total: i32) {
+        unsafe {
+            let base = 304;
             let half = (total - 24) / 2;
-            let right = 248 + half;
+            let right = x + half + 24;
             let small = (half - 16) / 2;
-            self.section("位置", 224, 88, total - 180);
-            self.check(
-                "启用天气",
-                c.weather.enabled,
-                400,
-                224 + total - 150,
-                84,
-                150,
-            );
-            self.location_controls(total);
-            self.divider(224, 273, total);
-            self.section("来源优先级", 224, 287, half);
-            self.caption("按列表顺序请求，失败后自动切换。", 224, 320, half, 24);
-            let list = self.control(
+            self.section("来源优先级", x, base, half);
+
+            self.control(
                 "LISTBOX",
                 "",
                 404,
                 WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32,
-                224,
-                356,
+                x,
+                base + 45,
                 half,
-                100,
+                126,
             );
-            for provider in &c.weather.providers {
-                SendMessageW(
-                    list,
-                    LB_ADDSTRING,
-                    0,
-                    wide(provider.label()).as_ptr() as isize,
-                );
-            }
-            SendMessageW(list, LB_SETCURSEL, 0, 0);
-            self.combo(&Provider::ALL.map(|p| p.label()), 0, 405, right, 300, half);
-            for (i, (name, id)) in [("添加", 406), ("移除", 407), ("上移", 408), ("下移", 409)]
+            self.combo(&[], 0, 405, right, base + 2, half - 94);
+            self.button("添加", 406, x + total - 84, base, 84);
+            for (i, (name, id)) in [("上移", 408), ("下移", 409), ("移除", 407)]
                 .into_iter()
                 .enumerate()
             {
                 self.button(
                     name,
                     id,
-                    right + i as i32 * (half + 8) / 4,
-                    346,
-                    (half - 24) / 4,
+                    right + i as i32 * (half + 8) / 3,
+                    base + 49,
+                    (half - 16) / 3,
                 );
             }
+            self.refresh_providers(0);
             self.edit(
                 "刷新 / 分钟",
                 &c.weather.refresh_minutes.to_string(),
                 414,
                 right,
-                393,
+                base + 111,
                 small,
             );
             self.edit(
@@ -472,19 +745,19 @@ impl App {
                 &c.weather.timeout_seconds.to_string(),
                 415,
                 right + small + 16,
-                393,
+                base + 111,
                 small,
             );
-            self.divider(224, 467, total);
-            self.section("可选服务凭据", 224, 478, total);
-            self.combo(&["和风天气", "OpenWeather"], 0, 410, 224, 518, 160);
+            self.divider(x, base + 198, total);
+            self.button("配置服务密钥", CREDENTIALS, x, base + 216, 208);
+            self.combo(&["和风天气", "OpenWeather"], 0, 410, x, base + 266, 160);
             self.control(
                 "EDIT",
                 "",
                 411,
                 WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
-                400,
-                518,
+                x + 176,
+                base + 266,
                 total - 344,
                 30,
             );
@@ -494,16 +767,25 @@ impl App {
                 0,
                 wide("API Key").as_ptr() as isize,
             );
-            self.button("保存", 412, 224 + total - 152, 516, 68);
-            self.button("删除", 413, 224 + total - 68, 516, 68);
-            self.label("和风 API Host", 224, 571, 160, 24);
+            self.button("保存", 412, x + total - 152, base + 264, 68);
+            self.button("删除", 413, x + total - 68, base + 264, 68);
+            self.control(
+                "STATIC",
+                "和风 API Host",
+                HOST_LABEL,
+                SS_LEFT as u32,
+                x,
+                base + 318,
+                160,
+                24,
+            );
             self.control(
                 "EDIT",
                 &c.weather.qweather_host,
                 416,
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                400,
-                566,
+                x + 176,
+                base + 313,
                 total - 176,
                 30,
             );
@@ -513,6 +795,86 @@ impl App {
                 0,
                 wide(tr("仅使用和风天气时填写")).as_ptr() as isize,
             );
+            self.show_weather_credentials(false);
+        }
+    }
+    pub(super) fn available_providers(&self) -> impl Iterator<Item = Provider> + '_ {
+        Provider::ALL
+            .into_iter()
+            .filter(|p| !self.draft.weather.providers.contains(p))
+    }
+
+    pub(super) unsafe fn refresh_providers(&self, next: usize) {
+        unsafe {
+            let list = self.field(404);
+            SendMessageW(list, LB_RESETCONTENT, 0, 0);
+            for p in &self.draft.weather.providers {
+                SendMessageW(list, LB_ADDSTRING, 0, wide(tr(p.label())).as_ptr() as isize);
+            }
+            let last = self.draft.weather.providers.len().saturating_sub(1);
+            SendMessageW(list, LB_SETCURSEL, next.min(last), 0);
+            let combo = self.field(405);
+            let previous = window_text(combo);
+            SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+            let mut selected = 0;
+            for (i, p) in self.available_providers().enumerate() {
+                if previous == tr(p.label()) {
+                    selected = i;
+                }
+                SendMessageW(
+                    combo,
+                    CB_ADDSTRING,
+                    0,
+                    wide(tr(p.label())).as_ptr() as isize,
+                );
+            }
+            let available = SendMessageW(combo, CB_GETCOUNT, 0, 0) > 0;
+            if !available {
+                SendMessageW(
+                    combo,
+                    CB_ADDSTRING,
+                    0,
+                    wide(tr("已添加全部来源")).as_ptr() as isize,
+                );
+            }
+            SendMessageW(combo, CB_SETCURSEL, selected, 0);
+            EnableWindow(combo, available as i32);
+            EnableWindow(self.field(406), available as i32);
+            self.update_provider_actions();
+        }
+    }
+
+    pub(super) unsafe fn update_provider_actions(&self) {
+        unsafe {
+            let row = SendMessageW(self.field(404), LB_GETCURSEL, 0, 0);
+            let count = self.draft.weather.providers.len() as isize;
+            EnableWindow(
+                self.field(407),
+                (row >= 0 && (count > 1 || !self.checked(400))) as i32,
+            );
+            EnableWindow(self.field(408), (row > 0) as i32);
+            EnableWindow(self.field(409), (row >= 0 && row + 1 < count) as i32);
+        }
+    }
+
+    pub(super) unsafe fn show_weather_credentials(&self, show: bool) {
+        unsafe {
+            for id in [410, 411, 412, 413] {
+                ShowWindow(self.field(id), if show { SW_SHOWNA } else { SW_HIDE });
+            }
+            let qweather = show && self.selected(410) == 0;
+            for id in [416, HOST_LABEL] {
+                ShowWindow(self.field(id), if qweather { SW_SHOWNA } else { SW_HIDE });
+            }
+            InvalidateRect(self.page_host, null(), 0);
+            set_text(
+                self.field(CREDENTIALS),
+                if show {
+                    "收起服务密钥"
+                } else {
+                    "配置服务密钥"
+                },
+            );
         }
     }
 
@@ -521,15 +883,18 @@ impl App {
             let total = width - 260;
             self.section("导入 Windhawk 配置", 224, 88, total - 180);
             self.button("选择 JSON 文件", 701, 224 + total - 172, 82, 172);
-            self.caption(
-                "选择导出文件后，在下方检查转换结果，再采用到草稿。",
-                224,
-                131,
-                total,
-                24,
-            );
+            let Some(report) = &self.migration else {
+                self.caption(
+                    "从 Windhawk 导出 JSON 文件，选择文件后可预览可迁移的设置。",
+                    224,
+                    139,
+                    total,
+                    44,
+                );
+                return;
+            };
+            let text = report.text();
             self.divider(224, 174, total);
-            let text = self.migration.as_ref().map(migration::Report::text).unwrap_or_else(|| "还没有导入配置\r\n\r\n在 Windhawk 中导出设置为 JSON 文件，然后选择该文件。\r\n\r\n这里会列出可迁移的时钟和托盘设置，以及需要手动调整的项目。".into());
             let report = self.control(
                 "EDIT",
                 "",
@@ -545,21 +910,18 @@ impl App {
             let y = (height - 274).max(452);
             self.button("采用到草稿", 702, 224, y, 160);
             self.button("导出转换报告", 703, 400, y, 168);
-            EnableWindow(self.field(702), self.migration.is_some() as i32);
-            EnableWindow(self.field(703), self.migration.is_some() as i32);
-            self.caption(
-                "采用后可继续调整，点击底部“保存设置”后生效。",
-                224,
-                y + 54,
-                total,
-                24,
-            );
         }
     }
 
     pub(super) unsafe fn section(&mut self, text: &str, x: i32, y: i32, width: i32) {
         unsafe {
-            let hwnd = self.label(text, x, y, width, 26);
+            let hwnd = if interface::code() {
+                let label = self.label(&format!("// {}", tr(text)), x, y, width, 26);
+                SetPropW(label, wide("LiteTray.Comment").as_ptr(), 1usize as HANDLE);
+                label
+            } else {
+                self.label(text, x, y, width, 26)
+            };
             widgets::heading(hwnd, self.dpi);
         }
     }
@@ -575,46 +937,41 @@ impl App {
             widgets::divider(hwnd);
         }
     }
-    unsafe fn clock_sample(&mut self, c: &Config, width: i32) {
+    unsafe fn clock_sample(&mut self, c: &Config, x: i32, width: i32) {
         unsafe {
-            let hwnd = self.control(
-                "STATIC",
-                "时钟预览",
-                widgets::PREVIEW,
-                0,
-                224,
-                84,
-                width - 260,
-                72,
-            );
+            let hwnd = self.control("STATIC", "时钟预览", widgets::PREVIEW, 0, x, 86, width, 100);
             widgets::preview(hwnd, &c.clock, self.dark(), self.dpi);
         }
     }
-    unsafe fn preset_choices(&mut self, c: &Config, total: i32) {
+    unsafe fn preset_choices(&mut self, x: i32, width: i32) {
         unsafe {
-            for (index, (name, top, bottom)) in PRESETS.iter().enumerate() {
-                let hwnd = self.button(
+            let column = (width + 12) / PRESETS.len() as i32;
+            for (index, (name, ..)) in PRESETS.iter().enumerate() {
+                self.control(
+                    "BUTTON",
                     name,
                     PRESET + index as u16,
-                    224 + index as i32 * (total + 8) / 4,
-                    168,
-                    (total - 24) / 4,
+                    WS_TABSTOP | BS_OWNERDRAW as u32,
+                    x + index as i32 * column,
+                    200,
+                    column - 12,
+                    88,
                 );
-                if c.clock.top_line == *top && c.clock.bottom_line == *bottom {
-                    SetPropW(hwnd, wide("LiteTray.Selected").as_ptr(), 1usize as HANDLE);
-                }
             }
+            self.sync_preset_choices();
         }
     }
     /// A kept page outlives edits to its own templates; mark the preset
     /// those templates now match.
-    unsafe fn sync_preset_choices(&self) {
+    pub(super) unsafe fn sync_preset_choices(&self) {
         unsafe {
             let selected = wide("LiteTray.Selected");
             for (index, (_, top, bottom)) in PRESETS.iter().enumerate() {
                 let hwnd = self.field(PRESET + index as u16);
-                let matches =
-                    self.draft.clock.top_line == *top && self.draft.clock.bottom_line == *bottom;
+                let clock = &self.draft.clock;
+                let matches = clock.top_line == *top
+                    && clock.bottom_line == *bottom
+                    && (!bottom.contains("%date%") || clock.date_format == preset_date(index));
                 if matches == GetPropW(hwnd, selected.as_ptr()).is_null() {
                     if matches {
                         SetPropW(hwnd, selected.as_ptr(), 1usize as HANDLE);
@@ -634,6 +991,7 @@ impl App {
                     widgets::update_preview(self.field(widgets::PREVIEW), &self.draft.clock);
                     if self.page == 1 {
                         self.sync_preset_choices();
+                        self.update_clock_samples();
                     }
                     self.update_weather_sample();
                 }
@@ -700,30 +1058,32 @@ impl App {
     }
     pub(super) unsafe fn clock_settings(&mut self, c: &Config, width: i32) {
         unsafe {
-            let total = width - 260;
-            let half = (total - 24) / 2;
-            let right = 248 + half;
-            self.clock_sample(c, width);
-            self.preset_choices(c, total);
-            self.edit("第一行 · 内容模板", &c.clock.top_line, 201, 224, 216, half);
-            self.edit(
-                "第二行 · 内容模板",
-                &c.clock.bottom_line,
-                202,
-                right,
-                216,
-                half,
-            );
-            self.caption(
-                "%time% 时间 · %date% 日期 · %weekday% 星期 · %weather% 天气",
-                224,
-                278,
-                total - 150,
-                22,
-            );
-            self.button("设置天气格式", OPEN_WEATHER_FORMAT, width - 172, 274, 136);
-            for (id, value, x) in [
-                (214, c.clock.date_format.clone(), 224),
+            let (x, w) = content_column(width, 820);
+            let half = (w - 24) / 2;
+            let right = x + w - half;
+            self.clock_sample(c, x, w);
+            self.preset_choices(x, w);
+            let mut fields = vec!["插入字段"];
+            fields.extend(LINE_FIELDS.iter().map(|(label, _)| *label));
+            for (label, value, id, insert, y) in [
+                ("第一行", &c.clock.top_line, 201, TOP_TOKEN, 308),
+                ("第二行", &c.clock.bottom_line, 202, BOTTOM_TOKEN, 354),
+            ] {
+                self.label(label, x, y + 6, 84, 22);
+                self.control(
+                    "EDIT",
+                    value,
+                    id,
+                    WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                    x + 92,
+                    y + 2,
+                    w - 254,
+                    30,
+                );
+                self.combo(&fields, 0, insert, x + w - 148, y, 148);
+            }
+            for (id, value, left) in [
+                (214, c.clock.date_format.clone(), x),
                 (215, clock::effective_time_pattern(&c.clock), right),
             ] {
                 self.control(
@@ -731,8 +1091,8 @@ impl App {
                     "",
                     id + 2,
                     SS_LEFT as u32 | SS_ENDELLIPSIS,
-                    x,
-                    310,
+                    left,
+                    394,
                     half,
                     22,
                 );
@@ -741,99 +1101,110 @@ impl App {
                     &value,
                     id,
                     WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                    x,
-                    335,
+                    left,
+                    420,
                     half,
                     30,
                 );
                 SendMessageW(edit, EM_SETLIMITTEXT, 128, 0);
             }
-            for (id, y) in [(218, 373), (219, 397)] {
+            self.button("格式帮助", FORMAT_HELP, x, 464, 128);
+            self.button("设置天气格式", OPEN_WEATHER_FORMAT, x + w - 148, 464, 148);
+            let hint = self.control(
+                "STATIC",
+                "%time% 时间 · %date% 日期 · %weekday% 星期 · %weather% 天气",
+                TEMPLATE_HINT,
+                SS_LEFT as u32 | SS_ENDELLIPSIS,
+                x + 140,
+                470,
+                w - 300,
+                22,
+            );
+            SetPropW(hint, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            widgets::caption_font(hint, self.dpi);
+            for (id, y) in [(218, 500), (219, 522)] {
                 let hint = self.control(
                     "STATIC",
                     "",
                     id,
                     SS_LEFT as u32 | SS_ENDELLIPSIS,
-                    224,
+                    x,
                     y,
-                    total,
+                    w,
                     22,
                 );
                 SetPropW(hint, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+                widgets::caption_font(hint, self.dpi);
             }
-            self.update_clock_samples();
-            let third = (total - 32) / 3;
-            self.label("点击时钟", 224, 426, third, 22);
-            self.combo(
-                &["日历与天气", "系统日历"],
-                usize::from(c.clock.click_action == ClickAction::SystemCalendar),
-                208,
-                224,
-                453,
-                third,
-            );
-            self.label("小型任务栏布局", 240 + third, 426, third, 22);
+            self.show_format_help(false);
+            self.divider(x, 548, w);
+            self.label("小型任务栏布局", x, 564, half - 184, 24);
             self.combo(
                 &["单行（默认）", "强制双行"],
                 usize::from(c.clock.compact_two_lines),
                 COMPACT_LAYOUT,
-                240 + third,
-                453,
-                third,
+                x + half - 180,
+                558,
+                180,
             );
-            self.edit(
-                "时钟宽度 · 留空随内容",
-                &if c.clock.width == 0 {
-                    String::new()
-                } else {
-                    c.clock.width.to_string()
-                },
+            self.label("时钟宽度", right, 564, half - 184, 24);
+            let width = if c.clock.width == 0 {
+                String::new()
+            } else {
+                c.clock.width.to_string()
+            };
+            let input = self.control(
+                "EDIT",
+                &width,
                 207,
-                256 + third * 2,
-                426,
-                third,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                x + w - 180,
+                560,
+                180,
+                30,
             );
-            self.check("日历显示农历", c.clock.show_lunar, 204, 224, 492, half);
-            self.check(
-                "日期悬停显示黄历",
-                c.clock.show_almanac,
-                220,
-                right,
-                492,
-                half,
+            SendMessageW(
+                input,
+                EM_SETCUEBANNER,
+                0,
+                wide(tr("自动宽度")).as_ptr() as isize,
             );
-            let button = (total - 32) / 3;
-            for (i, (label, id)) in [
-                ("预览原生时钟", 209),
-                ("启用任务栏时钟", 212),
-                ("恢复系统时钟", 213),
-            ]
-            .into_iter()
-            .enumerate()
+            self.button("预览原生时钟", 209, x, 606, 186);
+            self.button("恢复系统时钟", 213, x + w - 392, 606, 188);
+            self.button("启用任务栏时钟", 212, x + w - 190, 606, 190);
+        }
+    }
+    pub(super) unsafe fn insert_clock_field(&self, id: u16) {
+        unsafe {
+            if let Some((_, token)) = self
+                .selected(id)
+                .checked_sub(1)
+                .and_then(|i| LINE_FIELDS.get(i))
             {
-                self.button(label, id, 224 + i as i32 * (button + 16), 564, button);
+                let edit = self.field(if id == TOP_TOKEN { 201 } else { 202 });
+                SendMessageW(edit, EM_REPLACESEL, 1, wide(token).as_ptr() as isize);
+                SendMessageW(self.field(id), CB_SETCURSEL, 0, 0);
+                SetFocus(edit);
             }
-            self.check(
-                "时钟滚轮调音量 · 每格 2%",
-                c.clock.volume_scroll,
-                VOLUME_SCROLL,
-                224,
-                526,
-                half,
-            );
-            self.check(
-                "时钟中键静音 / 恢复",
-                c.clock.volume_mute,
-                VOLUME_MUTE,
-                right,
-                526,
-                half,
-            );
-            // The persistent footer carries connection status; a long adapter
-            // diagnostic must not push the actual settings out of the page.
         }
     }
 
+    pub(super) unsafe fn format_help_visible(&self) -> bool {
+        unsafe { GetWindowLongW(self.field(TEMPLATE_HINT), GWL_STYLE) as u32 & WS_VISIBLE != 0 }
+    }
+    pub(super) unsafe fn show_format_help(&self, show: bool) {
+        unsafe {
+            ShowWindow(
+                self.field(TEMPLATE_HINT),
+                if show { SW_SHOWNA } else { SW_HIDE },
+            );
+            set_text(
+                self.field(FORMAT_HELP),
+                if show { "收起帮助" } else { "格式帮助" },
+            );
+            self.update_clock_samples();
+        }
+    }
     pub(super) unsafe fn update_clock_samples(&self) {
         unsafe {
             if self.page != 1 {
@@ -871,7 +1242,10 @@ impl App {
                                 clock::format(token, &c, Local::now(), "")
                             ),
                         );
-                        set_text(self.field(id + 2), help);
+                        set_text(
+                            self.field(id + 2),
+                            if self.format_help_visible() { help } else { "" },
+                        );
                     }
                     Err(error) => {
                         set_text(
@@ -886,42 +1260,46 @@ impl App {
     }
     pub(super) unsafe fn weather_format_settings(&mut self, c: &Config, width: i32) {
         unsafe {
-            let total = width - 260;
-            let half = (total - 24) / 2;
-            self.clock_sample(c, width);
-            self.label("天气预设", 224, 178, 110, 22);
+            let (x, w) = content_column(width, 820);
+            let half = (w - 24) / 2;
+            self.clock_sample(c, x, w);
+            self.section("天气预设", x, 228, w - 300);
             let mut presets = vec!["自定义"];
             presets.extend(clock::weather_format::PRESETS.iter().map(|(name, _)| *name));
-            self.combo(&presets, 0, WEATHER_PRESET, 340, 173, 220);
-            self.caption(
-                "选择后可继续编辑，保存后应用到任务栏。",
-                578,
-                178,
-                total - 354,
-                22,
+            self.combo(&presets, 0, WEATHER_PRESET, x + w - 286, 222, 286);
+            self.control(
+                "STATIC",
+                "",
+                WEATHER_SAMPLE,
+                SS_LEFT as u32 | SS_ENDELLIPSIS,
+                x,
+                286,
+                w,
+                26,
             );
+            self.divider(x, 342, w);
             self.edit(
                 "%weather% · 天气内容模板",
                 &c.clock.weather_format,
                 WEATHER_FORMAT,
-                224,
-                220,
-                total,
+                x,
+                380,
+                w,
             );
             SendMessageW(self.field(WEATHER_FORMAT), EM_SETLIMITTEXT, 1024, 0);
-            self.label("插入属性 · 添加到光标位置", 224, 294, half, 22);
-            let mut fields = vec!["选择天气属性".to_string()];
+            self.label("插入属性 · 添加到光标位置", x, 470, half, 22);
+            let mut fields = vec![tr("选择天气属性").to_string()];
             fields.extend(
                 clock::weather_format::FIELDS
                     .iter()
-                    .map(|(token, label, _)| format!("{label}  %{token}%")),
+                    .map(|(token, label, _)| format!("{}  %{token}%", tr(label))),
             );
             self.combo(
                 &fields.iter().map(String::as_str).collect::<Vec<_>>(),
                 0,
                 WEATHER_FIELD,
-                224,
-                321,
+                x,
+                498,
                 half,
             );
             SendMessageW(
@@ -931,60 +1309,14 @@ impl App {
                 0,
             );
             SendMessageW(self.field(WEATHER_FIELD), CB_SETMINVISIBLE, 12, 0);
-            self.label(
-                "数值精度 · 也可单独写 :0、:1、:2",
-                248 + half,
-                294,
-                half,
-                22,
-            );
+            self.label("数值精度", x + w - half, 470, half, 22);
             self.combo(
                 &["保留各属性精度", "整数", "1 位小数", "2 位小数"],
                 0,
                 WEATHER_PRECISION,
-                248 + half,
-                321,
+                x + w - half,
+                498,
                 half,
-            );
-            self.control(
-                "STATIC",
-                "",
-                WEATHER_SAMPLE,
-                SS_LEFT as u32 | SS_ENDELLIPSIS,
-                224,
-                369,
-                total,
-                26,
-            );
-            self.divider(224, 411, total);
-            self.section("如何组合", 224, 429, total);
-            self.caption(
-                "文字、空格和分隔符都可以自由输入。数值自带单位，例如：",
-                224,
-                469,
-                total,
-                24,
-            );
-            self.label(
-                "%weather_temp:1% → 23.4°C    %weather_humidity% → 68%",
-                224,
-                501,
-                total,
-                24,
-            );
-            self.caption(
-                "这些属性也可直接放入时钟第一行、第二行或悬停提示。",
-                224,
-                537,
-                total,
-                24,
-            );
-            self.caption(
-                "来源缺少的属性显示 —；今日温差与小时降雨取对应日期预报。",
-                224,
-                569,
-                total,
-                24,
             );
             self.update_weather_sample();
         }
@@ -1077,31 +1409,49 @@ impl App {
                 Alignment::Center => 2,
                 Alignment::Right => 3,
             };
-            let total = width - 260;
-            let half = (total - 24) / 2;
-            self.clock_sample(c, width);
-            self.label("公共字体", 224, 178, half, 22);
-            self.font_picker(Some(&c.clock.font_family), 205, 224, 205, half, false);
-            self.label("字号", 248 + half, 178, 80, 22);
-            self.size_picker(Some(c.clock.font_size), 206, 248 + half, 205, 80, false);
-            self.label("公共对齐", 344 + half, 178, half - 96, 22);
+            let (x, w) = content_column(width, 828);
+            self.clock_sample(c, x, w);
+            let family = x + 94;
+            let color = x + w - 222;
+            let alignment = color - 176;
+            let size = alignment - 108;
+            let family_width = size - family - 12;
+            for (name, left, width) in [
+                ("字体", family, family_width),
+                ("字号", size, 96),
+                ("对齐", alignment, 164),
+                ("文字颜色", color, 222),
+            ] {
+                self.caption(name, left, 222, width, 22);
+            }
+            self.label("通用", x, 260, 88, 24);
+            self.font_picker(
+                Some(&c.clock.font_family),
+                205,
+                family,
+                254,
+                family_width,
+                false,
+            );
+            self.size_picker(Some(c.clock.font_size), 206, size, 254, 96, false);
             self.combo(
                 &["保留原样", "左对齐", "居中", "右对齐"],
                 align(c.clock.alignment),
                 803,
-                344 + half,
-                205,
-                half - 96,
+                alignment,
+                254,
+                164,
             );
-            self.divider(224, 253, total);
-            for (title, line, color, color_id, font_id, x) in [
+            self.caption("跟随系统", color + 10, 260, 206, 24);
+            self.divider(x, 308, w);
+            for (title, line, value, color_id, font_id, y) in [
                 (
                     "第一行",
                     &c.clock.top_style,
                     &c.clock.top_color,
                     801,
                     806,
-                    224,
+                    328,
                 ),
                 (
                     "第二行",
@@ -1109,134 +1459,98 @@ impl App {
                     &c.clock.bottom_color,
                     802,
                     809,
-                    248 + half,
+                    386,
                 ),
             ] {
-                self.section(title, x, 270, half);
+                self.label(title, x, y + 6, 88, 24);
                 self.font_picker(
                     line.font_family.as_deref(),
                     font_id,
-                    x,
-                    306,
-                    half - 96,
+                    family,
+                    y,
+                    family_width,
                     true,
                 );
-                self.size_picker(line.font_size, font_id + 1, x + half - 80, 306, 80, true);
-                let color_width = half - 220;
-                self.edit("文字颜色", color, color_id, x, 356, color_width);
-                SendMessageW(
-                    self.field(color_id),
-                    EM_SETCUEBANNER,
-                    0,
-                    wide(tr("跟随系统")).as_ptr() as isize,
-                );
-                self.button(
-                    "选色",
-                    if color_id == 801 { 812 } else { 813 },
-                    x + color_width + 8,
-                    379,
-                    56,
-                );
-                self.label("对齐", x + half - 144, 356, 144, 22);
+                self.size_picker(line.font_size, font_id + 1, size, y, 96, true);
                 self.combo(
                     &["沿用公共对齐", "保留原样", "左对齐", "居中", "右对齐"],
                     line.alignment.map(|a| align(a) + 1).unwrap_or(0),
                     font_id + 2,
-                    x + half - 144,
-                    381,
-                    144,
+                    alignment,
+                    y,
+                    164,
+                );
+                let edit = self.control(
+                    "EDIT",
+                    value,
+                    color_id,
+                    WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                    color,
+                    y + 2,
+                    132,
+                    30,
+                );
+                SendMessageW(
+                    edit,
+                    EM_SETCUEBANNER,
+                    0,
+                    wide(tr("系统默认色")).as_ptr() as isize,
+                );
+                self.button(
+                    "选色",
+                    if color_id == 801 { 812 } else { 813 },
+                    color + 142,
+                    y,
+                    80,
                 );
             }
-            self.caption(
-                "选择“沿用”继承公共设置；颜色留空时跟随 Windows。",
-                224,
-                425,
-                total,
-                22,
-            );
-            self.divider(224, 462, total);
-            self.label("鼠标悬停提示 · 留空隐藏提示", 224, 477, total, 22);
+            self.divider(x, 450, w);
+            self.section("悬停提示", x, 466, 160);
+            self.caption("留空隐藏，支持变量和换行", x + 164, 470, w - 164, 24);
             let tip = self.control(
                 "EDIT",
                 &c.clock.tooltip_line.replace('\n', "\r\n"),
                 804,
                 WS_TABSTOP | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_WANTRETURN as u32,
-                224,
-                505,
-                total,
-                48,
+                x,
+                506,
+                w,
+                78,
             );
             SendMessageW(tip, EM_SETLIMITTEXT, 1024, 0);
-            SendMessageW(
-                tip,
-                EM_SETCUEBANNER,
-                0,
-                wide(tr("留空隐藏提示；支持内容模板中的变量与换行")).as_ptr() as isize,
-            );
-            self.button("预览原生时钟", 209, 224, 562, half);
-            self.button("重置样式", 805, 248 + half, 562, half);
+            self.button("预览原生时钟", 209, x, 606, 186);
+            self.button("重置样式", 805, x + w - 140, 606, 140);
         }
     }
 
     pub(super) unsafe fn about_settings(&mut self, c: &Config, width: i32) {
         unsafe {
-            let total = width - 260;
-            self.section("LiteTray 轻托盘", 224, 88, total - 180);
-            self.button("项目主页", 607, 224 + total - 144, 82, 144);
-            self.caption(
-                &format!(
-                    "{}\r\n{}",
-                    revision_label(),
-                    tr("让每块屏幕都有顺手的时钟、日历和托盘。")
-                ),
-                224,
-                134,
-                total,
-                48,
-            );
-            self.divider(224, 209, total);
-            self.section("应用更新", 224, 228, total);
-            self.control(
+            let (x, w) = content_column(width, 720);
+            let title = self.label("LiteTray", x, 106, w - 300, 34);
+            SendMessageW(title, WM_SETFONT, self.title_font as usize, 0);
+            self.caption(&revision_label(), x, 146, w - 300, 26);
+            self.button("项目主页", 607, x + w - 270, 120, 128);
+            self.button("查看版本", OPEN_RELEASE, x + w - 128, 120, 128);
+            self.divider(x, 208, w);
+            self.section("应用更新", x, 246, w - 198);
+            self.button("检查更新", UPDATE, x + w - 164, 240, 164);
+            self.check("启动时检查更新", c.updates.check_on_startup, 603, x, 308, w);
+            self.check("接收预览版本", c.updates.include_prerelease, 602, x, 366, w);
+            let status = self.control(
                 "STATIC",
                 &self
                     .update
                     .as_ref()
                     .map(UpdateStatus::text)
-                    .unwrap_or_else(|| "可从 GitHub 获取最新的 Releases 与 Tags。".into()),
+                    .unwrap_or_default(),
                 608,
                 SS_LEFT as u32,
-                224,
-                270,
-                total,
-                56,
+                x,
+                436,
+                w,
+                114,
             );
-            self.button("检查更新", UPDATE, 224, 340, 160);
-            self.button("查看版本", OPEN_RELEASE, 400, 340, 150);
-            self.divider(224, 400, total);
-            self.check(
-                "启动时检查更新",
-                c.updates.check_on_startup,
-                603,
-                224,
-                419,
-                (total - 24) / 2,
-            );
-            self.check(
-                "接收预览版本",
-                c.updates.include_prerelease,
-                602,
-                248 + (total - 24) / 2,
-                419,
-                (total - 24) / 2,
-            );
-            self.edit("更新仓库", &c.updates.repository, 601, 224, 471, total);
-            self.caption(
-                "公开仓库无需密钥或登录。\r\n开发中的私有仓库暂不可访问，转为公开后即可检查。",
-                224,
-                547,
-                total,
-                44,
-            );
+            SetPropW(status, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
         }
     }
 }

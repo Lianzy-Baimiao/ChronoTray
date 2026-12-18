@@ -3,6 +3,7 @@
 use super::*;
 const RETRY: usize = 74;
 pub(super) const OPEN_FOCUS: u32 = WM_APP + 88;
+pub(super) const OPEN_WEATHER: u32 = WM_APP + 89;
 #[derive(Clone, Copy)]
 enum Target {
     Current,
@@ -10,6 +11,7 @@ enum Target {
     Entry(u64),
     Alarms,
     Focus,
+    Weather,
 }
 #[derive(Clone, Copy)]
 struct Request {
@@ -18,7 +20,14 @@ struct Request {
     started: Instant,
     target: Target,
 }
-thread_local! {static PENDING:Cell<Option<Request>>=const {Cell::new(None)};}
+thread_local! {
+    static PENDING: Cell<Option<Request>> = const { Cell::new(None) };
+    static ACTIVATING_FROM: Cell<HWND> = const { Cell::new(null_mut()) };
+}
+
+pub(super) fn activating_from(panel: HWND) -> bool {
+    ACTIVATING_FROM.get() == panel
+}
 pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     unsafe {
         let target = match msg {
@@ -29,6 +38,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
             agenda::OPEN_DATE => Some(Target::Date(w as i32)),
             agenda::OPEN_ENTRY => Some(Target::Entry(w as u64)),
             agenda::OPEN_ALARMS => Some(Target::Alarms),
+            OPEN_WEATHER => Some(Target::Weather),
             OPEN_FOCUS => Some(Target::Focus),
             WM_TRAY if l as u32 == NIN_BALLOONUSERCLICK => Some(Target::Focus),
             _ => None,
@@ -75,10 +85,10 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 if let Err(error) = app.collect_page() {
                     app.set_status(error);
                 } else {
-                    app.page = if matches!(pending.target, Target::Focus) {
-                        9
-                    } else {
-                        8
+                    app.page = match pending.target {
+                        Target::Focus => 9,
+                        Target::Weather => 3,
+                        _ => 8,
                     };
                     app.render();
                     match pending.target {
@@ -111,6 +121,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
         // No App borrow is held here, so native callbacks can finish layout.
         let foreground = GetForegroundWindow();
         let minimized = IsIconic(hwnd) != 0;
+        let previous = ACTIVATING_FROM.replace(source);
         ShowWindow(hwnd, if minimized { SW_RESTORE } else { SW_SHOW });
         // On a process's first ShowWindow, Windows can replace our command
         // with STARTUPINFO.wShowWindow (e.g. Start-Process -WindowStyle Hidden).
@@ -119,8 +130,15 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
         if show_retried && IsWindow(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
         }
-        let activated =
-            IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 && SetForegroundWindow(hwnd) != 0;
+        if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
+            SetForegroundWindow(hwnd);
+            if foreground == source && !source.is_null() {
+                // SW_SHOW can leave a previously visible window behind other
+                // windows. Raise it once, without making it always-on-top.
+                BringWindowToTop(hwnd);
+            }
+        }
+        ACTIVATING_FROM.set(previous);
         if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
             increment(hwnd, "LiteTray.SettingsOpen.Completed");
             // Retain the source's foreground entitlement through activation.
@@ -141,7 +159,11 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
             "LiteTray.SettingsOpen.ForegroundAfter",
             GetForegroundWindow() as usize,
         );
-        property(hwnd, "LiteTray.SettingsOpen.Activated", activated as usize);
+        property(
+            hwnd,
+            "LiteTray.SettingsOpen.Activated",
+            (GetForegroundWindow() == hwnd) as usize,
+        );
         property(hwnd, "LiteTray.SettingsOpen.Restored", minimized as usize);
         property(
             hwnd,
@@ -164,7 +186,7 @@ unsafe fn owned_source(main: HWND, child: HWND) -> HWND {
         let root = GetAncestor(child, GA_ROOT);
         let mut process = 0;
         GetWindowThreadProcessId(root, &mut process);
-        if root != main && process == GetCurrentProcessId() && GetWindow(root, GW_OWNER) == main {
+        if root != main && process == GetCurrentProcessId() && panel::host(root) == main {
             root
         } else {
             null_mut()

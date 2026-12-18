@@ -6,7 +6,6 @@ pub mod adaptive;
 pub mod clock;
 pub mod compatibility;
 pub mod pe;
-pub mod popup;
 pub mod routing;
 pub mod taskbar;
 pub mod topology;

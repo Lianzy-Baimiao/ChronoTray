@@ -13,6 +13,8 @@ fn main() {
             matches!(
                 a.as_str(),
                 "--diagnose"
+                    | "--upgrade-startup"
+                    | "--uninstall-startup"
                     | "--compatibility-report"
                     | "--weather-check"
                     | "--check-updates"
@@ -49,6 +51,16 @@ fn main() {
 fn run() -> Result<(), String> {
     use litetray::{config, http, platform, update, weather};
     let arguments: Vec<_> = std::env::args().skip(1).collect();
+    // Setup runs these commands synchronously, before profile access or UI initialization.
+    match arguments.first().map(String::as_str) {
+        Some("--upgrade-startup") => {
+            return platform::startup::apply(platform::startup::Change::Upgrade);
+        }
+        Some("--uninstall-startup") => {
+            return platform::startup::apply(platform::startup::Change::Uninstall);
+        }
+        _ => {}
+    }
     // Runs before config::load: export remains usable even with a damaged
     // profile, and never attaches to or loads a DLL into Explorer.
     if arguments.first().map(String::as_str) == Some("--compatibility-report") {

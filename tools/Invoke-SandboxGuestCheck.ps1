@@ -101,7 +101,7 @@ try {
     Write-Json 'package-verified.json' @($copied.ToArray())
     # Never copy the host's user profile. All guest UI features start disabled.
     [IO.File]::WriteAllText((Join-Path $profile 'config.json'),@'
-{"schema_version":1,"tray":{"enabled":false,"clock_enabled":false,"qq_popup_compatibility":false},"weather":{"enabled":false},"updates":{"check_on_startup":false},"start_with_windows":false}
+{"schema_version":1,"tray":{"enabled":false,"clock_enabled":false},"weather":{"enabled":false},"updates":{"check_on_startup":false},"start_with_windows":false}
 '@,$utf8)
     $env:LITETRAY_DATA_DIR=$profile
     $binary = Join-Path $app 'LiteTray.exe'

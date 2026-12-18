@@ -193,7 +193,7 @@ pub(super) unsafe fn create(parent: HWND, store: Rc<RefCell<Store>>, dark: bool)
             "保存",
             SAVE,
             BS_OWNERDRAW as u32,
-            design::rect(164, 494, 144, 34),
+            design::rect(140, 494, 168, 34),
         );
         SendMessageW(
             view.field(TITLE),
@@ -649,7 +649,7 @@ impl View {
                     let entry = self.read()?;
                     self.store.borrow_mut().change(|data| data.put(entry))?;
                     PostMessageW(GetParent(self.hwnd), SAVED, 0, 0);
-                    PostMessageW(GetAncestor(self.hwnd, GA_ROOTOWNER), agenda::CHANGED, 0, 0);
+                    PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }
                 REMOVE if self.entry.id != 0 => {
@@ -666,7 +666,7 @@ impl View {
                         Ok(())
                     })?;
                     PostMessageW(GetParent(self.hwnd), SAVED, 0, 0);
-                    PostMessageW(GetAncestor(self.hwnd, GA_ROOTOWNER), agenda::CHANGED, 0, 0);
+                    PostMessageW(panel::host(self.hwnd), agenda::CHANGED, 0, 0);
                     dismiss(self.hwnd);
                 }
                 REMOVE | CLOSE => {

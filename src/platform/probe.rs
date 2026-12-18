@@ -17,7 +17,7 @@ pub fn run() -> Result<Value, String> {
     unsafe {
         let diagnostics = super::diagnostics::collect();
         let taskbar = diagnostics.primary_taskbar()?;
-        let library = super::dll::load(super::dll::Kind::Taskbar)?;
+        let library = super::dll::load()?;
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|e| e.to_string())?

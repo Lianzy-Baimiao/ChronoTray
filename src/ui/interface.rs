@@ -34,6 +34,18 @@ pub(super) fn style() -> InterfaceStyle {
     CURRENT.with(|current| current.borrow().style)
 }
 
+pub(super) fn code() -> bool {
+    CURRENT.with(|current| current.borrow().skin == config::Skin::Code)
+}
+pub(super) fn top_navigation() -> bool {
+    CURRENT.with(|current| current.borrow().navigation == config::Navigation::Top)
+}
+pub(super) fn panel_content() -> config::PanelContent {
+    CURRENT.with(|current| current.borrow().panel_content)
+}
+pub(super) fn stacked() -> bool {
+    CURRENT.with(|current| current.borrow().calendar_layout == config::CalendarLayout::Stacked)
+}
 pub(super) fn radius(radius: i32) -> i32 {
     CURRENT.with(|current| match current.borrow().corners {
         CornerStyle::Rounded => radius,

@@ -5,6 +5,10 @@ use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{Foundation::*, Media::Audio::*, UI::WindowsAndMessaging::*};
 thread_local! { static TIMER: Cell<usize> = const { Cell::new(0) }; }
 
+pub fn is_playing() -> bool {
+    TIMER.get() != 0
+}
+
 pub fn stop() {
     unsafe {
         let timer = TIMER.with(|v| v.replace(0));

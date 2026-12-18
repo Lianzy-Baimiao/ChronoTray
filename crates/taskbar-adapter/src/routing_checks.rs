@@ -159,6 +159,7 @@ pub(crate) fn run(owner: Owner, frame: Frame) -> Result<Vec<&'static str>, Strin
             .iter()
             .map(BoundView::interaction_host)
             .collect::<Result<Vec<_>, _>>()?,
+        &target.find("TimeInnerTextBlock")?,
     )?;
     let menu_fixture = ModelFixture::new(
         owner.clone(),
@@ -207,6 +208,7 @@ pub(crate) fn run(owner: Owner, frame: Frame) -> Result<Vec<&'static str>, Strin
     let mut checks = vec![
         "routing_selected_replica_native_apply_restore_and_unselected_preservation",
         hover_check,
+        "tray_drop_target_uses_replica_xaml_root_with_primary_hwnd",
         shared_menu_check,
         ordinary_menu_check,
     ];

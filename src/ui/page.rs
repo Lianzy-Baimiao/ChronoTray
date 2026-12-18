@@ -117,9 +117,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let theme = design::Theme::new(PALETTE.with(Cell::get).is_some_and(|p| p.dark));
                 let buffer = design::PaintBuffer::for_window(dc, r, hwnd);
                 let dc = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
-                let sidebar = !GetPropW(hwnd, wide("LiteTray.Sidebar").as_ptr()).is_null();
-                design::fill(dc, r, if sidebar { theme.bg } else { theme.surface });
-                widgets::paint_card_groups(hwnd, dc, theme);
+                paint_background(hwnd, dc, r, theme);
                 paint_fields(hwnd, dc, theme);
                 drop(buffer);
                 if msg != WM_PRINTCLIENT {
@@ -168,6 +166,29 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 0
             }
             _ => DefWindowProcW(hwnd, msg, w, l),
+        }
+    }
+}
+pub(super) unsafe fn paint_background(hwnd: HWND, dc: HDC, r: RECT, theme: design::Theme) {
+    unsafe {
+        let sidebar = !GetPropW(hwnd, wide("LiteTray.Sidebar").as_ptr()).is_null();
+        // Continue the shell's rounded edge into the child window. A
+        // rectangular background here used to cover all four corners.
+        let diameter = interface::radius(
+            (18 * interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) / 96) as i32,
+        );
+        if sidebar {
+            design::fill(dc, r, theme.bg);
+        } else if diameter > 0 && !theme.high_contrast && !interface::glass_active(hwnd) {
+            design::fill(dc, r, theme.bg);
+            let mut frame = r;
+            InflateRect(&mut frame, 1, 1);
+            if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VSCROLL != 0 {
+                frame.right += diameter;
+            }
+            design::rounded(dc, frame, theme.surface, theme.surface, diameter);
+        } else {
+            design::fill(dc, r, theme.surface);
         }
     }
 }

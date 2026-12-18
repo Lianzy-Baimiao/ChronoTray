@@ -216,7 +216,6 @@ fn check_compatibility_scope(config: &Config, include_tray: bool) -> Value {
         selected.tray.clock_enabled = true;
         selected.tray.enabled = false;
         selected.tray.show_icons = true;
-        selected.tray.qq_popup_compatibility = false;
         selected.tray.show_control_center = false;
         selected.tray.copied_taskbars_only = true;
         selected.clock.click_action = ClickAction::CalendarWeather;

@@ -193,17 +193,279 @@ fn ui_text_has_neutral_antialiased_edges_at_monitor_scales() {
 }
 
 #[test]
+#[ignore = "uses live public events and an isolated cache"]
+fn live_history_follows_visible_clock_panel_across_months() {
+    on_isolated_desktop(|| unsafe {
+        let dir =
+            std::env::temp_dir().join(format!("litetray-calendar-history-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::env::set_var("LITETRAY_DATA_DIR", &dir);
+        let mut app = app_for_check(true, 120, &dir.join("agenda.json"));
+        app.prewarm_panels();
+        app.request_history();
+        assert!(!dir.join("history").exists());
+        let anchor = popup::Rect {
+            left: 500,
+            top: 700,
+            right: 580,
+            bottom: 740,
+        };
+        app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+        let panel = app.panel;
+        let view = GetDlgItem(panel, dashboard::ID as i32);
+        let hwnd = app.hwnd;
+        let catalog = app.history.clone();
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let mut msg = MSG::default();
+        for offset in [0, 1] {
+            if offset == 1 {
+                SendMessageW(GetDlgItem(view, 1101), BM_CLICK, 0, 0);
+            }
+            let day = dashboard::selection(view).unwrap().selected;
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < deadline && catalog.borrow().entries(day).is_none() {
+                for event in [history::REQUEST, WM_RESULT] {
+                    while PeekMessageW(&mut msg, hwnd, event, event, PM_REMOVE) != 0 {
+                        DispatchMessageW(&msg);
+                    }
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(
+                catalog
+                    .borrow()
+                    .entries(day)
+                    .is_some_and(|entries| !entries.is_empty()),
+                "{day}"
+            );
+            assert!(
+                dir.join("history")
+                    .join(day.format("%m.json").to_string())
+                    .is_file()
+            );
+        }
+        let mut app = STATE.with(|s| s.borrow_mut().take().unwrap());
+        app.close_panel();
+        DestroyWindow(hwnd);
+        app.release_resources();
+        std::fs::remove_dir_all(dir).unwrap();
+    });
+}
+
+#[test]
+fn module_drag_moves_the_whole_row_and_cancels_without_mutating_the_draft() {
+    on_isolated_desktop(|| unsafe {
+        for dpi in [96, 120, 144, 192] {
+            let path = std::env::temp_dir().join("litetray-module-drag-unused.json");
+            let mut app = app_for_check(true, dpi, &path);
+            app.page = settings::PANEL;
+            app.render();
+            let handles = [0, 1, 2, 3, 4, 5].map(|i| app.field(panel_settings::GRIP + i));
+            let canvas = app.field(appearance_settings::PREVIEW);
+            let original = app.draft.interface.panel_content;
+            STATE.with(|s| *s.borrow_mut() = Some(app));
+            let mut bounds = RECT::default();
+            GetClientRect(canvas, &mut bounds);
+            let redraw = || {
+                let dc = GetDC(canvas);
+                let buffer = design::PaintBuffer::new(dc, bounds).unwrap();
+                SendMessageW(
+                    canvas,
+                    WM_PRINTCLIENT,
+                    buffer.dc as usize,
+                    PRF_CLIENT as isize,
+                );
+                drop(buffer);
+                ReleaseDC(canvas, dc);
+            };
+            redraw();
+            for (column, row) in [(1, 0), (3, 1)] {
+                let point = ((bounds.bottom / 3) << 16) | (column * bounds.right / 4);
+                SendMessageW(canvas, WM_MOUSEMOVE, 0, point as isize);
+                assert!(
+                    panel_settings::highlighted(panel_settings::CHECK + row),
+                    "dpi={dpi} row={row}"
+                );
+            }
+            SendMessageW(canvas, WM_MOUSELEAVE, 0, 0);
+            assert!(!panel_settings::highlighted(panel_settings::CHECK + 1));
+            let draft =
+                || STATE.with(|s| s.borrow().as_ref().unwrap().draft.interface.panel_content);
+            let calendar = (((bounds.bottom / 3) << 16) | (bounds.right / 4)) as isize;
+            let weather = (((bounds.bottom / 3) << 16) | (bounds.right * 3 / 4)) as isize;
+            let start = |from, to| {
+                SendMessageW(canvas, WM_LBUTTONDOWN, 1, from);
+                assert_eq!(GetCapture(), canvas);
+                SendMessageW(canvas, WM_MOUSEMOVE, 1, to);
+                redraw();
+            };
+            start(calendar, weather);
+            assert_eq!(draft(), original);
+            SendMessageW(canvas, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+            SendMessageW(canvas, WM_LBUTTONUP, 0, weather);
+            assert_ne!(GetCapture(), canvas);
+            assert_eq!(draft(), original);
+            start(calendar, weather);
+            SendMessageW(canvas, WM_LBUTTONUP, 0, -1);
+            assert_eq!(draft(), original);
+            start(calendar, weather);
+            SendMessageW(canvas, WM_LBUTTONUP, 0, weather);
+            let mut swapped = original;
+            swapped.0.swap(0, 1);
+            assert_eq!(draft(), swapped);
+            redraw();
+            start(weather, calendar);
+            SendMessageW(canvas, WM_LBUTTONUP, 0, calendar);
+            assert_eq!(draft(), original);
+            assert!(STATE.with(|s| s.borrow().as_ref().unwrap().panel.is_null()));
+            let drag = |from: usize, to: usize, cancel: bool, outside: bool| {
+                let grip = handles[from];
+                let mut box_ = RECT::default();
+                GetClientRect(handles[to], &mut box_);
+                let mut pt = POINT {
+                    x: box_.right / 2,
+                    y: box_.bottom / 2,
+                };
+                MapWindowPoints(handles[to], grip, &mut pt, 1);
+                let target = ((pt.y as u16 as isize) << 16)
+                    | if outside { 4096 } else { pt.x as u16 as isize };
+                let before = draft();
+                SendMessageW(grip, WM_LBUTTONDOWN, 1, 0);
+                assert_eq!(GetCapture(), grip);
+                SendMessageW(grip, WM_MOUSEMOVE, 1, target);
+                assert_eq!(draft(), before);
+                if cancel {
+                    SendMessageW(grip, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+                }
+                SendMessageW(grip, WM_LBUTTONUP, 0, target);
+                assert_ne!(GetCapture(), grip);
+            };
+            drag(0, 4, true, false);
+            drag(3, 1, false, true);
+            assert_eq!(draft(), original);
+            drag(5, 1, false, false);
+            let mut expected = original;
+            expected.0[1..].rotate_right(1);
+            assert_eq!(draft(), expected);
+            drag(1, 5, false, false);
+            assert_eq!(draft(), original);
+            start(calendar, calendar + 1);
+            SendMessageW(canvas, WM_LBUTTONUP, 0, calendar + 1);
+            let panel = STATE.with(|s| s.borrow().as_ref().unwrap().panel);
+            assert!(!panel.is_null() && IsWindowVisible(panel) != 0);
+            DestroyWindow(panel);
+            let mut app = STATE.with(|s| s.borrow_mut().take().unwrap());
+            app.collect_page().unwrap();
+            assert_eq!(app.draft.interface.panel_content, original);
+            DestroyWindow(app.hwnd);
+            app.release_resources();
+        }
+    });
+}
+
+#[test]
+fn clock_flyout_modules_follow_native_settings_and_restore_after_editing() {
+    on_isolated_desktop(|| unsafe {
+        use config::PanelModule::*;
+        let path =
+            std::env::temp_dir().join(format!("litetray-flyout-{}.json", std::process::id()));
+        let mut app = app_for_check(true, 120, &path.with_extension("agenda"));
+        app.page = settings::PANEL;
+        app.render();
+        let up = app.field(panel_settings::UP + 1);
+        let hide = app.field(panel_settings::CHECK + 2);
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        SendMessageW(up, BM_CLICK, 0, 0);
+        SendMessageW(hide, BM_CLICK, 0, 0);
+        let mut app = STATE.with(|s| s.borrow_mut().take().unwrap());
+        let draft = app.draft.interface.panel_content;
+        assert_eq!(draft.0[0].module, Weather);
+        assert!(!draft.0[2].visible);
+        app.apply_interface_preview();
+        let layout = dashboard::Layout::current();
+        assert!(layout.area(Calendar).left > 0 && !layout.has(Lunar));
+        app.discard_settings_draft();
+        assert_eq!(
+            app.draft.interface.panel_content,
+            config::PanelContent::default()
+        );
+        for i in [0, 1, 2, 4] {
+            SendMessageW(app.field(panel_settings::CHECK + i), BM_SETCHECK, 0, 0);
+        }
+        app.collect_page().unwrap();
+        config::save(&path, &app.draft).unwrap();
+        app.saved = config::load(&path).unwrap();
+        assert_eq!(app.draft.interface, app.saved.interface);
+        assert_eq!(
+            app.saved
+                .interface
+                .panel_content
+                .0
+                .iter()
+                .filter(|i| i.visible)
+                .map(|i| i.module)
+                .collect::<Vec<_>>(),
+            [Agenda]
+        );
+        app.recreate_resources();
+        let anchor = popup::Rect {
+            left: 500,
+            top: 700,
+            right: 580,
+            bottom: 740,
+        };
+        app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+        let panel = app.panel;
+        let view = GetDlgItem(panel, dashboard::ID as i32);
+        let height = || {
+            let mut r = RECT::default();
+            GetWindowRect(panel, &mut r);
+            r.bottom - r.top
+        };
+        let compact = height();
+        assert!(compact > 0 && IsWindowVisible(view) != 0);
+        assert_eq!(IsWindowVisible(GetDlgItem(view, 1000)), 0);
+        assert_ne!(IsWindowVisible(GetDlgItem(view, 1103)), 0);
+        SendMessageW(GetDlgItem(view, 1103), BM_CLICK, 0, 0);
+        assert!(dashboard::editing(view) && height() > compact);
+        assert!(dashboard::dismiss_editor(view));
+        let mut msg = MSG::default();
+        assert_ne!(
+            PeekMessageW(
+                &mut msg,
+                view,
+                quick_agenda::CLOSED,
+                quick_agenda::CLOSED,
+                PM_REMOVE
+            ),
+            0
+        );
+        DispatchMessageW(&msg);
+        assert!(!dashboard::editing(view));
+        assert_eq!(compact, height());
+        app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+        assert_eq!(IsWindowVisible(panel), 0);
+        app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+        assert_ne!(IsWindowVisible(panel), 0);
+        app.close_panel();
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+        std::fs::remove_file(path).unwrap();
+    });
+}
+
+#[test]
 fn almanac_setting_survives_page_cache_and_saved_config() {
     on_isolated_desktop(|| unsafe {
         let path =
             std::env::temp_dir().join(format!("litetray-almanac-{}.json", std::process::id()));
         let mut app = app_for_check(false, 96, &path.with_extension("agenda"));
-        app.page = 1;
+        app.page = settings::PANEL;
         app.render();
         assert!(app.checked(220));
         SendMessageW(app.field(220), BM_SETCHECK, BST_UNCHECKED as usize, 0);
         app.command(NAV + 7);
-        app.command(NAV + 1);
+        app.command(NAV + settings::PANEL as u16);
         assert!(!app.checked(220));
         app.collect_page().unwrap();
         config::save(&path, &app.draft).unwrap();
@@ -271,8 +533,30 @@ fn weather_city_selection_uses_coordinates_and_keeps_other_drafts() {
         let old = app.saved.weather.clone();
         assert!(app.field(402).is_null() && app.field(403).is_null());
         set_text(app.field(weather_location::QUERY), "深圳");
+        app.command(settings::CREDENTIALS);
         set_text(app.field(414), "17");
         set_text(app.field(411), "draft-key-no-network");
+        app.command(409);
+        assert_eq!(app.text(411), "draft-key-no-network");
+        SendMessageW(app.field(410), CB_SETCURSEL, 1, 0);
+        app.settings_input(410, CBN_SELCHANGE);
+        assert!(app.text(411).is_empty());
+        set_text(app.field(411), "draft-key-no-network");
+        let inputs = app.input_snapshot();
+        app.collect_page().unwrap();
+        app.render();
+        app.restore_inputs(inputs);
+        assert_eq!(app.selected(410), 1);
+        assert_eq!(app.text(411), "draft-key-no-network");
+        assert_ne!(
+            GetWindowLongW(app.field(411), GWL_STYLE) as u32 & WS_VISIBLE,
+            0
+        );
+        assert_eq!(
+            GetWindowLongW(app.field(416), GWL_STYLE) as u32 & WS_VISIBLE,
+            0
+        );
+        app.command(NAV + 3);
         app.collect_page().unwrap();
         let serial = weather_location::begin_for_check(&mut app, false);
         app.sync_location_controls();
@@ -299,12 +583,7 @@ fn weather_city_selection_uses_coordinates_and_keeps_other_drafts() {
             app.draft.weather.latitude, old.latitude,
             "search never guesses which same-name city the user wants"
         );
-        assert_eq!(
-            app.text(411),
-            "draft-key-no-network",
-            "network completions must not rebuild the form and lose credentials"
-        );
-        assert_eq!(app.text(414), "17");
+        assert_eq!(app.draft.weather.refresh_minutes, 17);
         assert_ne!(IsWindowEnabled(app.field(weather_location::SEARCH)), 0);
         assert_eq!(
             SendMessageW(app.field(weather_location::CHOICE), CB_GETCOUNT, 0, 0),
@@ -414,20 +693,26 @@ fn selected_calendar_day_has_antialiased_corners() {
             let bmp = std::fs::read(&path).unwrap();
             let width = i32::from_le_bytes(bmp[18..22].try_into().unwrap()) as usize;
             let t = design::Theme::new(dark);
-            let mut intermediate = 0;
-            for y in 0..5 {
-                for x in 0..5 {
-                    let i = 54 + (y * width + x) * 4;
-                    let c = rgb(bmp[i + 2] as u32, bmp[i + 1] as u32, bmp[i] as u32);
-                    if c != t.surface && c != t.accent {
-                        intermediate += 1;
+            // Sample just the corner arc, scaled with the day cell. The arc
+            // of a larger cell can fall outside a fixed five-pixel square.
+            let corner = width.div_ceil(10);
+            for right in [false, true] {
+                let mut intermediate = 0;
+                for y in 0..corner {
+                    for x in 0..corner {
+                        let column = if right { width - x - 1 } else { x };
+                        let i = 54 + (y * width + column) * 4;
+                        let c = rgb(bmp[i + 2] as u32, bmp[i + 1] as u32, bmp[i] as u32);
+                        if c != t.surface && c != t.accent {
+                            intermediate += 1;
+                        }
                     }
                 }
+                assert!(
+                    intermediate >= 3,
+                    "date corner (dark={dark}, right={right}) has only {intermediate} blended edge pixels"
+                );
             }
-            assert!(
-                intermediate >= 3,
-                "date corner has only {intermediate} blended edge pixels; hard GDI stair steps"
-            );
             DestroyWindow(app.hwnd);
             app.release_resources();
         }
@@ -627,6 +912,7 @@ unsafe fn dispatch_settings_requests() {
                 agenda::OPEN_ENTRY,
                 agenda::OPEN_ALARMS,
                 settings_open::OPEN_FOCUS,
+                settings_open::OPEN_WEATHER,
                 WM_TRAY,
             ] {
                 let mut message: MSG = std::mem::zeroed();
@@ -698,6 +984,108 @@ unsafe fn settings_first_click_case(busy: bool, minimized: bool) -> (bool, bool)
         result
     }
 }
+#[test]
+fn settings_open_gear_raises_a_covered_window_only_after_explicit_click() {
+    unsafe extern "system" fn observe_transfer(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        data: usize,
+    ) -> LRESULT {
+        unsafe {
+            let result = DefSubclassProc(hwnd, msg, w, l);
+            if msg == WM_ACTIVATE
+                && w & 0xffff == WA_INACTIVE as usize
+                && l as HWND == panel::host(hwnd)
+            {
+                *(data as *mut bool) = IsWindowVisible(hwnd) != 0;
+            }
+            result
+        }
+    }
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-settings-covered.json"),
+        );
+        app.render();
+        app.prewarm_panels();
+        let hwnd = app.hwnd;
+        let popup = app.panel;
+        let gear = GetDlgItem(GetDlgItem(popup, dashboard::ID as i32), 40);
+        assert!(!gear.is_null());
+        ShowWindow(hwnd, SW_SHOW);
+        let cover = CreateWindowExW(
+            0,
+            wide("STATIC").as_ptr(),
+            wide("Cover").as_ptr(),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            1280,
+            1000,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!cover.is_null());
+        let mut visible_during_transfer = false;
+        SetWindowSubclass(
+            popup,
+            Some(observe_transfer),
+            99,
+            &mut visible_during_transfer as *mut bool as usize,
+        );
+        STATE.with(|state| *state.borrow_mut() = Some(app));
+        for delay in [0, 280] {
+            visible_during_transfer = false;
+            BringWindowToTop(cover);
+            let anchor = popup::Rect {
+                left: 0,
+                top: 0,
+                right: 80,
+                bottom: 40,
+            };
+            panel::open(popup, anchor, true);
+            SetActiveWindow(popup);
+            assert_eq!(GetActiveWindow(), popup);
+            assert_eq!(GetWindow(cover, GW_HWNDNEXT), hwnd, "clock raised settings");
+            thread::sleep(Duration::from_millis(delay));
+            SendMessageW(gear, BM_CLICK, 0, 0);
+            dispatch_settings_requests();
+            assert_eq!(IsWindowVisible(popup), 0);
+            assert_eq!(
+                GetActiveWindow(),
+                hwnd,
+                "settings lost activation after {delay} ms"
+            );
+            assert_eq!(
+                GetWindow(hwnd, GW_HWNDNEXT),
+                cover,
+                "settings still covered"
+            );
+            assert!(
+                visible_during_transfer,
+                "calendar hid in the middle of the activation handoff"
+            );
+            assert_eq!(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+        }
+        RemoveWindowSubclass(popup, Some(observe_transfer), 99);
+        STATE.with(|state| {
+            let mut app = state.borrow_mut().take().unwrap();
+            app.close_panel();
+            DestroyWindow(cover);
+            DestroyWindow(hwnd);
+            app.release_resources();
+        });
+        RoUninitialize();
+    });
+}
+
 #[test]
 fn settings_open_first_click_survives_calendar_reentry() {
     on_isolated_desktop(|| unsafe {
@@ -815,7 +1203,11 @@ unsafe fn startup_organizer_case(entry: u32, busy: u8) {
         let view = GetDlgItem(popup, dashboard::ID as i32);
         STATE.with(|s| *s.borrow_mut() = Some(app));
         let click = || {
-            if entry == agenda::OPEN_DATE || entry == settings_open::OPEN_FOCUS {
+            if entry == settings_open::OPEN_WEATHER {
+                let setup = GetDlgItem(view, 1109);
+                assert_ne!(GetWindowLongW(setup, GWL_STYLE) as u32 & WS_VISIBLE, 0);
+                SendMessageW(setup, BM_CLICK, 0, 0);
+            } else if entry == agenda::OPEN_DATE || entry == settings_open::OPEN_FOCUS {
                 SendMessageW(
                     GetDlgItem(
                         view,
@@ -871,7 +1263,9 @@ unsafe fn startup_organizer_case(entry: u32, busy: u8) {
         );
         assert_eq!(
             page,
-            if entry == WM_TRAY || entry == settings_open::OPEN_FOCUS {
+            if entry == settings_open::OPEN_WEATHER {
+                3
+            } else if entry == WM_TRAY || entry == settings_open::OPEN_FOCUS {
                 9
             } else {
                 8
@@ -911,6 +1305,12 @@ fn main_open_notification_first_click_after_hidden_process_startup() {
 fn main_open_manage_survives_calendar_borrow() {
     on_startup_desktop(SW_HIDE, || unsafe {
         startup_organizer_case(agenda::OPEN_DATE, 2)
+    });
+}
+#[test]
+fn disabled_weather_opens_city_settings_on_the_first_click() {
+    on_startup_desktop(SW_HIDE, || unsafe {
+        startup_organizer_case(settings_open::OPEN_WEATHER, 1)
     });
 }
 #[test]
@@ -989,7 +1389,7 @@ fn volume_settings_switch_independently_and_survive_cache_and_save() {
         let path =
             std::env::temp_dir().join(format!("litetray-volume-{}.json", std::process::id()));
         let mut app = app_for_check(false, 96, &path.with_extension("agenda"));
-        app.page = 1;
+        app.page = 2;
         app.render();
         for (scroll, mute) in [(true, false), (false, true), (false, false), (true, true)] {
             SendMessageW(
@@ -1005,7 +1405,7 @@ fn volume_settings_switch_independently_and_survive_cache_and_save() {
                 0,
             );
             app.command(NAV + 7);
-            app.command(NAV + 1);
+            app.command(NAV + 2);
             assert_eq!(app.checked(settings::VOLUME_SCROLL), scroll);
             assert_eq!(app.checked(settings::VOLUME_MUTE), mute);
             config::save(&path, &app.draft).unwrap();
@@ -1342,6 +1742,150 @@ pub(super) unsafe fn assert_external_foreground() {
     }
 }
 #[test]
+#[ignore = "interactive settings resource soak on an isolated desktop"]
+fn settings_resource_soak() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-resource-soak-unused.json");
+        let mut app = app_for_check(true, 96, &path);
+        let rounds = std::env::var("LITETRAY_SOAK_ROUNDS")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(8);
+        let mut initial = None;
+        let usage = || {
+            [
+                GetGuiResources(GetCurrentProcess(), 0),
+                GetGuiResources(GetCurrentProcess(), 1),
+            ]
+        };
+        for round in 0..rounds {
+            let (size, skin) = match round % 4 {
+                0 => (14, config::Skin::default()),
+                1 => (16, config::Skin::Code),
+                2 => (20, config::Skin::default()),
+                _ => (12, config::Skin::Code),
+            };
+            app.draft.interface.font_size = size;
+            app.draft.interface.skin = skin;
+            app.saved.interface = app.draft.interface.clone();
+            app.recreate_resources();
+            SetWindowPos(
+                app.hwnd,
+                null_mut(),
+                0,
+                0,
+                app.scale(1060 + (round % 2) as i32 * 120),
+                app.scale(820 + (round % 2) as i32 * 90),
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            app.page = 1;
+            app.render();
+            ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
+            for page in [7, 1, 13, 14, 0, 8, 9, 3, 4, 1] {
+                app.command(NAV + page);
+                assert_eq!(app.page, page as usize);
+                RedrawWindow(
+                    app.hwnd,
+                    null(),
+                    null_mut(),
+                    RDW_UPDATENOW | RDW_ALLCHILDREN,
+                );
+            }
+            if round % 4 == 3 {
+                let stats = usage();
+                eprintln!("round={} gdi={} user={}", round + 1, stats[0], stats[1]);
+                let baseline = initial.get_or_insert(stats);
+                for i in 0..2 {
+                    assert!(
+                        stats[i] <= baseline[i] + 16,
+                        "resource growth: {baseline:?} to {stats:?}"
+                    );
+                }
+            }
+        }
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+        eprintln!("after destruction {:?}", usage());
+        RoUninitialize();
+    });
+}
+
+#[test]
+fn design_page_first_visit_and_drag_latency() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-design-latency-unused.json");
+        let mut app = app_for_check(true, 144, &path);
+        app.saved.interface.skin = config::Skin::Code;
+        app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
+        for item in &mut app.saved.interface.panel_content.0 {
+            item.visible = true;
+        }
+        app.draft.interface = app.saved.interface.clone();
+        app.recreate_resources();
+        app.page = 0;
+        app.render();
+        let root = app.hwnd;
+        ShowWindow(root, SW_SHOWNOACTIVATE);
+        let paint = || {
+            RedrawWindow(root, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            GdiFlush();
+        };
+        paint();
+        if std::env::var_os("LITETRAY_TEST_IMMEDIATE_VISIT").is_none() {
+            assert!(app.prebuild_settings_page());
+            assert!(app.prebuild_settings_page());
+        }
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let input = |hwnd, msg, w, l| {
+            let start = Instant::now();
+            SendMessageW(hwnd, msg, w, l);
+            let command = start.elapsed().as_micros();
+            paint();
+            (command, start.elapsed().as_micros())
+        };
+        let field = |id| STATE.with(|s| s.borrow().as_ref().unwrap().field(id));
+        for round in 0..3 {
+            let visit = input(field(settings::main_id(settings::PANEL)), BM_CLICK, 0, 0);
+            let grip = field(panel_settings::GRIP);
+            assert!(!grip.is_null());
+            let down = input(grip, WM_LBUTTONDOWN, 1, 0);
+            assert_eq!(GetCapture(), grip);
+            let mut moves = Vec::new();
+            for row in [1, 2, 3, 4, 5, 4, 3, 2, 1, 0] {
+                let mut pt = POINT { x: 5, y: 10 };
+                MapWindowPoints(field(panel_settings::GRIP + row), grip, &mut pt, 1);
+                moves.push(input(
+                    grip,
+                    WM_MOUSEMOVE,
+                    1,
+                    ((pt.y as u16 as isize) << 16) | 5,
+                ));
+            }
+            let up = input(grip, WM_LBUTTONUP, 0, 0);
+            assert_ne!(GetCapture(), grip);
+            let canvas = field(appearance_settings::PREVIEW);
+            let mut bounds = RECT::default();
+            GetClientRect(canvas, &mut bounds);
+            let point =
+                |y| ((bounds.bottom * y / 100) as isize) << 16 | (bounds.right / 2) as isize;
+            input(canvas, WM_LBUTTONDOWN, 1, point(25));
+            assert_eq!(GetCapture(), canvas);
+            let direct = [46, 60, 70, 80, 90].map(|y| input(canvas, WM_MOUSEMOVE, 1, point(y)));
+            input(canvas, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+            assert_ne!(GetCapture(), canvas);
+            let appearance = input(field(NAV + 13), BM_CLICK, 0, 0);
+            eprintln!(
+                "design {round} us (dispatch,total): visit={visit:?} down={down:?} drag={moves:?} up={up:?} direct={direct:?} appearance={appearance:?}"
+            );
+            input(field(settings::main_id(0)), BM_CLICK, 0, 0);
+        }
+        let mut app = STATE.with(|s| s.borrow_mut().take().unwrap());
+        DestroyWindow(root);
+        app.release_resources();
+    });
+}
+
+#[test]
 fn settings_clock_navigation_stays_responsive() {
     on_isolated_desktop(|| unsafe {
         let mut app = app_for_check(
@@ -1436,11 +1980,11 @@ fn compatibility_results_update_controls_without_rebuilding_or_switching_pages()
         assert_ne!(IsWindowEnabled(app.field(compatibility::CHECK)), 0);
         assert_ne!(IsWindowEnabled(app.field(compatibility::EXPORT)), 0);
         assert!(window_text(status).contains("检查完成"));
-        assert_eq!(window_text(clock), "可尝试启用");
-        assert_eq!(window_text(app.field(961)), "可尝试启用");
-        assert_eq!(window_text(app.field(962)), "仍需实测");
+        assert_eq!(window_text(clock), "文件匹配");
+        assert_eq!(window_text(app.field(961)), "文件匹配");
+        assert_eq!(window_text(app.field(962)), "文件匹配");
         assert!(!window_text(app.field(965)).contains("崩溃"));
-        assert!(window_text(app.field(954)).contains("可尝试启用"));
+        assert!(window_text(app.field(954)).contains("任务栏组件已匹配"));
         assert_eq!(IsWindowEnabled(app.field(compatibility::OPEN_REPORT)), 0);
         app.command(compatibility::DETAILS);
         assert!(window_text(app.field(972)).contains("尚未验收"));
@@ -1464,7 +2008,7 @@ fn compatibility_results_update_controls_without_rebuilding_or_switching_pages()
             .unwrap();
         app.receive();
         assert_eq!(app.field(960), clock);
-        assert_eq!(window_text(clock), "可尝试启用");
+        assert_eq!(window_text(clock), "文件匹配");
         assert_eq!(window_text(app.field(962)), "待自动适配");
         assert!(window_text(app.field(954)).contains("可以先试用任务栏时钟"));
         app.command(compatibility::DETAILS);
@@ -1869,7 +2413,11 @@ fn language_choice_persists_rebuilds_labels_and_preserves_user_text() {
         app.render();
         assert_eq!(window_text(app.field(SAVE)), "Save settings");
         assert_eq!(window_text(app.field(NAV + 1)), "Clock content");
-        assert_eq!(window_text(app.field(901)), "General");
+        assert_eq!(window_text(app.field(901)), "LiteTray");
+        assert_eq!(window_text(app.field(settings::main_id(4))), "Settings");
+        assert_ne!(settings::main_id(4), settings::main_id(5));
+        assert_eq!(window_text(app.field(settings::main_id(5))), "About");
+        assert_eq!(window_text(app.field(NAV + 4)), "General");
         assert_ne!(
             GetWindowLongW(app.field(901), GWL_STYLE) as u32 & 0x80,
             0,
@@ -1927,7 +2475,7 @@ fn language_choice_persists_rebuilds_labels_and_preserves_user_text() {
 fn english_pages_and_timer_tabs_fit_native_controls() {
     on_isolated_desktop(|| unsafe {
         let mut failures = vec![];
-        for dark in [false, true] {
+        for (dark, code) in [(false, false), (true, false), (true, true)] {
             let mut app = app_for_check(
                 dark,
                 96,
@@ -1935,6 +2483,12 @@ fn english_pages_and_timer_tabs_fit_native_controls() {
             );
             app.saved.language = Language::En;
             app.draft.language = Language::En;
+            if code {
+                app.saved.interface.skin = config::Skin::Code;
+                app.saved.interface.navigation = config::Navigation::Top;
+                app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
+                app.draft.interface = app.saved.interface.clone();
+            }
             app.recreate_resources();
             SetWindowPos(
                 app.hwnd,
@@ -1950,15 +2504,21 @@ fn english_pages_and_timer_tabs_fit_native_controls() {
                 app.render();
                 audit_native_layout(
                     app.hwnd,
-                    &format!("English dark={dark} page={page}"),
+                    &format!("English dark={dark} code={code} page={page}"),
                     &mut failures,
                 );
                 if page == 9 {
+                    SendMessageW(app.field(agenda::ID), WM_COMMAND, 4105, 0);
+                    audit_native_layout(
+                        app.hwnd,
+                        &format!("English code={code} focus"),
+                        &mut failures,
+                    );
                     for tab in 1..4 {
                         SendMessageW(app.field(agenda::ID), WM_COMMAND, 4300 + tab, 0);
                         audit_native_layout(
                             app.hwnd,
-                            &format!("English dark={dark} timer={tab}"),
+                            &format!("English dark={dark} code={code} timer={tab}"),
                             &mut failures,
                         );
                     }
@@ -2005,7 +2565,18 @@ fn settings_pages_fit_the_minimum_window_without_outer_scrollbars() {
             SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
         );
         let mut failures = vec![];
-        for page in [1, 2, 3, 4, 5, 6, 7, 12] {
+        for page in [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            12,
+            appearance_settings::PAGE,
+            settings::PANEL,
+        ] {
             app.page = page;
             app.render();
             let mut bounds: RECT = std::mem::zeroed();
@@ -2188,9 +2759,33 @@ pub(super) unsafe fn audit_native_layout(parent: HWND, tag: &str, failures: &mut
                 let custom_calendar = parent_class == "LiteTray.Dashboard.2"
                     || parent_class == "LiteTray.QuickAgenda.1" && id == 4622;
                 let caption_glyph = (i32::from(CAPTION)..i32::from(CAPTION) + 3).contains(&id);
+                let reorder_glyph =
+                    (i32::from(panel_settings::UP)..i32::from(panel_settings::RESET)).contains(&id)
+                        && style & 0xf == BS_OWNERDRAW as u32;
+                let reorder_glyph = reorder_glyph
+                    || (i32::from(panel_settings::GRIP)..i32::from(panel_settings::GRIP) + 6)
+                        .contains(&id)
+                        && style & 0xf == BS_OWNERDRAW as u32;
+                let add_entry = parent_class == "LiteTray.Organizer.1"
+                    && id == 4001
+                    && style & 0xf == BS_OWNERDRAW as u32;
+                if reorder_glyph || add_entry {
+                    let mut client = RECT::default();
+                    GetClientRect(child, &mut client);
+                    let min = interface::layout_dpi(GetDpiForWindow(child).max(96)) as i32
+                        * if add_entry { 32 } else { 16 }
+                        / 96;
+                    assert!(
+                        !text.is_empty() && client.right >= min && client.bottom >= min,
+                        "{tag}: missing or clipped icon {id}"
+                    );
+                }
                 let is_static = class.eq_ignore_ascii_case("static") && !preview;
-                let is_button =
-                    class.eq_ignore_ascii_case("button") && !custom_calendar && !caption_glyph;
+                let is_button = class.eq_ignore_ascii_case("button")
+                    && !custom_calendar
+                    && !caption_glyph
+                    && !reorder_glyph
+                    && !add_entry;
                 let is_combo = class.eq_ignore_ascii_case("combobox");
                 let color_edit = class.eq_ignore_ascii_case("edit") && matches!(id, 801 | 802);
                 if class.eq_ignore_ascii_case("edit")
@@ -2217,8 +2812,10 @@ pub(super) unsafe fn audit_native_layout(parent: HWND, tag: &str, failures: &mut
                         } else if color_edit {
                             20
                         } else if is_button {
-                            if (NAV as i32..NAV as i32 + PAGES.len() as i32).contains(&id) {
-                                58
+                            if settings::is_tab(id as u16) {
+                                8
+                            } else if settings::main_icon(id as u16).is_some() {
+                                if interface::top_navigation() { 31 } else { 8 }
                             } else {
                                 20
                             }
@@ -2227,7 +2824,11 @@ pub(super) unsafe fn audit_native_layout(parent: HWND, tag: &str, failures: &mut
                         };
                     let available = client.right - padding * scale / 96;
                     let mut measured = design::rect(0, 0, available.max(1), 0);
-                    let mut value = wide(&text);
+                    let mut value = if is_button && settings::is_tab(id as u16) {
+                        wide(settings::tab_label(id as u16))
+                    } else {
+                        wide(&text)
+                    };
                     DrawTextW(
                         dc,
                         value.as_mut_ptr(),
@@ -2783,7 +3384,7 @@ fn settings_kept_pages_are_built_while_idle_and_survive_their_own_edits() {
         assert_eq!(app.text(807), "14");
         assert_eq!(app.text(801), "");
 
-        // Only the two navigation entries that changed state are repainted;
+        // Leaving a group hides its tabs and repaints both group entries;
         // the rest of the persistent shell keeps its pixels.
         UpdateWindow(app.hwnd);
         RedrawWindow(
@@ -2792,10 +3393,15 @@ fn settings_kept_pages_are_built_while_idle_and_survive_their_own_edits() {
             null_mut(),
             RDW_UPDATENOW | RDW_ALLCHILDREN,
         );
-        app.command(NAV + appearance_settings::PAGE as u16);
+        app.command(NAV + 4);
         let pending = |hwnd: HWND| GetUpdateRect(hwnd, null_mut(), 0) != 0;
-        assert!(pending(app.field(NAV + 7)));
-        assert!(pending(app.field(NAV + appearance_settings::PAGE as u16)));
+        assert!(pending(app.field(settings::main_id(7))));
+        assert_eq!(
+            GetWindowLongW(app.field(NAV + 7), GWL_STYLE) as u32 & WS_VISIBLE,
+            0
+        );
+        assert!(pending(app.field(settings::main_id(4))));
+        assert!(pending(app.field(NAV + 4)));
         assert!(!pending(app.field(NAV + 1)));
         assert!(!pending(app.field(SAVE)));
         assert!(pending(app.page_host));
@@ -3173,7 +3779,6 @@ fn closing_settings_saves_valid_edits_and_keeps_failed_saves_open() {
             std::env::remove_var("LITETRAY_DATA_DIR");
         }
         std::fs::remove_file(directory.join("config.json")).unwrap();
-        std::fs::remove_file(directory.join("popup-placement.json")).unwrap();
         std::fs::remove_dir(directory).unwrap();
     });
 }
@@ -3195,7 +3800,7 @@ fn home_clock_restore_retry_never_requires_reenabling_the_clock() {
         );
         assert_eq!(
             home_clock_action(true, Some(status)),
-            HomeClockAction::Restore
+            HomeClockAction::Hidden
         );
     }
     assert_eq!(home_clock_action(false, None), HomeClockAction::Enable);
@@ -3271,7 +3876,6 @@ fn home_clock_actions_are_visible_and_only_save_the_enable_preference() {
             window_text(app.field(settings::HOME_CLOCK_ACTION)),
             "启用任务栏时钟"
         );
-        assert!(window_text(app.field(settings::HOME_CLOCK_STATUS)).contains("当前使用系统时钟"));
         assert!(!app.saved.tray.clock_enabled && !config_path.exists());
         let hwnd = app.hwnd;
         let action = app.field(settings::HOME_CLOCK_ACTION);
@@ -3306,18 +3910,17 @@ fn home_clock_actions_are_visible_and_only_save_the_enable_preference() {
                 app.taskbar.is_none(),
                 "fixture must not connect to Explorer"
             );
-            assert_eq!(window_text(action), "恢复系统时钟");
-            assert!(window_text(app.field(settings::HOME_CLOCK_STATUS)).contains("查看连接状态"));
+            assert_eq!(GetWindowLongW(action, GWL_STYLE) as u32 & WS_VISIBLE, 0);
         });
-
-        SendMessageW(action, BM_CLICK, 0, 0);
+        SendMessageW(settings, BM_CLICK, 0, 0);
+        let restore = STATE.with(|state| state.borrow().as_ref().unwrap().field(213));
+        SendMessageW(restore, BM_CLICK, 0, 0);
         assert_eq!(
             serde_json::to_value(config::load(&config_path).unwrap()).unwrap(),
             serde_json::to_value(&saved).unwrap(),
             "restoring Windows clock must persist the user's disabled choice"
         );
-        assert_eq!(window_text(action), "启用任务栏时钟");
-        SendMessageW(settings, BM_CLICK, 0, 0);
+        assert_eq!(GetWindowLongW(action, GWL_STYLE) as u32 & WS_VISIBLE, 0);
         STATE.with(|state| {
             let mut app = state.borrow_mut().take().unwrap();
             assert_eq!(
@@ -3351,23 +3954,12 @@ fn home_clock_labels_follow_language_and_saved_disabled_choice() {
                 window_text(app.field(settings::HOME_CLOCK_ACTION)),
                 "Enable taskbar clock"
             );
-            assert_eq!(
-                window_text(app.field(settings::HOME_CLOCK_SETTINGS)),
-                "Clock settings"
-            );
-            assert!(
-                window_text(app.field(settings::HOME_CLOCK_STATUS))
-                    .starts_with("Using Windows clock.")
-            );
             app.saved.tray.clock_enabled = true;
             app.update_views();
             assert_eq!(
-                window_text(app.field(settings::HOME_CLOCK_ACTION)),
-                "Restore Windows clock"
-            );
-            assert!(
-                window_text(app.field(settings::HOME_CLOCK_STATUS))
-                    .starts_with("Taskbar clock enabled.")
+                GetWindowLongW(app.field(settings::HOME_CLOCK_ACTION), GWL_STYLE) as u32
+                    & WS_VISIBLE,
+                0
             );
             app.saved.tray.clock_enabled = false;
             app.render();
@@ -3399,9 +3991,10 @@ fn home_clock_labels_follow_language_and_saved_disabled_choice() {
                 window_text(app.field(settings::HOME_CLOCK_ACTION)),
                 "启用任务栏时钟"
             );
-            assert_eq!(
-                window_text(app.field(settings::HOME_CLOCK_SETTINGS)),
-                "时钟设置"
+            assert_ne!(
+                GetWindowLongW(app.field(settings::HOME_CLOCK_ACTION), GWL_STYLE) as u32
+                    & WS_VISIBLE,
+                0
             );
             if let Some(directory) = std::env::var_os("LITETRAY_HOME_CLOCK_RENDER_DIR") {
                 let directory = std::path::PathBuf::from(directory);
@@ -3417,6 +4010,74 @@ fn home_clock_labels_follow_language_and_saved_disabled_choice() {
             DestroyWindow(app.hwnd);
             app.release_resources();
         }
+    });
+}
+
+#[test]
+fn settings_actions_follow_native_changes_across_pages_and_invalid_edits() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            true,
+            96,
+            &std::env::temp_dir().join("litetray-actions-test.json"),
+        );
+        app.page = settings::PANEL;
+        app.render();
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+        let control = |id| STATE.with(|s| s.borrow().as_ref().unwrap().field(id));
+        let click = |id| {
+            SendMessageW(control(id), BM_CLICK, 0, 0);
+        };
+        let verify = |visible| {
+            for id in [SAVE, settings::DISCARD] {
+                assert_eq!(
+                    GetWindowLongW(control(id), GWL_STYLE) as u32 & WS_VISIBLE != 0,
+                    visible,
+                    "draft button {id}"
+                );
+            }
+        };
+        verify(false);
+        click(NAV + 3);
+        let list = control(404);
+        let choices = control(405);
+        assert_eq!(SendMessageW(choices, CB_GETCOUNT, 0, 0), 2);
+        assert_eq!(IsWindowEnabled(control(408)), 0);
+        click(409);
+        verify(true);
+        assert_eq!(SendMessageW(list, LB_GETCURSEL, 0, 0), 1);
+        click(408);
+        verify(false);
+        click(406);
+        verify(true);
+        click(406);
+        assert_eq!(SendMessageW(list, LB_GETCOUNT, 0, 0), 5);
+        assert_eq!(IsWindowEnabled(control(406)), 0);
+        assert_eq!(IsWindowEnabled(control(409)), 0);
+        click(407);
+        click(407);
+        verify(false);
+        click(NAV + settings::PANEL as u16);
+        click(panel_settings::CHECK);
+        verify(true);
+        click(NAV + 13);
+        verify(true);
+        click(NAV + settings::PANEL as u16);
+        click(panel_settings::CHECK);
+        verify(false);
+        click(NAV + 1);
+        let width = window_text(control(207));
+        set_text(control(207), "-");
+        verify(true);
+        let hwnd = STATE.with(|s| s.borrow().as_ref().unwrap().hwnd);
+        SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED as usize, 0);
+        assert_eq!(window_text(control(207)), "-");
+        verify(true);
+        set_text(control(207), &width);
+        verify(false);
+        let mut app = STATE.with(|s| s.borrow_mut().take().unwrap());
+        DestroyWindow(app.hwnd);
+        app.release_resources();
     });
 }
 
@@ -3480,6 +4141,50 @@ fn settings_browsing_does_not_create_unsaved_changes() {
     });
 }
 #[test]
+fn clock_fields_replace_the_selected_text_on_each_line() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-insert-unused.json"),
+        );
+        app.page = 1;
+        app.render();
+        let root = app.hwnd;
+        let preview = app.field(widgets::PREVIEW);
+        STATE.with(|state| *state.borrow_mut() = Some(app));
+        for (edit_id, menu_id, index, expected) in [
+            (201, settings::TOP_TOKEN, 1, "甲%time%乙"),
+            (202, settings::BOTTOM_TOKEN, 2, "甲%date%乙"),
+        ] {
+            let (edit, menu) = STATE.with(|state| {
+                let app = state.borrow();
+                let app = app.as_ref().unwrap();
+                (app.field(edit_id), app.field(menu_id))
+            });
+            set_text(edit, "甲替换乙");
+            SendMessageW(edit, EM_SETSEL, 1, 3);
+            SendMessageW(menu, CB_SETCURSEL, index, 0);
+            SendMessageW(
+                root,
+                WM_COMMAND,
+                menu_id as usize | ((CBN_SELCHANGE as usize) << 16),
+                menu as isize,
+            );
+            assert_eq!(window_text(edit), expected);
+            assert_eq!(SendMessageW(edit, EM_GETSEL, 0, 0), 7 | (7 << 16));
+            assert_eq!(SendMessageW(menu, CB_GETCURSEL, 0, 0), 0);
+        }
+        let mut app = STATE.with(|state| state.borrow_mut().take().unwrap());
+        let clock = widgets::preview_clock(preview);
+        assert_eq!(clock.top_line, "甲%time%乙");
+        assert_eq!(clock.bottom_line, "甲%date%乙");
+        DestroyWindow(root);
+        app.release_resources();
+    });
+}
+
+#[test]
 fn settings_date_patterns_preview_validate_and_survive_navigation() {
     on_isolated_desktop(|| unsafe {
         let mut app = app_for_check(
@@ -3518,6 +4223,9 @@ fn settings_date_patterns_preview_validate_and_survive_navigation() {
         assert!(app.text(218).contains("不支持格式"));
         app.command(settings::PRESET + 3);
         assert_eq!(app.text(214), "yyyymmdd");
+        let selected = |id| !GetPropW(app.field(id), wide("LiteTray.Selected").as_ptr()).is_null();
+        assert!(selected(settings::PRESET + 3));
+        assert!(!selected(settings::PRESET));
         app.draft.validate().unwrap();
         DestroyWindow(app.hwnd);
         app.release_resources();
@@ -3715,19 +4423,19 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             organizer: store,
             agenda_state: [None, None],
             holidays: Rc::new(RefCell::new(holidays::Catalog::default())),
+            history: Default::default(),
             holiday_queue: Default::default(),
             holiday_active: None,
             agenda_scope: None,
             notices: Default::default(),
             next_notice: Instant::now(),
-            popup_router: tray_popup::Router::default(),
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
             desktop_clocks: Default::default(),
             desktop_clock_error: None,
             taskbar: None,
-            pending_activation: None,
+            pending_activation: VecDeque::new(),
             children: vec![],
             fields: HashMap::new(),
             font: null_mut(),
@@ -3891,12 +4599,30 @@ fn render_settings_artifacts() {
                 if english {
                     app.saved.language = Language::En;
                     app.draft.language = Language::En;
-                    app.status = "UI preview · sample entries · no reminders".into();
                     app.recreate_resources();
                 }
+                if std::env::var_os("LITETRAY_RENDER_SOFT").is_some() {
+                    app.saved.interface.style = config::InterfaceStyle::SoftSkeuomorphic;
+                    app.draft.interface = app.saved.interface.clone();
+                    app.recreate_resources();
+                }
+                if std::env::var_os("LITETRAY_RENDER_CODE").is_some() {
+                    app.saved.interface.skin = config::Skin::Code;
+                    app.saved.interface.navigation = config::Navigation::Top;
+                    app.saved.interface.corners = config::CornerStyle::Square;
+                    app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
+                    for item in &mut app.saved.interface.panel_content.0 {
+                        item.visible = true;
+                    }
+                    app.draft.interface = app.saved.interface.clone();
+                    app.recreate_resources();
+                }
+                app.status.clear();
                 // Public documentation previews use synthetic data, never the live
                 // profile or a network request. Exercise the current hourly UI too.
                 app.saved.weather.enabled = true;
+                app.saved.weather.latitude = 22.6;
+                app.saved.weather.longitude = 114.0;
                 app.saved.weather.city = if english {
                     "Shenzhen (sample)"
                 } else {
@@ -3954,6 +4680,30 @@ fn render_settings_artifacts() {
                     attempts: vec![],
                     cache_error: None,
                 });
+                let today = Local::now().date_naive();
+                let events = if (today.month(), today.day()) == (12, 18) {
+                    [
+                        ("1987", "我国制成第一部完全国产化机器人"),
+                        ("1978", "中国共产党十一届三中全会召开"),
+                        ("1969", "英国废除死刑"),
+                    ]
+                } else {
+                    [
+                        ("1971", "印度和东巴基斯坦达成停火协议"),
+                        ("1903", "莱特兄弟的第一架飞机试飞成功"),
+                        ("1902", "京师大学堂正式开学"),
+                    ]
+                };
+                let entries = events.map(|(year, title)| history::Entry {
+                    year: year.into(),
+                    title: title.into(),
+                });
+                if today.month() == 12 && matches!(today.day(), 17 | 18) {
+                    app.receive_history(
+                        today.month(),
+                        HashMap::from([(today.day(), entries.into())]),
+                    );
+                }
                 for page in 0..PAGES.len() {
                     let (width, height) = (1060, 820);
                     SetWindowPos(
@@ -4032,6 +4782,14 @@ fn render_settings_artifacts() {
                         app.sync_compatibility_controls();
                     }
                     if page == 9 {
+                        SendMessageW(app.field(agenda::ID), WM_COMMAND, 4105, 0);
+                        write_window(
+                            app.hwnd,
+                            &output.join(format!(
+                                "settings-{}-9-edit.bmp",
+                                if dark { "dark" } else { "light" }
+                            )),
+                        );
                         for tab in 1..4 {
                             SendMessageW(app.field(agenda::ID), WM_COMMAND, 4300 + tab, 0);
                             write_window(
@@ -4053,11 +4811,38 @@ fn render_settings_artifacts() {
                         if dark { "dark" } else { "light" }
                     )),
                 );
+                let calendar = GetDlgItem(popup, dashboard::ID as i32);
+                let mode = if dark { "dark" } else { "light" };
+                let mut sample = app.saved.clone();
+                sample.weather.city = if english {
+                    "Newcastle upon Tyne, United Kingdom"
+                } else {
+                    "新疆维吾尔自治区 · 克孜勒苏柯尔克孜自治州"
+                }
+                .into();
+                let mut cache = app.weather.clone();
+                cache.as_mut().unwrap().cached = true;
+                dashboard::update(calendar, &sample, &cache, false);
+                SendMessageW(calendar, WM_COMMAND, forecast::DAILY as usize, 0);
+                write_window(popup, &output.join(format!("settings-{mode}-offline.bmp")));
+                SendMessageW(calendar, WM_COMMAND, forecast::HOURLY as usize, 0);
+                sample.weather.enabled = false;
+                dashboard::update(calendar, &sample, &None, false);
+                write_window(popup, &output.join(format!("settings-{mode}-disabled.bmp")));
+                dashboard::update(calendar, &app.saved, &app.weather, false);
                 panel::set_detached(popup, true);
                 write_window(
                     popup,
                     &output.join(format!(
                         "settings-{}-detached.bmp",
+                        if dark { "dark" } else { "light" }
+                    )),
+                );
+                SendMessageW(calendar, WM_COMMAND, 1103, 0);
+                write_window(
+                    popup,
+                    &output.join(format!(
+                        "settings-{}-editor.bmp",
                         if dark { "dark" } else { "light" }
                     )),
                 );
@@ -4147,6 +4932,11 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
             for (index, kind) in Kind::ALL.into_iter().enumerate() {
                 SendMessageW(view, WM_COMMAND, 4200 + index, 0);
                 SendMessageW(view, WM_COMMAND, 4001, 0);
+                assert_eq!(
+                    GetWindowLongW(GetDlgItem(view, 4021), GWL_STYLE) as u32 & WS_VISIBLE,
+                    0
+                );
+                assert!(window_text(GetDlgItem(view, 4023)).contains(kind.label()));
                 SetWindowTextW(
                     GetDlgItem(view, 4010),
                     wide(&format!("测试{}", kind.label())).as_ptr(),
@@ -4156,6 +4946,11 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
                     wide(&(Local::now().date_naive() + Days::new(1)).to_string()).as_ptr(),
                 );
                 SendMessageW(view, WM_COMMAND, 4020, 0);
+                assert_ne!(
+                    GetWindowLongW(GetDlgItem(view, 4021), GWL_STYLE) as u32 & WS_VISIBLE,
+                    0
+                );
+                assert_ne!(IsWindowEnabled(GetDlgItem(view, 4021)), 0);
                 assert_eq!(
                     app.organizer.borrow().data.entries.len(),
                     index + 1,
@@ -4169,6 +4964,19 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
             app.page = 9;
             app.render();
             let view = app.field(agenda::ID);
+            let visible =
+                |id| GetWindowLongW(GetDlgItem(view, id), GWL_STYLE) as u32 & WS_VISIBLE != 0;
+            assert!(!visible(4110));
+            SendMessageW(view, WM_COMMAND, 4105, 0);
+            assert!(visible(4110));
+            SetWindowTextW(GetDlgItem(view, 4110), wide("0").as_ptr());
+            SendMessageW(view, WM_COMMAND, 4104, 0);
+            assert!(visible(4110));
+            SetWindowTextW(GetDlgItem(view, 4110), wide("32").as_ptr());
+            SendMessageW(view, WM_COMMAND, 4104, 0);
+            assert!(!visible(4110));
+            assert!(window_text(GetDlgItem(view, 4106)).contains("32"));
+            assert_eq!(app.organizer.borrow().data.focus.work, 32);
             SendMessageW(view, WM_COMMAND, 4301, 0);
             assert_eq!(
                 GetWindowLongW(GetDlgItem(view, 4000), GWL_STYLE) as u32 & WS_VISIBLE,
@@ -4183,16 +4991,32 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
             SendMessageW(view, WM_COMMAND, 4102, 0);
             assert_eq!(app.organizer.borrow().data.timers.len(), 2);
             SendMessageW(view, WM_COMMAND, 4303, 0);
+            let choose_tone = |tone| {
+                SendMessageW(GetDlgItem(view, 4400), CB_SETCURSEL, tone, 0);
+                SendMessageW(
+                    view,
+                    WM_COMMAND,
+                    4400 | ((CBN_SELCHANGE as usize) << 16),
+                    GetDlgItem(view, 4400) as isize,
+                );
+            };
+            choose_tone(0);
+            SendMessageW(view, WM_COMMAND, 4404, 0);
+            assert!(!visible(4401) && !visible(4403) && !visible(4406));
             // A local WAV also works on CI hosts without Windows' bundled Media
             // files. This exercises selection/persistence without playing audio.
             let sound_file = directory.join("test.wav");
             std::fs::write(&sound_file, b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\0\0\0\0").unwrap();
-            SendMessageW(GetDlgItem(view, 4400), CB_SETCURSEL, 11, 0);
+            choose_tone(11);
+            assert!(visible(4401) && visible(4403));
             SetWindowTextW(
                 GetDlgItem(view, 4401),
                 wide(&sound_file.to_string_lossy()).as_ptr(),
             );
             SetWindowTextW(GetDlgItem(view, 4402), wide("45").as_ptr());
+            choose_tone(1);
+            assert!(!visible(4401) && !visible(4403));
+            choose_tone(11);
             SendMessageW(view, WM_COMMAND, 4405, 0);
             let restored = Store::open(&file);
             assert!(restored.error.is_none());
@@ -4529,7 +5353,10 @@ fn hidden_calendar_cache_reuses_controls_and_tracks_new_anchor() {
         let mut samples = vec![];
         for _ in 0..100 {
             let start = Instant::now();
-            assert_eq!(app.prepare_panel_at(anchor), Some(panel));
+            assert_eq!(
+                app.prepare_panel_at(anchor, PanelOrigin::TaskbarClock),
+                Some(panel)
+            );
             dashboard::update(view, &app.saved, &app.weather, false);
             samples.push(start.elapsed().as_micros());
             assert_eq!(GetDlgItem(view, 1000), date);
@@ -4578,6 +5405,14 @@ fn opening_focus_bounce_does_not_hide_calendar_and_popup_is_topmost() {
             );
             app.prewarm_panels();
             let panel = app.panel;
+            assert!(
+                GetWindow(panel, GW_OWNER).is_null(),
+                "calendar moved the settings owner"
+            );
+            assert_eq!(
+                panel::host(GetDlgItem(panel, dashboard::ID as i32)),
+                app.hwnd
+            );
             // Visible-style lifecycle test stays outside every desktop and never
             // asks for foreground, focus or physical input.
             SetWindowPos(
@@ -4789,6 +5624,133 @@ fn outside_presses_dismiss_attached_panels_without_closing_owned_or_detached_vie
 }
 
 #[test]
+fn clock_regression_first_and_cached_toggles_keep_each_monitors_margin() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-clock-monitors.json"),
+        );
+        if std::env::var_os("LITETRAY_SETTINGS_PROFILE_CHECK").is_some() {
+            app.saved.interface.skin = config::Skin::Code;
+            app.saved.interface.corners = config::CornerStyle::Square;
+            app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
+            for item in &mut app.saved.interface.panel_content.0 {
+                item.visible = true;
+            }
+            app.draft.interface = app.saved.interface.clone();
+            app.recreate_resources();
+        }
+        app.prewarm_panels();
+        let mut monitors = Vec::new();
+        for &panel in &app.panel_cache {
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = MonitorFromWindow(panel, MONITOR_DEFAULTTONEAREST);
+            assert_ne!(GetMonitorInfoW(monitor, &mut info), 0);
+            monitors.push((monitor, info.rcWork));
+        }
+        assert!(!monitors.is_empty());
+        app.close_panel();
+        for (monitor, work) in monitors {
+            let mut first = None;
+            for (index, offset) in [12, 12, 52, 52].into_iter().enumerate() {
+                let anchor = popup::Rect {
+                    left: work.right - offset - 120,
+                    top: work.bottom,
+                    right: work.right - offset,
+                    bottom: work.bottom + 40,
+                };
+                app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+                let panel = app.panel;
+                assert_eq!(MonitorFromWindow(panel, MONITOR_DEFAULTTONEAREST), monitor);
+                assert_eq!(*first.get_or_insert(panel), panel);
+                assert_eq!(IsWindowVisible(panel) != 0, index % 2 == 0);
+                let mut bounds = RECT::default();
+                assert_ne!(GetWindowRect(panel, &mut bounds), 0);
+                let dpi = interface::layout_dpi(GetDpiForWindow(panel).max(96));
+                assert_eq!(work.right - bounds.right, (10 * dpi / 96) as i32);
+                assert!(
+                    bounds.top >= work.top
+                        && bounds.bottom <= work.bottom
+                        && bounds.left >= work.left
+                );
+                let view = GetDlgItem(panel, dashboard::ID as i32);
+                let mut client = RECT::default();
+                assert_ne!(GetClientRect(view, &mut client), 0);
+                let geometry = dashboard::Layout::current();
+                eprintln!(
+                    "flyout={}x{} logical={}x{} scale={:.3}",
+                    client.right,
+                    client.bottom,
+                    geometry.width,
+                    geometry.height,
+                    geometry.scale(client)
+                );
+                eprintln!(
+                    "monitor left={} dpi={dpi} offset={offset} margin={} visible={}",
+                    work.left,
+                    work.right - bounds.right,
+                    IsWindowVisible(panel)
+                );
+            }
+        }
+        app.close_panel();
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+    });
+}
+
+#[test]
+fn clock_regression_focus_change_between_down_and_release_closes_once() {
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-clock-toggle.json"),
+        );
+        app.prewarm_panels();
+        let popup = app.panel;
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        assert_ne!(
+            GetMonitorInfoW(
+                MonitorFromWindow(popup, MONITOR_DEFAULTTONEAREST),
+                &mut info
+            ),
+            0
+        );
+        let anchor = popup::Rect {
+            left: info.rcWork.right - 160,
+            top: info.rcWork.bottom,
+            right: info.rcWork.right - 40,
+            bottom: info.rcWork.bottom + 40,
+        };
+        panel::open(popup, anchor, false);
+        std::thread::sleep(Duration::from_millis(270));
+        panel::pointer_down(
+            popup,
+            POINT {
+                x: anchor.right - 1,
+                y: anchor.top,
+            },
+            1,
+            windows_sys::Win32::System::SystemInformation::GetTickCount64() as u32,
+        );
+        SendMessageW(popup, WM_ACTIVATE, WA_INACTIVE as usize, app.hwnd as isize);
+        app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+        assert_eq!(IsWindowVisible(popup), 0, "release reopened the calendar");
+        app.close_panel();
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+    });
+}
+
+#[test]
 fn attached_calendar_dismisses_when_an_outside_window_is_activated() {
     on_isolated_desktop(|| unsafe {
         let mut app = app_for_check(
@@ -4893,7 +5855,9 @@ fn detached_calendar_keeps_its_position_and_lifetime_until_close() {
             SendMessageW(view, WM_NCHITTEST, 0, point as isize),
             HTTRANSPARENT as isize
         );
-        let attached = app.prepare_panel_at(anchor).unwrap();
+        let attached = app
+            .prepare_panel_at(anchor, PanelOrigin::TaskbarClock)
+            .unwrap();
         assert_ne!(attached, popup);
         app.hide_panel();
         app.recreate_resources();

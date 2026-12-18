@@ -175,9 +175,7 @@ impl JsonHttp for Client {
 }
 
 #[cfg(all(test, windows))]
-#[path = "../tests/support/windows_registry.rs"]
-mod registry_test_support;
-
+use crate::registry_test_support;
 #[cfg(all(test, windows))]
 #[path = "http/proxy_checks.rs"]
 mod proxy_checks;

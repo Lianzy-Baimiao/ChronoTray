@@ -22,8 +22,8 @@ pub(super) struct State {
 impl App {
     pub(super) unsafe fn proxy_settings(&mut self, c: &Config, width: i32) {
         unsafe {
-            let total = width - 260;
-            self.section("连接方式", 224, 88, total);
+            let (x, total) = settings::content_column(width, 720);
+            self.section("连接方式", x, 106, total - 480);
             self.combo(
                 &["跟随系统代理", "直接连接", "手动代理"],
                 match c.proxy.mode {
@@ -32,14 +32,20 @@ impl App {
                     ProxyMode::Manual => 2,
                 },
                 MODE,
-                224,
-                126,
-                total,
+                x + total - 460,
+                100,
+                282,
             );
-            self.control("STATIC", "", MODE_NOTE, SS_LEFT as u32, 224, 174, total, 48);
-            self.divider(224, 238, total);
-            self.section("手动代理", 224, 254, total);
-            self.label("代理协议", 224, 294, 150, 22);
+            let note = self.control("STATIC", "", MODE_NOTE, SS_LEFT as u32, x, 166, total, 44);
+            SetPropW(note, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            self.divider(x, 226, total);
+            for (id, label, x, w) in [
+                (667, "代理协议", x, 150),
+                (668, "服务器地址", x + 166, total - 322),
+                (669, "代理端口", x + total - 140, 140),
+            ] {
+                self.control("STATIC", label, id, SS_LEFT as u32, x, 258, w, 22);
+            }
             self.combo(
                 &["HTTP", "HTTPS", "SOCKS5"],
                 match c.proxy.protocol {
@@ -48,40 +54,41 @@ impl App {
                     ProxyProtocol::Socks5 => 2,
                 },
                 PROTOCOL,
-                224,
-                319,
+                x,
+                288,
                 150,
             );
-            self.edit("服务器地址", &c.proxy.host, HOST, 390, 294, total - 322);
-            self.edit(
-                "代理端口",
+            self.control(
+                "EDIT",
+                &c.proxy.host,
+                HOST,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                x + 166,
+                288,
+                total - 322,
+                30,
+            );
+            self.control(
+                "EDIT",
                 &c.proxy.port.to_string(),
                 PORT,
-                224 + total - 140,
-                294,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                x + total - 140,
+                288,
                 140,
+                30,
             );
-            self.caption(
-                "填写 IP 或域名与代理软件提供的端口，例如 127.0.0.1:7890。\r\n多数本机代理选择 HTTP；HTTPS 要求代理服务器支持加密连接。",
-                224,
-                366,
-                total,
-                48,
-            );
-            self.divider(224, 418, total);
-            self.section("连接测试", 224, 434, total - 196);
-            self.button("测试连接", TEST, 224 + total - 172, 429, 172);
+            self.button("测试连接", TEST, x + total - 160, 100, 160);
             self.control(
                 "STATIC",
                 "",
                 TEST_RESULT,
                 SS_LEFT as u32,
-                224,
-                477,
+                x,
+                368,
                 total,
-                56,
+                128,
             );
-            self.caption("保存后用于天气、城市搜索、节假日更新、版本检查与符号下载。\r\n测试连接仅检查当前选择，不保存设置。", 224, 539, total, 48);
             self.sync_proxy_controls();
         }
     }
@@ -115,7 +122,12 @@ impl App {
                 return;
             }
             let mode = self.selected(MODE);
-            for id in [PROTOCOL, HOST, PORT] {
+            for id in [PROTOCOL, HOST, PORT, 667, 668, 669] {
+                let control = self.field(id);
+                if (GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0) != (mode == 2) {
+                    ShowWindow(control, if mode == 2 { SW_SHOWNA } else { SW_HIDE });
+                    InvalidateRect(self.page_host, null(), 0);
+                }
                 EnableWindow(self.field(id), i32::from(mode == 2));
             }
             EnableWindow(
@@ -141,7 +153,7 @@ impl App {
             set_text(
                 self.field(TEST_RESULT),
                 if self.proxy_test.message.is_empty() {
-                    "点击“测试连接”检查 Open-Meteo 天气服务是否可访问。"
+                    ""
                 } else {
                     &self.proxy_test.message
                 },

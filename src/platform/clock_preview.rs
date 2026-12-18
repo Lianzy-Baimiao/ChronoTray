@@ -49,7 +49,7 @@ struct Environment {
 impl Environment {
     fn open() -> Result<Rc<Self>, String> {
         unsafe {
-            let module = super::dll::load(super::dll::Kind::Taskbar)?;
+            let module = super::dll::load()?;
             let create: unsafe extern "system" fn(*mut u8, usize) -> *mut c_void =
                 std::mem::transmute(
                     GetProcAddress(

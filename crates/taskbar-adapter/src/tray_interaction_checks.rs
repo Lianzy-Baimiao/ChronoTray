@@ -169,7 +169,7 @@ unsafe extern "system" fn borrowed_original(
     unsafe { native_rect(opaque_this, result, wrapper, hwnd, false) }
 }
 
-// Only these tests replace RECT_ORIGINAL. Keep the guard until the detour and
+// Only these tests replace the rectangle callbacks. Keep the guard until the detour and
 // all ownership assertions finish, including when a test assertion unwinds.
 static ORIGINAL_LOCK: Mutex<()> = Mutex::new(());
 struct OriginalGuard {

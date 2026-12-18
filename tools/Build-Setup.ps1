@@ -39,7 +39,7 @@ $executableVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $p
 if ($executableVersion.ProductVersion -ne $version -or $executableVersion.FileVersion -ne $version) {
     throw "The packaged executable version ($($executableVersion.ProductVersion)) does not match Cargo ($version). Rebuild before packaging."
 }
-$names = @('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll','LiteTray.Compatibility.exe')
+$names = @('LiteTray.exe','litetray_taskbar_adapter.dll','LiteTray.Compatibility.exe')
 $hashes = @($names | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $payload $_) -Algorithm SHA256).Hash.ToLowerInvariant() })
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
@@ -50,8 +50,8 @@ $output = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresol
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $arguments = @(
     '/Q', "/DPayloadDir=$payload", "/DAppVersion=$version", "/DBuildId=$buildId",
-    "/DExeHash=$($hashes[0])", "/DAdapterHash=$($hashes[1])", "/DHookHash=$($hashes[2])",
-    "/DHelperHash=$($hashes[3])",
+    "/DExeHash=$($hashes[0])", "/DAdapterHash=$($hashes[1])",
+    "/DHelperHash=$($hashes[2])",
     "/O$output", (Join-Path $projectRoot 'installer\LiteTray.iss')
 )
 & $CompilerPath @arguments
@@ -70,9 +70,7 @@ $manifest = [ordered]@{
     binaries = [ordered]@{}
 }
 for ($i = 0; $i -lt $names.Count; $i++) { $manifest.binaries[$names[$i]] = $hashes[$i] }
-for ($i = 1; $i -le 2; $i++) {
-    $contentName=[IO.Path]::GetFileNameWithoutExtension($names[$i])+'.'+$hashes[$i]+'.dll'
-    $manifest.binaries[$contentName] = $hashes[$i]
-}
+$contentName='litetray_taskbar_adapter.'+$hashes[1]+'.dll'
+$manifest.binaries[$contentName] = $hashes[1]
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output "$setupBase.manifest.json") -Encoding utf8
 [pscustomobject]@{ Setup = $setup; Version = $version; BuildId = $buildId; SizeMiB = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 2); SHA256 = $setupHash }

@@ -35,6 +35,8 @@ use windows_sys::Win32::{
     },
 };
 
+#[path = "tray_drag.rs"]
+mod drag;
 #[path = "tray_recovery_checks.rs"]
 mod recovery_checks;
 pub(crate) use recovery_checks::run as check_recovery;
@@ -126,7 +128,11 @@ fn trace(kind: &str, details: serde_json::Value) {
     });
 }
 pub(crate) fn diagnostics() -> serde_json::Value {
-    serde_json::json!({"active":runtime().is_some(),"recent":TRACE.with(|values| values.borrow().clone())})
+    serde_json::json!({
+        "active": runtime().is_some(),
+        "recent": TRACE.with(|values| values.borrow().clone()),
+        "clock_clicks": crate::input::click_counts(),
+    })
 }
 fn runtime() -> Option<Rc<Runtime>> {
     RUNTIME
@@ -433,13 +439,15 @@ impl Runtime {
             Y: (origin.y as f64 + point.Y as f64 * scale).round() as f32,
         })
     }
-    fn rect(&self, element: &Object) -> Result<RECT, String> {
+    fn owner(&self, element: &Object) -> Result<usize, String> {
         let root = xaml::root_content(element)?;
-        let owner = self
-            .hosts
+        self.hosts
             .iter()
             .position(|h| same_object(&h.root, &root).unwrap_or(false))
-            .ok_or("非托盘元素")?;
+            .ok_or_else(|| "非托盘元素".into())
+    }
+    fn rect(&self, element: &Object) -> Result<RECT, String> {
+        let owner = self.owner(element)?;
         let selected = self.preferred().unwrap_or(owner);
         let host = &self.hosts[selected];
         host.binding.validate()?;
@@ -461,14 +469,17 @@ impl Runtime {
             })?;
             twin.ok_or("目标屏幕没有对应图标")?
         };
-        let rect = crate::input::bounds(&target, host.binding.window())?;
-        Ok(RECT {
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-        })
+        screen_bounds(&target, host.binding.window())
     }
+}
+fn screen_bounds(element: &Object, window: HWND) -> Result<RECT, String> {
+    let rect = crate::input::bounds(element, window)?;
+    Ok(RECT {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    })
 }
 fn reattach(element: &Object) -> Result<(), String> {
     if element.try_query(&IID_IItemsControl)?.is_none() {
@@ -503,8 +514,23 @@ fn is_input(message: u32) -> bool {
                 | WM_NCMOUSELEAVE
         )
 }
-pub(crate) fn check_hover_routes(hosts: Vec<Host>) -> Result<&'static str, String> {
+pub(crate) fn check_hover_routes(
+    hosts: Vec<Host>,
+    drop_target: &Object,
+) -> Result<&'static str, String> {
     let runtime = Runtime::new(hosts);
+    // The native manager supplies its primary HWND even for a replica. The
+    // target must be measured on its own root regardless of the last hover.
+    runtime.last.set(Some((0, unsafe { GetTickCount64() })));
+    let expected = screen_bounds(drop_target, runtime.hosts[1].binding.window())?;
+    if runtime.owner(drop_target)? != 1
+        || !rect_eq(
+            expected,
+            drag::bounds(&runtime, drop_target, runtime.hosts[0].taskbar)?,
+        )
+    {
+        return Err("副屏托盘拖放命中区域未使用实际 XAML 根".into());
+    }
     for (index, host) in runtime.hosts.iter().enumerate() {
         for event in [WM_MOUSEMOVE, WM_TIMER, WM_MOUSEHOVER, WM_MOUSELEAVE] {
             let message = MSG {
@@ -932,7 +958,7 @@ unsafe extern "system" fn screen_rect(
         let original: unsafe extern "system" fn(*mut RECT, *const *mut c_void, HWND) -> *mut RECT =
             std::mem::transmute(RECT_ORIGINAL.load(Ordering::Acquire));
         let returned = original(result, element, hwnd);
-        finish_screen_rect(returned, retained)
+        finish_screen_rect(returned, retained, None)
     }
 }
 // DragDropManager::ScreenRectForElement uses a hidden second result pointer
@@ -953,18 +979,25 @@ unsafe extern "system" fn screen_rect_borrowed(
             *mut RECT,
             *const *mut c_void,
             HWND,
-        ) -> *mut RECT = std::mem::transmute(RECT_ORIGINAL.load(Ordering::Acquire));
+        ) -> *mut RECT = std::mem::transmute(drag::RECT_ORIGINAL.load(Ordering::Acquire));
         let returned = original(opaque_this, result, element, hwnd);
-        finish_screen_rect(returned, retained)
+        finish_screen_rect(returned, retained, Some(hwnd))
     }
 }
-unsafe fn finish_screen_rect(returned: *mut RECT, retained: Option<Object>) -> *mut RECT {
+unsafe fn finish_screen_rect(
+    returned: *mut RECT,
+    retained: Option<Object>,
+    drag_window: Option<HWND>,
+) -> *mut RECT {
     unsafe {
         let native = returned
             .as_ref()
             .map(|r| (r.left, r.top, r.right, r.bottom));
         if let (Some(state), Some(element), Some(result)) = (runtime(), retained, returned.as_mut())
-            && let Ok(corrected) = state.rect(&element)
+            && let Ok(corrected) = match drag_window {
+                Some(window) => drag::bounds(&state, &element, window),
+                None => state.rect(&element),
+            }
         {
             *result = corrected;
         }
@@ -976,16 +1009,20 @@ unsafe fn finish_screen_rect(returned: *mut RECT, retained: Option<Object>) -> *
     }
 }
 fn screen_rect_entry(abi: TrayAbi, target: usize) -> Entry {
-    let (detour, arguments) = match abi {
-        TrayAbi::SystemTrayCoordinatesX64V1 => (screen_rect as *const () as usize, 3),
-        TrayAbi::SystemTrayDragDropBorrowedCoordinatesX64V1 => {
-            (screen_rect_borrowed as *const () as usize, 4)
+    let (detour, arguments, original) = match abi {
+        TrayAbi::SystemTrayCoordinatesX64V1 => {
+            (screen_rect as *const () as usize, 3, &RECT_ORIGINAL)
         }
+        TrayAbi::SystemTrayDragDropBorrowedCoordinatesX64V1 => (
+            screen_rect_borrowed as *const () as usize,
+            4,
+            &drag::RECT_ORIGINAL,
+        ),
     };
     Entry {
         target,
         detour,
-        original: &RECT_ORIGINAL,
+        original,
         arguments,
     }
 }
@@ -1198,7 +1235,7 @@ pub(crate) fn install(
     }
     static INSTALLED: OnceLock<Result<String, String>> = OnceLock::new();
     let installed = INSTALLED.get_or_init(|| unsafe {
-        let addresses = crate::tray_symbols::resolve(tray)?;
+        let (addresses, drag_addresses) = crate::tray_symbols::resolve(tray)?;
         let user32 = GetModuleHandleW(crate::wide("user32.dll").as_ptr());
         let dispatch_address = GetProcAddress(user32, c"DispatchMessageW".as_ptr().cast()).ok_or("DispatchMessageW 不可用")? as usize;
         let mut entries = vec![
@@ -1208,6 +1245,10 @@ pub(crate) fn install(
             screen_rect_entry(tray.abi, addresses[2]),
             Entry { target: GetProcAddress(user32, c"SetWindowPos".as_ptr().cast()).ok_or("SetWindowPos 不可用")? as usize, detour: position as *const () as usize, original: &POSITION_ORIGINAL, arguments: 7 },
         ];
+        if let Some(addresses) = drag_addresses {
+            drag::add_entries(&mut entries, addresses)?;
+        }
+        let transient_count = entries.len();
         for (markup, regular, options, old, old_options) in [
             (r#"<MenuFlyout xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"/>"#, menu as *const () as usize, menu_options as *const () as usize, &MENU_ORIGINAL, &MENU_OPTIONS_ORIGINAL),
             (r#"<Flyout xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"/>"#, flyout as *const () as usize, flyout_options as *const () as usize, &FLYOUT_ORIGINAL, &FLYOUT_OPTIONS_ORIGINAL),
@@ -1218,7 +1259,7 @@ pub(crate) fn install(
             entries.push(Entry { target: base.table::<IFlyoutBase_Vtbl>().ShowAt as usize, detour: regular, original: old, arguments: 2 });
             entries.push(Entry { target: base5.table::<IFlyoutBase5_Vtbl>().ShowAt as usize, detour: options, original: old_options, arguments: 3 });
         }
-            hooks::install(&entries, 5)?;
+            hooks::install(&entries, transient_count)?;
             Ok(tray.module.sha256.clone())
     }).as_ref().map_err(Clone::clone)?;
     if *installed != tray.module.sha256 {

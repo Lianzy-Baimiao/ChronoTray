@@ -59,7 +59,7 @@ foreach ($line in [IO.File]::ReadAllLines($manifest)) {
     }
     $files.Add([pscustomobject]@{ relative_path=$relative; sha256=$digest; source=$source })
 }
-foreach ($required in @('LiteTray.exe','litetray_taskbar_adapter.dll','litetray_popup_hook.dll')) {
+foreach ($required in @('LiteTray.exe','litetray_taskbar_adapter.dll')) {
     if (-not $names.Contains($required)) { throw "Required binary absent from package manifest: $required" }
 }
 $runId = 'sandbox-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
@@ -158,7 +158,7 @@ Only writable host mapping: results (a dedicated directory for this run)
 
 The guest copies the package into its own local directory, verifies hashes,
 and runs only disk diagnostics and isolated self-tests. It does not enable
-taskbar clock takeover, tray mirroring or QQ hooks automatically.
+taskbar clock takeover or tray mirroring automatically.
 Interactive mode additionally opens settings with those features disabled.
 Enable a taskbar feature manually inside the guest only when testing it.
 

@@ -302,7 +302,8 @@ fn proxy_page_labels_and_test_results_follow_language_and_theme() {
             app.recreate_resources();
             app.page = PAGE;
             app.render();
-            assert_eq!(app.text(901), "Proxy settings");
+            assert_eq!(app.text(settings::main_id(PAGE)), "Settings");
+            assert_eq!(app.text(NAV + PAGE as u16), "Proxy settings");
             assert_eq!(app.text(TEST), "Test connection");
             app.proxy_test.active = Some((1, app.draft.proxy.clone()));
             app.receive_proxy_test(

@@ -15,11 +15,11 @@ A useful clock, tray and calendar on every monitor. A native Windows desktop app
 ![5.12.0 live secondary taskbar with mirrored icons and a two-line custom clock](docs/images/taskbar-5.12.0.png)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/calendar-5.17.1-en-dark.png">
-  <img alt="5.17.1 calendar with lunar dates, festivals, hourly weather and schedules" src="docs/images/calendar-5.17.1-en-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/calendar-5.19.0-en-dark.png">
+  <img alt="5.19.0 calendar with lunar dates, festivals, hourly weather and schedules" src="docs/images/calendar-5.19.0-en-light.png">
 </picture>
 
-The taskbar is a live secondary-monitor capture of 5.12.0 (2026-11-08) using the user's Chinese clock template. The calendar is rendered by the native controls of 5.17.1 with sample weather and schedule data; lunar text and sample entry titles retain their original language. Images follow the page's light or dark theme.
+The taskbar is a live secondary-monitor capture of 5.12.0 (2026-11-08) using the user's Chinese clock template. The calendar is rendered by the native controls of 5.19.0 with sample weather and schedule data; lunar text and sample entry titles retain their original language. Images follow the page's light or dark theme.
 
 ## Download
 
@@ -29,7 +29,7 @@ Download `LiteTray-<version>-Setup-x64.exe` from Releases, or the portable `Lite
 
 ## Compatibility
 
-LiteTray supports Windows 11 x64. ARM64 is unsupported. Version 5.18.0 includes ten built-in module profiles and can analyse other builds automatically. The table lists the scenarios tested on each build.
+LiteTray supports Windows 11 x64. ARM64 is unsupported. Version 5.19.0 includes ten built-in module profiles and can analyse other builds automatically. The table lists the scenarios tested on each build.
 
 | Windows 11 | Build | Scenarios actually tested | Record (Chinese) |
 | --- | --- | --- | --- |
@@ -54,28 +54,31 @@ Host, XAML source and tray implementations are recognized separately. When built
 - **Calendar and weather:** lunar dates, solar terms, popular festivals, Chinese public holidays and adjusted workdays; hourly forecasts, city search and approximate local location, with keyless weather providers. Detach and drag the calendar to keep it open.
 - **Local schedules:** tasks, events, birthdays, anniversaries and countdowns, including editing directly in the calendar flyout.
 - **Alarms and focus:** alarms, Pomodoro sessions, timers and optional sounds. Optional wheel volume control and middle-click mute over the taskbar clock.
-- **Appearance:** three styles for the settings window and the calendar flyout (Refined native, Soft material, Liquid glass), rounded or square corners, interface font and size. Follows the Windows light/dark theme, accent color and high contrast.
+- **Clock flyout** lets you show, hide and reorder the calendar, weather, lunar date, agenda, historical events and almanac.
+- **Appearance** includes Standard and Code styles, three palettes, three window materials, rounded or square corners, and a choice of sidebar or top navigation.
 - **Proxy:** weather, city search, holiday updates and update checks can follow the system proxy, connect directly, or use a manual HTTP / HTTPS / SOCKS5 proxy, with a connection test.
 - **UI languages:** Simplified Chinese and English, following the Windows display language by default, with a manual choice in General. Lunar dates, almanac text and upstream holiday notices retain their original language.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/appearance-5.17.1-en-dark.png">
-  <img alt="5.17.1 Appearance page with three styles, corners, font, size and glass effects" src="docs/images/appearance-5.17.1-en-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/appearance-5.19.0-en-dark.png">
+  <img alt="5.19.0 Appearance page with Standard and Code styles, palettes, corners, fonts and window materials" src="docs/images/appearance-5.19.0-en-light.png">
 </picture>
 
-The Appearance page in 5.17.1, rendered offscreen by the native controls in the default Refined native style.
+The Appearance page in 5.19.0, rendered with native controls and sample data. [Clock flyout settings in Code style (dark)](docs/images/modules-5.19.0-en-dark.png) · [Light](docs/images/modules-5.19.0-en-light.png)
 
 ## Getting started
 
-Choose to launch LiteTray when installation finishes to open settings. The home page's Taskbar clock card lets you enable the custom clock or restore the system clock directly. Use Clock settings to customize it, and Multiple monitors to choose your displays. Click the taskbar clock to open the calendar. An attached panel closes when you click outside it; a detached panel stays open. Closing settings keeps LiteTray running; use the tray menu to exit.
+Enable the taskbar clock on **Today**. Use **Clock** to customize it or restore the system clock. Select **Input & displays** to configure clicks and choose monitors. Click the clock to open the flyout, then click again or click outside to dismiss it. Detach the flyout to keep it open. Closing settings keeps LiteTray running. Use the tray menu to exit.
 
-Open **Settings → Appearance** to change the style of the settings window and the calendar flyout. Changes preview immediately and are kept once you save.
+In **Design → Clock flyout**, drag modules directly in the preview or use the handles and arrows in the list. Choose a side-by-side or stacked layout. Click the preview to see the result at full size.
+
+In **Design → Appearance**, preview the style of the settings window and flyout. Select **Save settings** to keep your changes. Click the gear in the flyout to bring settings to the front. Open **About** to see the version and check for updates.
 
 Open **Settings → Compatibility** to see this computer's check results and feature limitations, with shortcuts to clock and multi-monitor settings. Module information and earlier test records are under Diagnostic details. You can save a report and open its folder. Passing the initial check means a feature is ready to try; LiteTray checks the actual connection when you enable it.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compatibility-5.17.1-en-dark.png">
-  <img alt="5.17.1 Compatibility page, rendered by the native UI with sample check results" src="docs/images/compatibility-5.17.1-en-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compatibility-5.19.0-en-dark.png">
+  <img alt="5.19.0 Compatibility page, rendered by the native UI with sample check results" src="docs/images/compatibility-5.19.0-en-light.png">
 </picture>
 
 [Usage and development guide, Chinese](docs/usage.md) · [Installer guide, Chinese](docs/installer.md) · [Weather templates, Chinese](docs/weather-format.md) · [Proxy settings, Chinese](docs/proxy-settings-5.16.4.md)
@@ -86,7 +89,7 @@ Choose **General → Language**, then save. Templates, entry titles and notes ke
 
 ## Current limitations
 
-Taskbar integration uses an adapter inside Explorer and some undocumented Shell interfaces. Windows updates can affect compatibility, and adapter faults can affect Explorer. QQ popup placement is a separate experimental option, disabled by default.
+Taskbar integration uses an adapter inside Explorer and some undocumented Shell interfaces. Windows updates can affect compatibility, and adapter faults can affect Explorer.
 
 The earlier report of a crash when clicking with Windows notifications present did not recur in 5.17.0 retesting on a dual-monitor 26300.9818 system (clock on both taskbars, notification bell, notification content and dismissal; toast banners were not covered).
 

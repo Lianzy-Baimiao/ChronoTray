@@ -7,6 +7,7 @@ mod dashboard;
 mod design;
 mod desktop_clock;
 mod forecast;
+mod history;
 mod holiday_data;
 mod icons;
 mod interface;
@@ -16,6 +17,8 @@ mod interface_checks;
 mod navigation_timing;
 mod page;
 mod panel;
+mod panel_layout;
+mod panel_settings;
 #[cfg(test)]
 mod proxy_checks;
 mod proxy_settings;
@@ -42,7 +45,7 @@ use litetray::{
     location, migration, monitors, organizer,
     platform::{
         app_icon, clock_preview, credentials, diagnostics, displays, lunar, startup, taskbar_clock,
-        tray_popup, wide,
+        wide,
     },
     popup, solar_terms,
     update::{self, UpdateStatus},
@@ -50,7 +53,7 @@ use litetray::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     mem::size_of,
     ptr::{null, null_mut},
     rc::Rc,
@@ -71,6 +74,11 @@ const UI_REVISION: &str = concat!("开发版 ", env!("CARGO_PKG_VERSION"));
 const SS_LEFT: i32 = 0;
 const SS_RIGHT: i32 = 2;
 const PANEL_CLASS: &str = "LiteTray.Calendar.1";
+#[derive(Clone, Copy)]
+enum PanelOrigin {
+    TaskbarClock,
+    Other,
+}
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_RESULT: u32 = WM_APP + 2;
 const WM_SHOW_SETTINGS: u32 = WM_APP + 3;
@@ -94,11 +102,11 @@ const UPDATE: u16 = 31;
 const OPEN_RELEASE: u16 = 32;
 const EXIT: u16 = 33;
 const CALENDAR: u16 = 34;
-const PAGES: [&str; 14] = [
+const PAGES: [&str; 15] = [
     "日历与天气",
     "时钟显示",
-    "多屏托盘",
-    "天气来源",
+    "交互与多屏",
+    "城市与来源",
     "常规设置",
     "关于与更新",
     "配置迁移",
@@ -109,6 +117,7 @@ const PAGES: [&str; 14] = [
     "兼容性",
     "代理设置",
     "界面外观",
+    "时间弹层",
 ];
 fn revision_label() -> String {
     if i18n::english() {
@@ -125,7 +134,6 @@ thread_local! {static TASKBAR:RefCell<Option<Rc<taskbar_clock::Service>>>=const{
 thread_local! {static TASKBAR_CREATED:Cell<u32>=const{Cell::new(0)};}
 thread_local! {static TRAY_READD:Cell<bool>=const{Cell::new(false)};}
 thread_local! {static PANELS_INVALIDATED:Cell<bool>=const{Cell::new(false)};}
-thread_local! {static CLOCK_RETRY:Cell<Option<Instant>>=const{Cell::new(None)};}
 #[derive(Clone, Copy)]
 struct Palette {
     background: HBRUSH,
@@ -152,9 +160,15 @@ enum Event {
     ),
     Update(Result<UpdateStatus, String>),
     Holidays(i32, holidays::Outcome),
+    History(u32, history::Month),
     Location(u64, Result<Vec<location::Place>, String>),
     ProxyTest(u64, config::ProxyConfig, Result<Duration, String>),
 }
+struct InputSnapshot {
+    edits: Vec<(u16, String)>,
+    weather_service: Option<(usize, bool)>,
+}
+
 struct App {
     hwnd: HWND,
     page_host: HWND,
@@ -164,20 +178,20 @@ struct App {
     settings_cache: Vec<settings::CachedPage>,
     organizer: Rc<RefCell<organizer::Store>>,
     holidays: Rc<RefCell<holidays::Catalog>>,
+    history: history::Catalog,
     holiday_queue: std::collections::BTreeSet<i32>,
     holiday_active: Option<i32>,
     agenda_state: [Option<agenda::Snapshot>; 2],
     agenda_scope: Option<chrono::NaiveDate>,
     notices: std::collections::VecDeque<organizer::Notice>,
     next_notice: Instant,
-    popup_router: tray_popup::Router,
     panel_cache: Vec<HWND>,
     panel: HWND,
     preview: Option<Rc<clock_preview::Preview>>,
     desktop_clocks: desktop_clock::DesktopClocks,
     desktop_clock_error: Option<String>,
     taskbar: Option<Rc<taskbar_clock::Service>>,
-    pending_activation: Option<litetray_adapter_protocol::activation::Activation>,
+    pending_activation: VecDeque<litetray_adapter_protocol::activation::Activation>,
     children: Vec<HWND>,
     fields: HashMap<u16, HWND>,
     font: HFONT,
@@ -219,7 +233,7 @@ fn secondary_page() -> usize {
         Some("timers") => 10,
         Some("clock") => 2,
         Some("weather-format") => 11,
-        Some("appearance") => 5,
+        Some("appearance") => 14,
         Some("proxy") => 13,
         Some("interface") => 14,
         _ => 0,
@@ -239,6 +253,10 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             return Err("无法建立单实例锁".into());
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            if mode == "--background" {
+                CloseHandle(mutex);
+                return Ok(());
+            }
             let other = FindWindowW(wide(&settings_class).as_ptr(), null());
             let result = (|| {
                 if other.is_null() {
@@ -284,7 +302,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             return result;
         }
         // An unchanged enabled preference can outlive a portable directory or
-        // an installer upgrade. Only the primary, normal profile repairs HKCU.
+        // an installer upgrade. Only the primary, normal profile repairs startup.
         let startup_error =
             if config.start_with_windows && std::env::var_os("LITETRAY_DATA_DIR").is_none() {
                 startup::set_enabled(true).err()
@@ -356,12 +374,12 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             ))),
             agenda_state: [None, None],
             holidays: Rc::new(RefCell::new(holidays::Catalog::default())),
+            history: Default::default(),
             holiday_queue: Default::default(),
             holiday_active: None,
             agenda_scope: None,
             notices: std::collections::VecDeque::new(),
             next_notice: Instant::now(),
-            popup_router: tray_popup::Router::default(),
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
@@ -372,7 +390,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
                 config.clone(),
                 taskbar_now(),
             )?)),
-            pending_activation: None,
+            pending_activation: VecDeque::new(),
             children: vec![],
             fields: HashMap::new(),
             font: null_mut(),
@@ -432,7 +450,6 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             cache_error: None,
         });
         app.render();
-        app.popup_router.configure(&app.saved.tray, app.hwnd);
         app.add_tray();
         app.start_weather(false);
         if app.draft.updates.check_on_startup {
@@ -527,19 +544,18 @@ impl App {
             self.release_resources();
             let face = design::font_face();
             self.font = make_font(interface::text_pixels(14, self.dpi), 400, &face);
-            self.title_font = make_font(interface::text_pixels(28, self.dpi), 600, &face);
+            self.title_font = make_font(interface::text_pixels(18, self.dpi), 600, &face);
             self.background = CreateSolidBrush(self.bg_color());
             self.edit_background = CreateSolidBrush(self.edit_color());
             self.surface_background = CreateSolidBrush(design::Theme::new(self.dark()).surface);
             self.publish_palette();
             interface::apply_window(self.hwnd, self.build, self.dark(), false);
             for &panel in &self.panel_cache {
-                if previous_interface.font_size != self.draft.interface.font_size {
-                    panel::scale_for_interface(
-                        panel,
-                        self.draft.interface.font_size,
-                        previous_interface.font_size,
-                    );
+                if previous_interface.font_size != self.draft.interface.font_size
+                    || previous_interface.calendar_layout != self.draft.interface.calendar_layout
+                    || previous_interface.panel_content != self.draft.interface.panel_content
+                {
+                    panel::scale_for_interface(panel);
                 }
                 interface::apply_window(panel, self.build, self.dark(), true);
                 dashboard::refresh_theme(GetDlgItem(panel, dashboard::ID as i32), self.dark());
@@ -640,12 +656,15 @@ impl App {
                 &mut areas as *mut _ as isize,
             );
             for area in areas {
-                self.prepare_panel_at(popup::Rect {
-                    left: area.right - 80,
-                    top: area.bottom,
-                    right: area.right,
-                    bottom: area.bottom + 1,
-                });
+                self.prepare_panel_at(
+                    popup::Rect {
+                        left: area.right - 80,
+                        top: area.bottom,
+                        right: area.right,
+                        bottom: area.bottom + 1,
+                    },
+                    PanelOrigin::TaskbarClock,
+                );
             }
         }
     }
@@ -668,9 +687,21 @@ impl App {
         let _timing = navigation_timing::scope(navigation_timing::Phase::ControlCreateAndStyle);
         unsafe {
             let text = if class == "EDIT" { text } else { tr(text) };
-            let content = x >= 224 && y >= 80 && id != STATUS && id != SAVE && id != 42;
-            let sidebar =
-                (NAV..NAV + PAGES.len() as u16).contains(&id) || (903..=905).contains(&id);
+            let sidebar = settings::main_icon(id).is_some();
+            let tab = settings::is_tab(id);
+            let content = !sidebar
+                && !tab
+                && x >= 224
+                && y >= 80
+                && !matches!(
+                    id,
+                    STATUS
+                        | SAVE
+                        | settings::DISCARD
+                        | settings::HOME_CLOCK_ACTION
+                        | settings::HOME_CLOCK_SETTINGS
+                        | 901
+                );
             let style = if class == "STATIC" {
                 style | 0x80 // SS_NOPREFIX: display literal '&' in translated headings.
             } else if class == "COMBOBOX" {
@@ -683,20 +714,16 @@ impl App {
             } else {
                 style
             };
-            let x = if content {
+            let x = if sidebar || tab || matches!(id, STATUS | 901) {
+                x
+            } else if content {
                 x - 224 + 20
             } else if x >= 224 {
                 x + 24
             } else {
                 x
             };
-            let y = if content {
-                y - 80 + 20
-            } else if sidebar {
-                y - 108
-            } else {
-                y
-            };
+            let y = if content { y - 80 + 20 } else { y };
             let hwnd = CreateWindowExW(
                 0,
                 wide(class).as_ptr(),
@@ -916,26 +943,44 @@ impl App {
     fn selected(&self, id: u16) -> usize {
         unsafe { SendMessageW(self.field(id), CB_GETCURSEL, 0, 0).max(0) as usize }
     }
-    fn input_snapshot(&self) -> Vec<(u16, String)> {
-        self.fields
+    fn input_snapshot(&self) -> InputSnapshot {
+        let edits = self
+            .fields
             .iter()
             .filter_map(|(&id, &hwnd)| unsafe {
                 let mut name = [0u16; 32];
                 let count = GetClassNameW(hwnd, name.as_mut_ptr(), 32).max(0) as usize;
-                (String::from_utf16_lossy(&name[..count]) == "Edit")
+                String::from_utf16_lossy(&name[..count])
+                    .eq_ignore_ascii_case("Edit")
                     .then(|| (id, window_text(hwnd)))
-                    .or_else(|| {
-                        (String::from_utf16_lossy(&name[..count]) == "EDIT")
-                            .then(|| (id, window_text(hwnd)))
-                    })
             })
-            .collect()
+            .collect();
+        let weather_service = (self.page == 3 && !self.field(410).is_null()).then(|| unsafe {
+            (
+                self.selected(410),
+                GetWindowLongW(self.field(410), GWL_STYLE) as u32 & WS_VISIBLE != 0,
+            )
+        });
+        InputSnapshot {
+            edits,
+            weather_service,
+        }
     }
-    unsafe fn restore_inputs(&self, fields: Vec<(u16, String)>) {
+    unsafe fn restore_inputs(&mut self, fields: InputSnapshot) {
         unsafe {
-            for (id, value) in fields {
+            if fields.edits.is_empty() {
+                return;
+            }
+            if let Some((service, expanded)) = fields.weather_service {
+                SendMessageW(self.field(410), CB_SETCURSEL, service, 0);
+                self.show_weather_credentials(expanded);
+                page::finish(self.page_host);
+            }
+            for (id, value) in fields.edits {
                 set_text(self.field(id), &value);
             }
+            let invalid = self.collect_page().is_err();
+            self.sync_draft_actions(invalid);
         }
     }
     unsafe fn set_status(&mut self, text: impl Into<String>) {
@@ -1026,61 +1071,67 @@ impl App {
                 self.children.push(self.page_host);
             }
             if rebuild_shell {
-                self.sidebar = page::create(
-                    self.hwnd,
+                let top = interface::top_navigation();
+                let left = settings::page_left();
+                let bounds = if top {
+                    design::rect(
+                        self.scale(156),
+                        self.scale(32),
+                        self.scale(684),
+                        self.scale(38),
+                    )
+                } else {
                     design::rect(
                         0,
-                        self.scale(108),
-                        self.scale(230),
-                        rect.bottom - self.scale(174),
-                    ),
-                );
+                        self.scale(settings::page_top()),
+                        self.scale(settings::RAIL),
+                        rect.bottom - self.scale(settings::page_top() + 16),
+                    )
+                };
+                self.sidebar = page::create(self.hwnd, bounds);
                 SetPropW(
                     self.sidebar,
                     wide("LiteTray.Sidebar").as_ptr(),
                     1usize as HANDLE,
                 );
                 self.children.push(self.sidebar);
-                let brand = self.label("LiteTray", 22, 24, 170, 38);
+                let brand = self.control(
+                    "STATIC",
+                    if interface::code() {
+                        "> LiteTray"
+                    } else {
+                        "LiteTray"
+                    },
+                    901,
+                    SS_LEFT as u32,
+                    if top { 24 } else { 16 },
+                    if top { 38 } else { 12 },
+                    128,
+                    28,
+                );
                 SendMessageW(brand, WM_SETFONT, self.title_font as usize, 1);
-                self.label("你的时间与桌面", 26, 72, 194, 25);
-                // Every group uses one rhythm: caption, 28 to its first
-                // entry, 36 between entries, 10 before the next caption. All
-                // entries then fit the default window without scrolling.
-                let mut y = 108;
-                for (id, name, pages) in [
-                    (903, "日常", &[0, 8, 9][..]),
-                    (904, "任务栏", &[1, 7, 10, 2, 3][..]),
-                    (905, "应用", &[4, 13, 12, 11, 5, 6][..]),
-                ] {
-                    let caption = self.control("STATIC", name, id, SS_LEFT as u32, 28, y, 170, 22);
-                    SetPropW(caption, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-                    widgets::caption_font(caption, self.dpi);
-                    y += 28;
-                    for &page in pages {
-                        self.button(PAGES[page], NAV + page as u16, 16, y, 196);
-                        y += 36;
-                    }
-                    y += 10;
-                }
-                page::finish(self.sidebar);
+                self.create_navigation(width);
                 ShowWindow(self.sidebar, SW_SHOWNA);
-                self.label(&revision_label(), 24, height - 58, 194, 38);
-                let heading =
-                    self.control("STATIC", "", 901, SS_LEFT as u32, 224, 30, width - 250, 42);
-                SendMessageW(heading, WM_SETFONT, self.title_font as usize, 1);
-                self.control("STATIC", "", 902, SS_LEFT as u32, 224, 78, width - 260, 26);
-                self.control(
+                let status = self.control(
                     "STATIC",
                     "",
                     STATUS,
                     SS_LEFT as u32,
-                    224,
-                    height - 72,
-                    width - 415,
-                    48,
+                    left,
+                    height - 52,
+                    width - left - 258,
+                    46,
                 );
-                self.button("保存设置", SAVE, width - 121, height - 68, 125);
+                SetPropW(status, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+                self.button(
+                    "启用任务栏时钟",
+                    settings::HOME_CLOCK_ACTION,
+                    width - 212,
+                    height - 55,
+                    216,
+                );
+                self.button("放弃更改", settings::DISCARD, width - 258, height - 55, 124);
+                self.button("保存设置", SAVE, width - 121, height - 55, 125);
                 if interface::owns_frame(self.hwnd) {
                     for index in 0..3 {
                         let button = self.control(
@@ -1102,58 +1153,27 @@ impl App {
                 }
                 self.shell_layout = Some(layout);
             }
-            set_text(self.field(901), PAGES[self.page]);
-            let descriptions = [
-                "月历、日程和天气。",
-                "设置任务栏时钟的内容与点击行为。",
-                "管理各屏幕上的时钟与托盘图标。",
-                "设置城市、天气来源与更新频率。",
-                "外观跟随 Windows，也可以选择固定明暗模式。",
-                "关于 LiteTray，以及应用更新。",
-                "带上熟悉的设置，开始使用 LiteTray。",
-                "调整每一行的字体、颜色和对齐方式。",
-                "记录待办、日程和重要日期。点击保存后保存在本机。",
-                "专注计时、定时提醒与最近提醒记录。",
-                "组合天气属性，决定任务栏里 %weather% 的显示内容。",
-                "看看这台电脑能使用哪些任务栏功能。",
-                "选择 LiteTray 联网时使用的代理，并测试连接。",
-                "设置窗口与点击弹层共用风格、边角和字体。",
-            ];
-            set_text(self.field(902), descriptions[self.page]);
+            self.select_navigation();
             if reused {
                 self.refresh_kept_page();
             } else {
                 let c = self.draft.clone();
-                self.build_page(&c, width, height);
+                self.build_page(&c, width + 248 - settings::page_left(), height);
             }
             set_text(
                 self.field(STATUS),
-                &if self.page == 8 {
-                    "选择日程后编辑 · 点击保存后生效".into()
-                } else if self.page == 9 {
-                    "使用 Windows 通知 · 最近提醒保存在本机".into()
+                &if matches!(self.page, 8 | 9) {
+                    String::new()
                 } else if self.page == compatibility::PAGE {
                     self.compatibility.footer()
                 } else {
                     self.status.clone()
                 },
             );
-            set_text(
-                self.field(SAVE),
-                if self.page == 0 {
-                    "设置时钟"
-                } else {
-                    "保存设置"
-                },
-            );
-            ShowWindow(
-                self.field(SAVE),
-                if matches!(self.page, 8 | 9 | 11) {
-                    SW_HIDE
-                } else {
-                    SW_SHOWNA
-                },
-            );
+            self.sync_draft_actions(false);
+            if self.page != 0 {
+                self.update_home_clock_controls();
+            }
             self.update_views();
             #[cfg(test)]
             let show_timing = navigation_timing::scope(navigation_timing::Phase::ShowPage);
@@ -1183,11 +1203,17 @@ impl App {
                     RDW_INVALIDATE | RDW_ALLCHILDREN,
                 );
             } else if let Some(previous) = previous.filter(|palette| palette.active != active) {
-                // Showing a page invalidates it, and a caption repaints when
-                // its text changes. Of the persistent shell, only the two
-                // navigation entries that changed state are out of date.
+                let from = settings::main_id((previous.active - NAV) as usize);
+                let to = settings::main_id(self.page);
+                if from != to {
+                    InvalidateRect(self.field(from), null(), 0);
+                    InvalidateRect(self.field(to), null(), 0);
+                }
                 for id in [previous.active, active] {
-                    InvalidateRect(self.field(id), null(), 0);
+                    let tab = if id == NAV + 6 { NAV + 4 } else { id };
+                    if settings::is_tab(tab) {
+                        InvalidateRect(self.field(tab), null(), 0);
+                    }
                 }
             }
             if IsWindowVisible(self.hwnd) != 0 {
@@ -1204,10 +1230,10 @@ impl App {
             let host = page::create(
                 self.hwnd,
                 design::rect(
-                    self.scale(248),
-                    self.scale(124),
-                    client.right - self.scale(276),
-                    client.bottom - self.scale(220),
+                    self.scale(settings::page_left()),
+                    self.scale(settings::page_top()),
+                    client.right - self.scale(settings::page_left() + 28),
+                    client.bottom - self.scale(settings::page_top() + settings::FOOTER),
                 ),
             );
             // Everything inside the page lies on its card.
@@ -1221,17 +1247,16 @@ impl App {
         unsafe {
             match self.page {
                 0 => {
-                    self.home_clock_controls(width);
                     let mut bounds: RECT = std::mem::zeroed();
                     GetClientRect(self.page_host, &mut bounds);
                     InflateRect(&mut bounds, -self.scale(8), -self.scale(8));
-                    bounds.top += self.scale(104);
-                    // The calendar keeps the flyout's proportions. Center
-                    // that surface in a wider settings viewport.
-                    let width = (bounds.right - bounds.left)
-                        .min((bounds.bottom - bounds.top) * popup::WIDTH / popup::HEIGHT);
-                    bounds.left += (bounds.right - bounds.left - width) / 2;
+                    let home = dashboard::Layout::home();
+                    let available = bounds.right - bounds.left;
+                    let height = (bounds.bottom - bounds.top).max(self.scale(home.height * 9 / 10));
+                    let width = available.min(height * home.max_home_width() / home.height);
+                    bounds.left += (available - width) / 2;
                     bounds.right = bounds.left + width;
+                    bounds.bottom = bounds.top + height.min(width * home.height / home.width);
                     let view = dashboard::create(self.page_host, bounds, self.dark(), false);
                     self.children.push(view);
                     self.fields.insert(dashboard::ID, view);
@@ -1242,6 +1267,7 @@ impl App {
                     }
                 }
                 1 => self.clock_settings(c, width),
+                settings::PANEL => self.panel_settings(c, width),
                 10 => self.weather_format_settings(c, width),
                 11 => self.compatibility_settings(width),
                 12 => self.proxy_settings(c, width),
@@ -1271,7 +1297,9 @@ impl App {
                 }
                 _ => {}
             }
-            if (1..8).contains(&self.page) || matches!(self.page, 10..=13) {
+            if (self.page == 0 && interface::stacked())
+                || matches!(self.page, 1..=7 | 10..=settings::PANEL)
+            {
                 page::finish(self.page_host);
             }
         }
@@ -1335,10 +1363,13 @@ impl App {
             let draft = self.draft.clone();
             self.build_page(
                 &draft,
-                client.right * 96 / layout_dpi as i32 - 56,
+                client.right * 96 / layout_dpi as i32 - 56 + 248 - settings::page_left(),
                 client.bottom * 96 / layout_dpi as i32,
             );
             let window = self.page_host;
+            if matches!(self.page, settings::PANEL | appearance_settings::PAGE) {
+                self.prewarm_canvas();
+            }
             (self.page, self.page_host) = shown;
             self.settings_cache.push(settings::CachedPage {
                 key,
@@ -1364,10 +1395,6 @@ impl App {
                     c.clock.time_format = pattern;
                     c.clock.show_seconds = false;
                 }
-                c.clock.show_lunar = self.checked(204);
-                c.clock.show_almanac = self.checked(220);
-                c.clock.volume_scroll = self.checked(settings::VOLUME_SCROLL);
-                c.clock.volume_mute = self.checked(settings::VOLUME_MUTE);
                 c.clock.compact_two_lines = self.selected(settings::COMPACT_LAYOUT) == 1;
                 c.clock.width = if self.text(207).trim().is_empty() {
                     0
@@ -1376,15 +1403,20 @@ impl App {
                         .parse()
                         .map_err(|_| "宽度留空自动，或填写 80–600")?
                 };
+            }
+            settings::PANEL => {
+                self.collect_panel(&mut c);
+            }
+            10 => c.clock.weather_format = self.text(settings::WEATHER_FORMAT),
+            12 => c.proxy = self.collect_proxy()?,
+            2 => {
+                c.clock.volume_scroll = self.checked(settings::VOLUME_SCROLL);
+                c.clock.volume_mute = self.checked(settings::VOLUME_MUTE);
                 c.clock.click_action = if self.selected(208) == 0 {
                     ClickAction::CalendarWeather
                 } else {
                     ClickAction::SystemCalendar
                 };
-            }
-            10 => c.clock.weather_format = self.text(settings::WEATHER_FORMAT),
-            12 => c.proxy = self.collect_proxy()?,
-            2 => {
                 c.tray.scope = match self.selected(301) {
                     0 => MonitorScope::All,
                     1 => MonitorScope::Primary,
@@ -1397,7 +1429,6 @@ impl App {
                     c.tray.enabled = copy_icons;
                     c.tray.show_icons = copy_icons;
                 }
-                c.tray.qq_popup_compatibility = self.checked(309);
                 let selected = (0..self.monitor_rows.len())
                     .map(|i| unsafe { SendMessageW(self.field(305), LB_GETSEL, i, 0) > 0 })
                     .collect::<Vec<_>>();
@@ -1416,11 +1447,6 @@ impl App {
                 c.weather.qweather_host = self.text(416).trim().into();
             }
             4 => {
-                c.appearance = match self.selected(501) {
-                    0 => Appearance::System,
-                    1 => Appearance::Light,
-                    _ => Appearance::Dark,
-                };
                 c.start_with_windows = self.checked(502);
                 c.language = match self.selected(settings::LANGUAGE) {
                     1 => Language::ZhCn,
@@ -1437,7 +1463,6 @@ impl App {
                 };
             }
             5 => {
-                c.updates.repository = self.text(601).trim().into();
                 c.updates.include_prerelease = self.checked(602);
                 c.updates.check_on_startup = self.checked(603);
             }
@@ -1486,12 +1511,25 @@ impl App {
         self.draft = c;
         Ok(())
     }
+    fn draft_matches_saved(&self) -> bool {
+        serde_json::to_value(&self.draft).ok() == serde_json::to_value(&self.saved).ok()
+    }
+    unsafe fn sync_draft_actions(&self, invalid: bool) {
+        let show =
+            !matches!(self.page, 0 | 6 | 8 | 9 | 11) && (invalid || !self.draft_matches_saved());
+        unsafe {
+            for id in [SAVE, settings::DISCARD] {
+                let button = self.field(id);
+                if (GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show {
+                    ShowWindow(button, if show { SW_SHOWNA } else { SW_HIDE });
+                }
+            }
+        }
+    }
     unsafe fn finish_settings(&mut self, exiting: bool) -> bool {
         unsafe {
             let collected = self.collect_page();
-            if collected.is_ok()
-                && serde_json::to_value(&self.draft).ok() == serde_json::to_value(&self.saved).ok()
-            {
+            if collected.is_ok() && self.draft_matches_saved() {
                 return true;
             }
             let choice = MessageBoxW(
@@ -1524,15 +1562,9 @@ impl App {
     fn monitor_summary(&self) -> String {
         let result = monitors::resolve(&self.draft.tray, &self.monitor_snapshot);
         let mut text = if i18n::english() {
-            format!(
-                "{} displays matched. Selections use device identities, independent of DISPLAY numbers.",
-                result.devices.len()
-            )
+            format!("{} displays selected", result.devices.len())
         } else {
-            format!(
-                "当前范围匹配 {} 个桌面区域。选择按设备保存，不受 DISPLAY 编号变化影响。",
-                result.devices.len()
-            )
+            format!("已选 {} 个显示器", result.devices.len())
         };
         if !result.pending.is_empty() {
             text.push_str(&if i18n::english() {
@@ -1581,6 +1613,12 @@ impl App {
         }
     }
     unsafe fn save(&mut self) -> Result<(), String> {
+        unsafe { self.save_with_startup(startup::set_enabled) }
+    }
+    unsafe fn save_with_startup(
+        &mut self,
+        mut set_startup: impl FnMut(bool) -> Result<(), String>,
+    ) -> Result<(), String> {
         unsafe {
             self.collect_page()?;
             self.draft.validate()?;
@@ -1589,11 +1627,12 @@ impl App {
             if self.draft.start_with_windows
                 || old.start_with_windows != self.draft.start_with_windows
             {
-                startup::set_enabled(self.draft.start_with_windows)?;
+                set_startup(self.draft.start_with_windows)?;
             }
             if let Err(error) = config::save(&config::data_dir().join("config.json"), &self.draft) {
                 if old.start_with_windows != self.draft.start_with_windows {
-                    let _ = startup::set_enabled(old.start_with_windows);
+                    set_startup(old.start_with_windows)
+                        .map_err(|rollback| format!("{error}；恢复开机启动设置失败：{rollback}"))?;
                 }
                 return Err(error);
             }
@@ -1607,7 +1646,6 @@ impl App {
             {
                 self.location.message = "位置已保存，将使用所选城市更新天气。\r\n需要调整时，可重新搜索城市或获取当地位置。".into();
             }
-            self.popup_router.configure(&self.saved.tray, self.hwnd);
             self.status = match self
                 .taskbar
                 .as_ref()
@@ -1637,12 +1675,16 @@ impl App {
         }
     }
     fn clock_weather(&self) -> Option<&weather::WeatherResult> {
+        self.weather_for(&self.saved)
+    }
+
+    fn weather_for(&self, config: &Config) -> Option<&weather::WeatherResult> {
         self.weather.as_ref().filter(|result| {
-            self.saved.weather.enabled
+            config.weather.enabled
                 && result.weather.as_ref().is_none_or(|w| {
-                    w.city == self.saved.weather.city
-                        && w.latitude == self.saved.weather.latitude
-                        && w.longitude == self.saved.weather.longitude
+                    w.city == config.weather.city
+                        && w.latitude == config.weather.latitude
+                        && w.longitude == config.weather.longitude
                 })
         })
     }
@@ -1689,7 +1731,7 @@ impl App {
         if self.desktop_clock_error.is_some() {
             "独立时钟显示失败，请在时钟设置中查看详情。"
         } else if self.desktop_clocks.is_empty() {
-            "所选屏幕当前不可用，可在多屏托盘设置中更改显示范围。"
+            "所选屏幕当前不可用，可在交互与多屏中更改显示范围。"
         } else {
             "独立时钟显示在所选屏幕的任务栏上方，点击可打开 LiteTray 日历。"
         }
@@ -1700,7 +1742,13 @@ impl App {
         let _timing = navigation_timing::scope(navigation_timing::Phase::UpdateViews);
         unsafe {
             agenda::tick(self.field(agenda::ID));
+            if matches!(self.page, settings::PANEL | appearance_settings::PAGE) {
+                self.update_canvas();
+            }
             self.update_clock_samples();
+            if matches!(self.page, 1 | 7 | 10) && IsWindowVisible(self.hwnd) != 0 {
+                InvalidateRect(self.field(widgets::PREVIEW), null(), 0);
+            }
             self.sync_desktop_clocks();
             let weather = self.clock_weather();
             if self.page == 0 {
@@ -1768,12 +1816,7 @@ impl App {
                 }
             }
             for &panel in &self.panel_cache {
-                dashboard::update(
-                    GetDlgItem(panel, dashboard::ID as i32),
-                    &self.saved,
-                    &self.weather,
-                    self.weather_busy,
-                );
+                self.update_panel(GetDlgItem(panel, dashboard::ID as i32));
             }
         }
     }
@@ -1865,6 +1908,7 @@ impl App {
                     Event::ProxyTest(serial, proxy, result) => {
                         self.receive_proxy_test(serial, proxy, result)
                     }
+                    Event::History(month, data) => self.receive_history(month, data),
                     Event::Holidays(year, result) => {
                         self.holiday_active = None;
                         self.holidays.borrow_mut().apply(year, result);
@@ -2024,7 +2068,10 @@ impl App {
             for (dest, src) in data.szTip.iter_mut().zip(tip) {
                 *dest = src;
             }
-            Shell_NotifyIconW(NIM_ADD, &data);
+            if Shell_NotifyIconW(NIM_ADD, &data) == 0 && Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
+                TRAY_READD.with(|pending| pending.set(true));
+                SetTimer(self.hwnd, 2, 2000, None);
+            }
         }
     }
     unsafe fn remove_tray(&self) {
@@ -2073,6 +2120,25 @@ impl App {
             PostMessageW(self.hwnd, WM_NULL, 0, 0);
         }
     }
+    unsafe fn update_panel(&self, view: HWND) {
+        // The layout editor can preview its two calendar switches. Match the
+        // current weather to the city for which it was actually fetched.
+        let clock = if self.page == settings::PANEL {
+            &self.draft.clock
+        } else {
+            &self.saved.clock
+        };
+        unsafe {
+            dashboard::update_with_calendar(
+                view,
+                &self.saved,
+                &self.weather,
+                self.weather_busy,
+                clock.show_lunar,
+                clock.show_almanac,
+            )
+        }
+    }
     unsafe fn show_panel(&mut self) {
         unsafe {
             // Prefer the actual tray icon bounds for keyboard activation too.
@@ -2093,18 +2159,21 @@ impl App {
                     bottom: point.y.saturating_add(1),
                 };
             }
-            self.show_panel_at(popup::Rect {
-                left: rect.left,
-                top: rect.top,
-                right: rect.right,
-                bottom: rect.bottom,
-            });
+            self.show_panel_at(
+                popup::Rect {
+                    left: rect.left,
+                    top: rect.top,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                },
+                PanelOrigin::Other,
+            );
         }
     }
-    unsafe fn show_panel_at(&mut self, anchor: popup::Rect) {
+    unsafe fn show_panel_at(&mut self, anchor: popup::Rect, origin: PanelOrigin) {
         unsafe {
             let started = Instant::now();
-            let Some(hwnd) = self.prepare_panel_at(anchor) else {
+            let Some(hwnd) = self.prepare_panel_at(anchor, origin) else {
                 return;
             };
             if IsWindowVisible(hwnd) != 0 {
@@ -2112,8 +2181,9 @@ impl App {
                 return;
             }
             let view = GetDlgItem(hwnd, dashboard::ID as i32);
-            dashboard::update(view, &self.saved, &self.weather, self.weather_busy);
+            self.update_panel(view);
             panel::open(hwnd, anchor, true);
+            PostMessageW(self.hwnd, history::REQUEST, 0, 0);
             self.schedule_tick();
             // Integer window property is inspectable without disk I/O on the click path.
             SetPropW(
@@ -2123,7 +2193,11 @@ impl App {
             );
         }
     }
-    unsafe fn prepare_panel_at(&mut self, anchor: popup::Rect) -> Option<HWND> {
+    unsafe fn prepare_panel_at(
+        &mut self,
+        anchor: popup::Rect,
+        origin: PanelOrigin,
+    ) -> Option<HWND> {
         unsafe {
             if anchor.validate().is_err() {
                 return None;
@@ -2140,6 +2214,22 @@ impl App {
             if GetMonitorInfoW(monitor, &mut info) == 0 {
                 return None;
             }
+            let work = popup::Rect {
+                left: info.rcWork.left,
+                top: info.rcWork.top,
+                right: info.rcWork.right,
+                bottom: info.rcWork.bottom,
+            };
+            let place = |dpi, geo: dashboard::Layout| {
+                popup::place_sized_aligned(
+                    anchor,
+                    work,
+                    dpi,
+                    geo.width + 2,
+                    geo.height + 2,
+                    matches!(origin, PanelOrigin::TaskbarClock),
+                )
+            };
             if let Some(&panel) = self.panel_cache.iter().find(|&&p| {
                 IsWindow(p) != 0
                     && !panel::detached(p)
@@ -2148,17 +2238,14 @@ impl App {
                 if self.panel != panel {
                     self.hide_panel();
                 }
-                let work = popup::Rect {
-                    left: info.rcWork.left,
-                    top: info.rcWork.top,
-                    right: info.rcWork.right,
-                    bottom: info.rcWork.bottom,
+                let geo = if dashboard::editing(GetDlgItem(panel, dashboard::ID as i32)) {
+                    dashboard::Layout::editor()
+                } else {
+                    dashboard::Layout::current()
                 };
-                if let Ok(position) = popup::place(
-                    anchor,
-                    work,
-                    interface::layout_dpi(GetDpiForWindow(panel).max(96)),
-                ) {
+                if let Ok(position) =
+                    place(interface::layout_dpi(GetDpiForWindow(panel).max(96)), geo)
+                {
                     SetWindowPos(
                         panel,
                         null_mut(),
@@ -2182,7 +2269,7 @@ impl App {
                 anchor.top,
                 1,
                 1,
-                self.hwnd,
+                null_mut(),
                 null_mut(),
                 GetModuleHandleW(null()),
                 null(),
@@ -2191,29 +2278,23 @@ impl App {
                 self.set_status("无法创建日历天气面板");
                 return None;
             }
+            if !panel::init(hwnd, self.hwnd, anchor) {
+                DestroyWindow(hwnd);
+                self.set_status("无法连接日历天气面板");
+                return None;
+            }
             self.panel = hwnd;
             self.panel_cache.push(hwnd);
-            panel::init(hwnd, anchor);
             // Derive scale from the popup's actual monitor. Settings can be on
             // a completely different display with a different effective DPI.
             let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
-            let work = popup::Rect {
-                left: info.rcWork.left,
-                top: info.rcWork.top,
-                right: info.rcWork.right,
-                bottom: info.rcWork.bottom,
-            };
-            let placement = match popup::place(anchor, work, dpi as u32) {
+            let placement = match place(dpi as u32, dashboard::Layout::current()) {
                 Ok(p) => p,
                 Err(e) => {
                     self.clear_attached_panels();
                     self.set_status(e);
                     return None;
                 }
-            };
-            let scale = |value: i32| {
-                (i64::from(value) * i64::from(dpi) * i64::from(placement.scale_percent) / 9600)
-                    .max(1) as i32
             };
             let width = placement.rect.right - placement.rect.left;
             let height = placement.rect.bottom - placement.rect.top;
@@ -2228,20 +2309,71 @@ impl App {
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            let view = dashboard::create(
-                hwnd,
-                design::rect(0, 0, scale(popup::WIDTH), scale(popup::HEIGHT)),
-                self.dark(),
-                true,
-            );
+            let mut client: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut client);
+            let view = dashboard::create(hwnd, client, self.dark(), true);
             dashboard::bind_store(view, self.organizer.clone());
             dashboard::bind_holidays(view, self.holidays.clone());
+            dashboard::bind_history(view, self.history.clone());
             app_icon::apply(hwnd, GetDpiForWindow(hwnd).max(96));
             interface::apply_window(hwnd, self.build, self.dark(), true);
-            dashboard::update(view, &self.saved, &self.weather, self.weather_busy);
+            self.update_panel(view);
             Some(hwnd)
         }
     }
+    unsafe fn settings_input(&mut self, id: u16, notification: u32) {
+        unsafe {
+            match self.page {
+                settings::PANEL if id == panel_settings::LAYOUT => {
+                    self.edit_panel(id);
+                    self.sync_draft_actions(false);
+                }
+                appearance_settings::PAGE => {
+                    self.interface_input_changed(false);
+                    self.sync_draft_actions(false);
+                }
+                10 if notification == CBN_SELCHANGE => {
+                    self.choose_weather_format(id);
+                    self.sync_draft_actions(false);
+                }
+                3 if id == weather_location::QUERY => {
+                    self.location.query = self.text(id);
+                }
+                3 if id == weather_location::CHOICE => self.choose_location(),
+                // Service selection and the password box do not belong to Config.
+                3 if id == 410 => {
+                    set_text(self.field(411), "");
+                    self.show_weather_credentials(true);
+                    page::finish(self.page_host);
+                }
+                3 if id == 404 => self.update_provider_actions(),
+                3 if matches!(id, 405 | 411) => {}
+                _ => {
+                    if self.page == 1 && matches!(id, settings::TOP_TOKEN | settings::BOTTOM_TOKEN)
+                    {
+                        self.insert_clock_field(id);
+                    }
+                    if self.page == proxy_settings::PAGE {
+                        self.proxy_input_changed();
+                    }
+                    let result = self.collect_page();
+                    self.sync_draft_actions(result.is_err());
+                    match self.page {
+                        1 | 7 | 10 if result.is_ok() => self.refresh_kept_page(),
+                        2 => match result {
+                            Ok(()) => {
+                                self.sync_monitor_list();
+                                page::finish(self.page_host);
+                            }
+                            Err(error) => self.set_status(error),
+                        },
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
     unsafe fn command(&mut self, id: u16) -> bool {
         unsafe {
             if (CAPTION..CAPTION + 3).contains(&id) {
@@ -2254,6 +2386,12 @@ impl App {
                 PostMessageW(self.hwnd, WM_SYSCOMMAND, command as usize, 0);
                 return false;
             }
+            if id >= settings::GROUP && settings::main_icon(id).is_some() {
+                if settings::main_id(self.page) == id && self.page != 6 {
+                    return false;
+                }
+                return self.command(NAV + id - settings::GROUP);
+            }
             if (NAV..NAV + PAGES.len() as u16).contains(&id) {
                 if self.page == (id - NAV) as usize {
                     return false;
@@ -2263,21 +2401,64 @@ impl App {
                     return false;
                 }
                 self.page = (id - NAV) as usize;
+                self.status.clear();
+                self.taskbar_status = None;
                 self.render();
                 return false;
             }
             match id {
+                204 | 220 | panel_settings::CHECK..=panel_settings::RESET
+                    if self.page == settings::PANEL =>
+                {
+                    self.edit_panel(id);
+                    return false;
+                }
+                settings::CREDENTIALS if self.page == 3 => {
+                    let expanded =
+                        GetWindowLongW(self.field(410), GWL_STYLE) as u32 & WS_VISIBLE != 0;
+                    self.show_weather_credentials(!expanded);
+                    page::finish(self.page_host);
+                    return false;
+                }
+                settings::FORMAT_HELP if self.page == 1 => {
+                    let show = !self.format_help_visible();
+                    self.show_format_help(show);
+                    return false;
+                }
                 appearance_settings::PREVIEW => {
+                    if let Err(error) = self.collect_page() {
+                        self.set_status(error);
+                        return false;
+                    }
                     self.apply_interface_preview();
                     self.show_panel();
                     return false;
                 }
                 appearance_settings::RESET if self.page == appearance_settings::PAGE => {
-                    self.draft.interface = config::InterfaceConfig::default();
+                    self.draft.interface = config::InterfaceConfig {
+                        panel_content: self.draft.interface.panel_content,
+                        calendar_layout: self.draft.interface.calendar_layout,
+                        ..Default::default()
+                    };
                     self.draft.appearance = Appearance::System;
                     // Applying the preview may collect the page again.
                     self.show_interface_draft();
                     self.apply_interface_preview();
+                    return false;
+                }
+                appearance_settings::STANDARD | appearance_settings::CODE
+                    if self.page == appearance_settings::PAGE =>
+                {
+                    if let Err(error) = self.collect_page() {
+                        self.set_status(error);
+                    } else {
+                        self.draft.interface.skin = if id == appearance_settings::CODE {
+                            config::Skin::Code
+                        } else {
+                            config::Skin::Standard
+                        };
+                        PostMessageW(self.hwnd, WM_APPLY_INTERFACE, 0, 0);
+                    }
                     return false;
                 }
                 id if (appearance_settings::FIRST_STYLE..appearance_settings::FIRST_STYLE + 3)
@@ -2296,6 +2477,7 @@ impl App {
                 proxy_settings::TEST if self.page == proxy_settings::PAGE => {
                     self.start_proxy_test();
                 }
+                settings::HOME_CLOCK_SETTINGS if self.page == 0 => return self.command(NAV + 1),
                 settings::HOME_CLOCK_ACTION if self.page == 0 => {
                     let state = self
                         .taskbar
@@ -2303,9 +2485,6 @@ impl App {
                         .map(|service| service.snapshot().status);
                     match settings::home_clock_action(self.clock_enabled(), state) {
                         settings::HomeClockAction::Enable => self.enable_home_clock(),
-                        settings::HomeClockAction::Restore => {
-                            self.command(213);
-                        }
                         settings::HomeClockAction::RetryRestore => {
                             self.command(213);
                             // Tray replication may keep the service enabled;
@@ -2318,11 +2497,8 @@ impl App {
                             self.update_views();
                             self.schedule_tick();
                         }
-                        settings::HomeClockAction::Wait => {}
+                        settings::HomeClockAction::Wait | settings::HomeClockAction::Hidden => {}
                     }
-                }
-                settings::HOME_CLOCK_SETTINGS if self.page == 0 => {
-                    self.command(NAV + 1);
                 }
                 compatibility::CHECK if self.page == compatibility::PAGE => {
                     self.start_compatibility_check();
@@ -2367,12 +2543,8 @@ impl App {
                     self.draft.clock.width = 0;
                     self.draft.clock.show_seconds = false;
                     self.draft.clock.time_format = "HH:mm".into();
-                    self.draft.clock.date_format = if id == settings::PRESET + 3 {
-                        "yyyymmdd"
-                    } else {
-                        "yyyy/MM/dd"
-                    }
-                    .into();
+                    self.draft.clock.date_format =
+                        settings::preset_date((id - settings::PRESET) as usize).into();
                     self.draft.clock.font_family = design::font_face();
                     self.draft.clock.font_size = 12;
                     self.draft.clock.top_color.clear();
@@ -2453,10 +2625,6 @@ impl App {
                     self.update_views();
                     self.schedule_tick();
                 }
-                42 => {
-                    self.page = 1;
-                    self.render();
-                }
                 805 => {
                     self.draft.clock.top_color.clear();
                     self.draft.clock.bottom_color.clear();
@@ -2469,6 +2637,21 @@ impl App {
                 }
                 307 => {
                     self.refresh_displays();
+                }
+                settings::DISCARD => {
+                    if self.collect_page().is_ok() && self.draft_matches_saved() {
+                        self.set_status(tr("设置已是最新"));
+                    } else if MessageBoxW(
+                        self.hwnd,
+                        wide(tr("放弃所有页面尚未保存的设置？")).as_ptr(),
+                        wide("LiteTray").as_ptr(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+                    ) == IDYES
+                    {
+                        self.status = tr("已恢复已保存的设置").into();
+                        self.discard_settings_draft();
+                    }
+                    return false;
                 }
                 SAVE => {
                     if self.page == 0 {
@@ -2540,33 +2723,34 @@ impl App {
                         self.set_status(e);
                         return false;
                     }
-                    let selected = SendMessageW(self.field(404), LB_GETCURSEL, 0, 0);
-                    let len = self.draft.weather.providers.len();
-                    match id {
+                    let row = SendMessageW(self.field(404), LB_GETCURSEL, 0, 0) as usize;
+                    let count = self.draft.weather.providers.len();
+                    let next = match id {
                         406 => {
-                            let provider = Provider::ALL[self.selected(405).min(4)];
-                            if !self.draft.weather.providers.contains(&provider) {
-                                self.draft.weather.providers.push(provider);
-                            }
+                            let candidate = self.available_providers().nth(self.selected(405));
+                            let Some(provider) = candidate else {
+                                return false;
+                            };
+                            self.draft.weather.providers.push(provider);
+                            count
                         }
-                        407 if selected >= 0 && (selected as usize) < len => {
-                            self.draft.weather.providers.remove(selected as usize);
+                        407 if row < count && (count > 1 || !self.draft.weather.enabled) => {
+                            self.draft.weather.providers.remove(row);
+                            row
                         }
-                        408 if selected > 0 && (selected as usize) < len => {
-                            self.draft
-                                .weather
-                                .providers
-                                .swap(selected as usize, selected as usize - 1);
+                        408 if row > 0 && row < count => {
+                            self.draft.weather.providers.swap(row, row - 1);
+                            row - 1
                         }
-                        409 if selected >= 0 && (selected as usize) + 1 < len => {
-                            self.draft
-                                .weather
-                                .providers
-                                .swap(selected as usize, selected as usize + 1);
+                        409 if row < count.saturating_sub(1) => {
+                            self.draft.weather.providers.swap(row, row + 1);
+                            row + 1
                         }
-                        _ => {}
-                    }
-                    self.render();
+                        _ => return false,
+                    };
+                    // Only the lists change. Keep any unsaved service key in its edit box.
+                    self.refresh_providers(next);
+                    self.sync_draft_actions(false);
                 }
                 412 | 413 => {
                     let (target, field) = (
@@ -2633,6 +2817,10 @@ impl App {
                 }
                 607 => open_target("https://github.com/Lianzy-Baimiao/LiteTray"),
                 701 => {
+                    if let Err(error) = self.collect_page() {
+                        self.set_status(error);
+                        return false;
+                    }
                     let result = choose_migration_file(self.hwnd).and_then(|path| {
                         let Some(path) = path else { return Ok(None) };
                         let bytes = migration::read_bytes(&path)?;
@@ -2644,6 +2832,7 @@ impl App {
                     self.receive();
                     match result {
                         Ok(Some((bytes, report))) => {
+                            self.page = 6;
                             self.migration_source = Some(bytes);
                             self.migration = Some(report);
                             self.status = "迁移预览已生成，请核对近似转换和需确认项目".into();
@@ -2660,6 +2849,7 @@ impl App {
                         match migration::preview(bytes, &self.draft) {
                             Ok(report) => {
                                 self.draft = report.candidate.clone();
+                                self.page = 1;
                                 self.migration = Some(report);
                                 self.status = "转换结果已采用到草稿；核对后点击“保存设置”".into();
                                 self.render();
@@ -2861,8 +3051,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 let _ = preview.heartbeat();
             }
         }
-        if msg == taskbar_clock::WM_ACTIVATED {
-            CLOCK_RETRY.with(|pending| pending.set(Some(Instant::now() + Duration::from_secs(2))));
+        if matches!(msg, taskbar_clock::WM_ACTIVATED | WM_CLOCK_ACTIVATED) {
             SetTimer(hwnd, 3, 16, None);
         }
         if let Some(result) = paint_message(hwnd, msg, w, l) {
@@ -2902,11 +3091,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             };
             let app = state.as_mut()?;
             if msg == app.taskbar_created {
-                app.add_tray();
                 TRAY_READD.with(|pending| pending.set(false));
+                app.add_tray();
                 return Some(0);
             }
             match msg {
+                history::REQUEST => {
+                    app.request_history();
+                    Some(0)
+                }
                 holiday_data::REQUEST => {
                     if let Some(month) = chrono::NaiveDate::from_ymd_opt(w as i32, l as u32, 1) {
                         app.request_holidays(month);
@@ -2919,17 +3112,27 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     app.schedule_tick();
                     Some(0)
                 }
-                taskbar_clock::WM_ACTIVATED | WM_TIMER
-                    if msg == taskbar_clock::WM_ACTIVATED || w == 3 =>
+                taskbar_clock::WM_ACTIVATED | WM_CLOCK_ACTIVATED | WM_TIMER
+                    if msg != WM_TIMER || w == 3 =>
                 {
-                    if let Some(event) = app.taskbar.as_ref().and_then(|t| t.take_activation()) {
-                        CLOCK_RETRY.with(|pending| pending.set(None));
-                        app.show_panel_at(event.anchor);
+                    // A modal borrow can defer several posted activations to
+                    // one timer tick. Drain all of them before retiring it.
+                    while let Some(event) = app.taskbar.as_ref().and_then(|t| t.take_activation()) {
+                        app.show_panel_at(event.anchor, PanelOrigin::TaskbarClock);
                     }
-                    if CLOCK_RETRY
-                        .with(|pending| pending.get().is_none_or(|end| Instant::now() >= end))
-                    {
-                        CLOCK_RETRY.with(|pending| pending.set(None));
+                    while let Some(event) = app.pending_activation.pop_front() {
+                        if app
+                            .preview
+                            .as_ref()
+                            .is_some_and(|p| p.owns_activation(&event))
+                        {
+                            app.show_panel_at(event.anchor, PanelOrigin::Other);
+                        }
+                    }
+                    let busy = app.taskbar.as_ref().is_some_and(|service| {
+                        service.snapshot().status == litetray::taskbar_service::Status::Busy
+                    });
+                    if !busy {
                         KillTimer(hwnd, 3);
                     }
                     Some(0)
@@ -2944,13 +3147,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 }
                 desktop_clock::ACTIVATE => {
                     if let Some(anchor) = app.desktop_clocks.anchor(w as HWND) {
-                        app.show_panel_at(anchor);
+                        app.show_panel_at(anchor, PanelOrigin::Other);
                     }
                     Some(0)
                 }
                 WM_COPYDATA => {
                     use litetray_adapter_protocol::activation::{EVENT_TAG, MAX_EVENT};
-                    if l == 0 || app.pending_activation.is_some() {
+                    if l == 0 {
                         return Some(0);
                     }
                     let copy =
@@ -2973,91 +3176,46 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     if PostMessageW(hwnd, WM_CLOCK_ACTIVATED, 0, 0) == 0 {
                         return Some(0);
                     }
-                    app.pending_activation = Some(event);
+                    app.pending_activation.push_back(event);
                     Some(1)
                 }
-                WM_CLOCK_ACTIVATED => {
-                    if let Some(event) = app.pending_activation.take()
-                        && app
-                            .preview
-                            .as_ref()
-                            .is_some_and(|p| p.owns_activation(&event))
-                    {
-                        app.show_panel_at(event.anchor);
-                    }
+                panel_settings::MOVE_MODULE if app.page == settings::PANEL => {
+                    app.drag_module(w as u16, l as u16);
+                    app.sync_draft_actions(false);
                     Some(0)
                 }
                 WM_COMMAND => {
                     let id = (w & 0xffff) as u16;
-                    if app.page == appearance_settings::PAGE
-                        && (w >> 16) as u32 == CBN_SELCHANGE
-                        && matches!(
-                            id,
-                            501 | appearance_settings::CORNERS
-                                | appearance_settings::FONT
-                                | appearance_settings::SIZE
-                        )
-                    {
-                        app.interface_input_changed(false);
-                        return Some(0);
-                    }
-                    if app.page == proxy_settings::PAGE
-                        && (((w >> 16) as u32 == CBN_SELCHANGE
-                            && matches!(id, proxy_settings::MODE | proxy_settings::PROTOCOL))
-                            || ((w >> 16) as u32 == EN_CHANGE
-                                && matches!(id, proxy_settings::HOST | proxy_settings::PORT)))
-                    {
-                        app.proxy_input_changed();
-                        return Some(0);
-                    }
-                    if app.page == 10
-                        && (w >> 16) as u32 == CBN_SELCHANGE
-                        && matches!(
-                            id,
-                            settings::WEATHER_PRESET
-                                | settings::WEATHER_FIELD
-                                | settings::WEATHER_PRECISION
-                        )
-                    {
-                        app.choose_weather_format(id);
-                        return Some(0);
-                    }
-                    if app.page == 3
-                        && id == weather_location::QUERY
-                        && (w >> 16) as u32 == EN_CHANGE
-                    {
-                        app.location.query = app.text(weather_location::QUERY);
-                        return Some(0);
-                    }
-                    if app.page == 3
-                        && id == weather_location::CHOICE
-                        && (w >> 16) as u32 == CBN_SELCHANGE
-                    {
-                        app.choose_location();
-                        return Some(0);
-                    }
-                    if matches!(app.page, 1 | 7 | 10)
-                        && matches!((w >> 16) as u32, EN_CHANGE | CBN_SELCHANGE)
-                    {
-                        if app.collect_page().is_ok() {
-                            widgets::update_preview(app.field(widgets::PREVIEW), &app.draft.clock);
-                            app.update_clock_samples();
-                            app.update_weather_sample();
-                        }
-                        return Some(0);
-                    }
-                    if app.page == 2 && (id == 301 || id == 305) && (w >> 16) == 1 {
-                        match app.collect_page() {
-                            Ok(()) => set_text(app.field(306), &app.monitor_summary()),
-                            Err(error) => app.set_status(error),
-                        }
-                        return Some(0);
-                    }
-                    if (w >> 16) == BN_CLICKED as usize {
+                    let notification = (w >> 16) as u32;
+                    let from_page = l != 0 && GetParent(l as HWND) == app.page_host;
+                    if from_page && matches!(notification, EN_CHANGE | CBN_SELCHANGE) {
+                        app.settings_input(id, notification);
+                    } else if notification == BN_CLICKED {
                         quit = app.command(id);
-                        if matches!(app.page, 1 | 7) && id == 204 && app.collect_page().is_ok() {
-                            widgets::update_preview(app.field(widgets::PREVIEW), &app.draft.clock);
-                            app.update_clock_samples();
+                        if from_page
+                            && matches!(app.page, 2..=5)
+                            && matches!(
+                                id,
+                                308 | 400
+                                    | 502
+                                    | 602
+                                    | 603
+                                    | settings::VOLUME_SCROLL
+                                    | settings::VOLUME_MUTE
+                            )
+                        {
+                            let invalid = app.collect_page().is_err();
+                            app.sync_draft_actions(invalid);
+                            if id == 400 {
+                                app.update_provider_actions();
+                            }
+                        } else if from_page
+                            && matches!(app.page, settings::PANEL | appearance_settings::PAGE)
+                        {
+                            app.sync_draft_actions(false);
+                        } else if from_page && matches!(id, 212 | 213 | 812 | 813) {
+                            let invalid = app.collect_page().is_err();
+                            app.sync_draft_actions(invalid);
                         }
                     }
                     Some(0)
@@ -3077,6 +3235,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         ) =>
                 {
                     app.interface_input_changed(true);
+                    app.sync_draft_actions(false);
                     Some(0)
                 }
                 WM_APPLY_INTERFACE => {
@@ -3284,15 +3443,17 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         // next invocation recreates it on the current monitor with fresh fonts.
         if msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE {
             ShowWindow(hwnd, SW_HIDE);
-            SetTimer(GetWindow(hwnd, GW_OWNER), 2, 500, None);
+            SetTimer(panel::host(hwnd), 2, 500, None);
             return 0;
         }
         if let Some(result) = paint_message(hwnd, msg, w, l) {
             return result;
         }
         if msg == WM_COMMAND {
-            let main = GetWindow(hwnd, GW_OWNER);
-            PostMessageW(main, WM_COMMAND, w, l);
+            let main = panel::host(hwnd);
+            if main != hwnd {
+                PostMessageW(main, WM_COMMAND, w, l);
+            }
             return 0;
         }
         let handled = STATE.with(|state| {
@@ -3366,22 +3527,29 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                 if !GetPropW(hwnd, wide("LiteTray.SettingsSurface").as_ptr()).is_null() {
                     let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
                     let s = |n: i32| n * dpi / 96;
-                    design::fill(dc, design::rect(s(232), 0, s(1), r.bottom), t.border);
-                    // Glass is one sheet: no card sets the content apart.
+                    let left = s(settings::page_left());
+                    let top = s(settings::page_top());
                     if !interface::glass_active(hwnd) {
-                        design::card(
+                        design::rounded(
                             dc,
-                            design::rect(s(247), s(123), r.right - s(274), r.bottom - s(218)),
+                            design::rect(
+                                left - 1,
+                                top - 1,
+                                r.right - left - s(28) + 2,
+                                r.bottom - top - s(settings::FOOTER) + 2,
+                            ),
                             t.surface,
-                            t.border,
-                            s(16),
+                            if interface::code() || t.high_contrast {
+                                t.border
+                            } else {
+                                t.surface
+                            },
+                            s(18),
                         );
                     }
-                    design::fill(
-                        dc,
-                        design::rect(s(248), r.bottom - s(84), r.right - s(276), s(1)),
-                        t.border,
-                    );
+                    if interface::code() && !t.high_contrast {
+                        design::fill(dc, design::rect(left, top - 1, s(65), s(2)), t.warm());
+                    }
                     let mut child = GetWindow(hwnd, GW_CHILD);
                     while !child.is_null() {
                         if !GetPropW(child, wide("LiteTray.Field").as_ptr()).is_null() {
@@ -3480,16 +3648,28 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     DeleteObject(font);
                     return Some(1);
                 }
+                if (p.active == NAV + settings::PANEL as u16
+                    || p.active == NAV + appearance_settings::PAGE as u16
+                        && item.CtlID == appearance_settings::PREVIEW as u32)
+                    && panel_settings::draw(item, p.dark)
+                {
+                    return Some(1);
+                }
                 if p.active == NAV + appearance_settings::PAGE as u16
                     && appearance_settings::draw_style_card(item, p.dark)
                 {
                     return Some(1);
                 }
-                let nav = (NAV as u32..NAV as u32 + PAGES.len() as u32).contains(&item.CtlID);
-                let selected = item.CtlID == p.active as u32
+                let id = item.CtlID as u16;
+                let icon = settings::main_icon(id);
+                let tab = settings::is_tab(id);
+                let nav = icon.is_some() || tab;
+                let selected = id == p.active
+                    || (p.active == NAV + 6 && id == NAV + 4)
+                    || id == settings::main_id((p.active - NAV) as usize)
                     || !GetPropW(item.hwndItem, wide("LiteTray.Selected").as_ptr()).is_null();
                 let primary = item.CtlID == SAVE as u32
-                    || item.CtlID == 42
+                    || id == settings::HOME_CLOCK_ACTION
                     || (matches!(
                         item.CtlID as u16,
                         compatibility::CHECK
@@ -3505,8 +3685,36 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     !GetPropW(item.hwndItem, wide("LiteTray.Surface").as_ptr()).is_null();
                 let base = if on_surface { t.surface } else { t.bg };
                 design::fill(item.hDC, item.rcItem, base);
-                let color = if primary {
+                if p.active == NAV + 1
+                    && settings::draw_preset(item, t, selected, hover, keyboard_focus)
+                {
+                    return Some(1);
+                }
+                if p.active == NAV + 4 && settings::draw_action(item, t, hover, keyboard_focus) {
+                    return Some(1);
+                }
+                let quiet = matches!(
+                    id,
+                    settings::DISCARD
+                        | settings::HOME_CLOCK_SETTINGS
+                        | settings::FORMAT_HELP
+                        | settings::OPEN_WEATHER_FORMAT
+                        | 805
+                ) || (p.active == NAV + settings::PANEL as u16
+                    && id == panel_settings::RESET)
+                    || (p.active == NAV + appearance_settings::PAGE as u16
+                        && id == appearance_settings::RESET);
+                let color = if primary && (pressed || hover) && !t.high_contrast {
+                    design::blend(t.accent, t.text, if pressed { 16 } else { 8 })
+                } else if primary {
                     t.accent
+                } else if (quiet || tab)
+                    && !pressed
+                    && !hover
+                    && !keyboard_focus
+                    && !t.high_contrast
+                {
+                    base
                 } else if selected || pressed || hover || nav && keyboard_focus {
                     t.tint
                 } else if nav {
@@ -3514,8 +3722,10 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                 } else {
                     t.control
                 };
-                if nav {
-                    design::rounded(item.hDC, item.rcItem, color, color, s(10));
+                if nav || quiet && !t.high_contrast {
+                    if color != base {
+                        design::rounded(item.hDC, item.rcItem, color, color, s(14));
+                    }
                 } else {
                     design::button_surface(
                         item.hDC,
@@ -3533,41 +3743,49 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     );
                 }
                 let mut rect = item.rcItem;
-                if nav {
-                    let icons: [&str; PAGES.len()] = [
-                        "\u{e787}", "\u{e823}", "\u{e7f4}", "\u{e753}", "\u{e713}", "\u{e946}",
-                        "\u{e8b5}", "\u{e790}", "\u{e8fd}", "\u{e916}", "\u{e753}", "\u{e73e}",
-                        "\u{e774}", "\u{e771}",
-                    ];
-                    let icon_font = make_font(s(17), 400, "Segoe MDL2 Assets");
-                    design::text(
+                if tab && selected {
+                    let length = s(32);
+                    design::rounded(
                         item.hDC,
-                        icons[(item.CtlID - NAV as u32) as usize],
-                        design::rect(s(17), 0, s(26), rect.bottom),
-                        icon_font,
-                        if selected || keyboard_focus {
-                            t.accent
-                        } else {
-                            t.muted
-                        },
-                        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                        design::rect((rect.right - length) / 2, rect.bottom - s(2), length, s(2)),
+                        t.accent,
+                        t.accent,
+                        s(2),
                     );
-                    DeleteObject(icon_font);
-                    rect.left += s(52);
-                    if selected {
-                        design::rounded(
-                            item.hDC,
-                            design::rect(s(1), s(9), s(3), rect.bottom - s(18)),
-                            t.accent,
-                            t.accent,
-                            s(3),
-                        );
+                }
+                if let Some(icon) = icon {
+                    let top = interface::top_navigation();
+                    let size = s(if top { 18 } else { 23 });
+                    let center_x = if top { s(21) } else { rect.right / 2 };
+                    let center_y = if top { rect.bottom / 2 } else { s(23) };
+                    let ink = if selected || keyboard_focus {
+                        t.accent
+                    } else if hover {
+                        t.text
+                    } else {
+                        t.muted
+                    };
+                    icons::draw(
+                        item.hDC,
+                        icon,
+                        design::rect(center_x - size / 2, center_y - size / 2, size, size),
+                        ink,
+                        color,
+                    );
+                    if top {
+                        rect.left += s(27);
+                    } else {
+                        rect.top += s(32);
                     }
                 }
                 let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as HFONT;
                 design::text(
                     item.hDC,
-                    &window_text(item.hwndItem),
+                    &if tab {
+                        settings::tab_label(id).to_owned()
+                    } else {
+                        window_text(item.hwndItem)
+                    },
                     rect,
                     font,
                     if item.itemState & ODS_DISABLED != 0 {
@@ -3576,14 +3794,14 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                         t.on_accent
                     } else if selected || nav && keyboard_focus {
                         t.accent
+                    } else if quiet && !hover && !keyboard_focus {
+                        t.muted
+                    } else if nav && !hover {
+                        design::blend(t.muted, t.text, 52)
                     } else {
                         t.text
                     },
-                    if nav {
-                        DT_LEFT | DT_VCENTER | DT_SINGLELINE
-                    } else {
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE
-                    },
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
                 );
                 // Navigation uses its fill and text color for keyboard focus.
                 // DrawFocusRect XORs a dotted outline, which becomes a colored

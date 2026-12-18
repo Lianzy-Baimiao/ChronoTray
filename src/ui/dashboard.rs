@@ -14,11 +14,17 @@ const FOCUS: u16 = 1104;
 const MANAGE: u16 = 1106;
 const EARLIER: u16 = 1107;
 const LATER: u16 = 1108;
+const WEATHER_SETTINGS: u16 = 1109;
 const FIRST_ENTRY: u16 = 1150;
 const SELECT_DAY: u32 = WM_APP + 80;
 const WIDTH: i32 = popup::WIDTH;
+#[cfg(test)]
 const HEIGHT: i32 = popup::HEIGHT;
+use config::PanelModule::*;
+pub(super) use panel_layout::Layout;
 struct View {
+    sample_layout: Option<Layout>,
+    home_bounds: RECT,
     calendar: calendar::Calendar,
     displayed: Option<calendar::Calendar>,
     today: NaiveDate,
@@ -30,6 +36,7 @@ struct View {
     enabled: bool,
     busy: bool,
     lunar: bool,
+    history: history::Catalog,
     almanac: bool,
     almanac_hover: almanac_tip::Hover,
     seconds: bool,
@@ -50,10 +57,203 @@ struct View {
     editor: HWND,
     editing: bool,
     tips: Option<icons::Tips>,
+    detail_tips: Option<icons::Tips>,
     holidays: Option<Rc<RefCell<holidays::Catalog>>>,
     holiday_revision: u64,
     holiday_days: Vec<Option<holidays::Day>>,
     holiday_status: String,
+}
+impl View {
+    fn new(dark: bool, flyout: bool) -> Self {
+        let today = Local::now().date_naive();
+        Self {
+            sample_layout: None,
+            home_bounds: RECT::default(),
+            calendar: calendar::Calendar::new(today),
+            displayed: None,
+            today,
+            days: vec![],
+            buttons: vec![],
+            weather: None,
+            forecast: Default::default(),
+            city: String::new(),
+            enabled: true,
+            busy: false,
+            lunar: true,
+            history: Default::default(),
+            almanac: true,
+            almanac_hover: Default::default(),
+            seconds: true,
+            flyout,
+            detached: false,
+            dark,
+            factor: 1.,
+            fonts: [null_mut(); 5],
+            store: None,
+            revision: u64::MAX,
+            lunar_labels: vec![],
+            solar_terms: vec![],
+            festivals: vec![],
+            markers: vec![],
+            entries: vec![],
+            entry_count: 0,
+            entry_offset: 0,
+            editor: null_mut(),
+            editing: false,
+            tips: None,
+            detail_tips: None,
+            holidays: None,
+            holiday_revision: u64::MAX,
+            holiday_days: vec![],
+            holiday_status: String::new(),
+        }
+    }
+    fn refresh_dates(&mut self) {
+        self.days = self.calendar.grid();
+        self.festivals = self
+            .days
+            .iter()
+            .map(|date| festivals::on_date(*date))
+            .collect();
+        self.solar_terms = self
+            .days
+            .iter()
+            .map(|date| solar_terms::on_date(*date))
+            .collect();
+        self.lunar_labels = self
+            .days
+            .iter()
+            .map(|date| {
+                lunar::for_date(*date)
+                    .map(|day| day.short)
+                    .unwrap_or_default()
+            })
+            .collect();
+    }
+    unsafe fn scaled_fonts(factor: f64) -> [HFONT; 5] {
+        let face = design::font_face();
+        [(14, 400), (12, 400), (19, 600), (44, 400), (15, 600)].map(|(size, weight)| unsafe {
+            make_font((f64::from(size) * factor).round() as i32, weight, &face)
+        })
+    }
+    fn geometry(&self) -> Layout {
+        if let Some(layout) = self.sample_layout {
+            layout
+        } else if self.editing {
+            Layout::editor()
+        } else if self.flyout {
+            Layout::current()
+        } else {
+            Layout::home().fit_home(self.home_bounds)
+        }
+    }
+}
+/// A read-only view bound to the preview button. Unlike a popup it has no
+/// editor, tooltips, weather requests, focus changes or per-day windows.
+pub(super) struct Preview {
+    view: View,
+    last_tick: i64,
+    history_revision: u64,
+}
+impl Preview {
+    pub fn new(app: &App) -> Self {
+        let mut view = View::new(app.dark(), true);
+        view.store = Some(app.organizer.clone());
+        view.history = app.history.clone();
+        view.holidays = Some(app.holidays.clone());
+        Self {
+            view,
+            last_tick: 0,
+            history_revision: 0,
+        }
+    }
+
+    pub fn sync(&mut self, app: &App) -> bool {
+        let v = &mut self.view;
+        let c = &app.draft;
+        let now = Local::now();
+        let today = now.date_naive();
+        let new_day = v.today != today || v.days.is_empty();
+        if new_day {
+            v.calendar = calendar::Calendar::new(today);
+            v.today = today;
+            v.refresh_dates();
+        }
+        let plans = new_day || v.revision != app.organizer.borrow().revision;
+        if plans {
+            refresh_agenda(v);
+        }
+        let holidays = app.holidays.borrow();
+        let dates = new_day || v.holiday_revision != holidays.revision;
+        if dates {
+            v.holiday_days = v.days.iter().map(|d| holidays.day(*d).cloned()).collect();
+            v.holiday_revision = holidays.revision;
+        }
+        let weather = app.weather_for(c);
+        let changed = v.weather.as_ref() != weather
+            || v.busy != app.weather_busy
+            || v.enabled != c.weather.enabled
+            || v.city != c.weather.city
+            || v.lunar != c.clock.show_lunar
+            || v.seconds != clock::needs_second_ticks(&c.clock);
+        if changed {
+            v.enabled = c.weather.enabled;
+            v.busy = app.weather_busy;
+            v.city.clone_from(&c.weather.city);
+            v.weather = weather.cloned();
+            v.lunar = c.clock.show_lunar;
+            v.seconds = clock::needs_second_ticks(&c.clock);
+        }
+        let hourly = v.forecast.sync(
+            v.weather.as_ref().and_then(|r| r.weather.as_ref()),
+            Utc::now(),
+        );
+        let tick = now.timestamp() / if v.seconds { 1 } else { 60 };
+        let clock_changed = self.last_tick != tick;
+        self.last_tick = tick;
+        let history = v.history.borrow().revision;
+        let history_changed = history != self.history_revision;
+        self.history_revision = history;
+        changed || hourly || plans || dates || clock_changed || history_changed
+    }
+
+    pub unsafe fn paint(&mut self, dc: HDC, bounds: RECT, layout: Layout) {
+        unsafe {
+            let v = &mut self.view;
+            v.sample_layout = Some(layout);
+            let client = rect(0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top);
+            let scale = layout.scale(client);
+            if v.fonts[0].is_null() || (v.factor - scale).abs() > f64::EPSILON {
+                for font in v.fonts {
+                    if !font.is_null() {
+                        DeleteObject(font);
+                    }
+                }
+                v.factor = scale;
+                v.fonts = View::scaled_fonts(scale);
+            }
+            let saved = SaveDC(dc);
+            if saved == 0 {
+                return;
+            }
+            OffsetViewportOrgEx(dc, bounds.left, bounds.top, null_mut());
+            IntersectClipRect(dc, 0, 0, client.right, client.bottom);
+            render(dc, client, v);
+            for button in button_specs(v).into_iter().filter(|b| b.visible) {
+                draw_button(
+                    v,
+                    &DRAWITEMSTRUCT {
+                        CtlType: ODT_BUTTON,
+                        CtlID: button.id.into(),
+                        hDC: dc,
+                        rcItem: button.rect,
+                        ..std::mem::zeroed()
+                    },
+                );
+            }
+            RestoreDC(dc, saved);
+        }
+    }
 }
 impl Drop for View {
     fn drop(&mut self) {
@@ -94,48 +294,11 @@ pub(super) unsafe fn create(parent: HWND, bounds: RECT, dark: bool, flyout: bool
         if hwnd.is_null() {
             return hwnd;
         }
-        let today = Local::now().date_naive();
-        let view = Box::new(View {
-            calendar: calendar::Calendar::new(today),
-            displayed: None,
-            today,
-            days: vec![],
-            buttons: vec![],
-            weather: None,
-            forecast: Default::default(),
-            city: String::new(),
-            enabled: true,
-            busy: false,
-            lunar: true,
-            almanac: true,
-            almanac_hover: Default::default(),
-            seconds: true,
-            flyout,
-            detached: false,
-            dark,
-            factor: 1.,
-            fonts: [null_mut(); 5],
-            store: None,
-            revision: u64::MAX,
-            lunar_labels: vec![],
-            solar_terms: vec![],
-            festivals: vec![],
-            markers: vec![],
-            entries: vec![],
-            entry_count: 0,
-            entry_offset: 0,
-            editor: null_mut(),
-            editing: false,
-            tips: None,
-            holidays: None,
-            holiday_revision: u64::MAX,
-            holiday_days: vec![],
-            holiday_status: String::new(),
-        });
+        let view = View::new(dark, flyout);
         SetWindowLongPtrW(
             hwnd,
             GWLP_USERDATA,
-            Box::into_raw(Box::new(RefCell::new(*view))) as isize,
+            Box::into_raw(Box::new(RefCell::new(view))) as isize,
         );
         layout(hwnd);
         hwnd
@@ -150,6 +313,28 @@ pub(super) unsafe fn bind_store(hwnd: HWND, store: Rc<RefCell<organizer::Store>>
             v.store = Some(store);
         }
         layout(hwnd);
+    }
+}
+pub(super) unsafe fn bind_history(hwnd: HWND, catalog: history::Catalog) {
+    unsafe {
+        if let Some(cell) =
+            (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
+            && let Ok(mut view) = cell.try_borrow_mut()
+        {
+            view.history = catalog;
+        }
+    }
+}
+pub(super) unsafe fn refresh_history(hwnd: HWND) {
+    unsafe {
+        if let Some(cell) =
+            (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
+            && let Ok(mut view) = cell.try_borrow_mut()
+            && let Some(area) = view.geometry().cell(History)
+        {
+            update_detail_tips(hwnd, &mut view);
+            invalidate_part(hwnd, view.factor, area);
+        }
     }
 }
 pub(super) unsafe fn bind_holidays(hwnd: HWND, catalog: Rc<RefCell<holidays::Catalog>>) {
@@ -243,8 +428,11 @@ pub(super) unsafe fn focus_content(hwnd: HWND) {
         let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
         SetFocus(if editing(hwnd) {
             GetDlgItem(editor, 4610)
-        } else {
+        } else if GetWindowLongW(GetDlgItem(hwnd, TODAY as i32), GWL_STYLE) as u32 & WS_VISIBLE != 0
+        {
             GetDlgItem(hwnd, TODAY as i32)
+        } else {
+            GetDlgItem(hwnd, 40)
         });
     }
 }
@@ -296,7 +484,11 @@ unsafe fn edit(hwnd: HWND, id: Option<u64>) {
             return;
         }
         v.editing = true;
+        let flyout = v.flyout;
         drop(v);
+        if flyout {
+            panel::resize_for_editor(GetParent(hwnd), true);
+        }
         layout(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
@@ -329,6 +521,26 @@ pub(super) unsafe fn update(
     busy: bool,
 ) {
     unsafe {
+        update_with_calendar(
+            hwnd,
+            config,
+            weather,
+            busy,
+            config.clock.show_lunar,
+            config.clock.show_almanac,
+        )
+    }
+}
+
+pub(super) unsafe fn update_with_calendar(
+    hwnd: HWND,
+    config: &Config,
+    weather: &Option<weather::WeatherResult>,
+    busy: bool,
+    lunar: bool,
+    almanac: bool,
+) {
+    unsafe {
         let Some(cell) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
         else {
             return;
@@ -340,7 +552,7 @@ pub(super) unsafe fn update(
             || view.enabled != config.weather.enabled
             || view.busy != busy
             || &view.weather != weather;
-        let lunar_changed = view.lunar != config.clock.show_lunar;
+        let lunar_changed = view.lunar != lunar;
         let day_changed = view.today != Local::now().date_naive();
         view.city = config.weather.city.clone();
         view.enabled = config.weather.enabled;
@@ -350,8 +562,8 @@ pub(super) unsafe fn update(
             weather.as_ref().and_then(|r| r.weather.as_ref()),
             Utc::now(),
         );
-        view.lunar = config.clock.show_lunar;
-        view.almanac = config.clock.show_almanac;
+        view.lunar = lunar;
+        view.almanac = almanac;
         if !view.almanac {
             view.almanac_hover.hide();
         }
@@ -385,20 +597,23 @@ pub(super) unsafe fn update(
             set_text(hwnd, &accessible);
         }
         let factor = view.factor;
+        let geo = view.geometry();
+        if geo.has(Weather) && (weather_changed || hourly_changed) {
+            update_detail_tips(hwnd, &mut view);
+        }
         drop(view);
         if changed || day_changed || holiday_changed || weather_changed || hourly_changed {
             layout(hwnd);
         }
-        invalidate_part(hwnd, factor, rect(20, 13, 380, 53));
-        if weather_changed || hourly_changed {
-            invalidate_part(hwnd, factor, rect(380, 88, 320, 390));
-            invalidate_part(hwnd, factor, rect(0, 628, WIDTH, 28));
+        invalidate_part(hwnd, factor, rect(20, 10, geo.drag_width() - 20, 55));
+        if geo.has(Weather) && (weather_changed || hourly_changed) {
+            invalidate_part(hwnd, factor, geo.weather());
         }
         if lunar_changed {
             for id in FIRST..FIRST + 42 {
                 InvalidateRect(GetDlgItem(hwnd, id as i32), null(), 0);
             }
-            invalidate_part(hwnd, factor, rect(20, 444, 340, 44));
+            invalidate_part(hwnd, factor, geo.area(Lunar));
         }
     }
 }
@@ -418,15 +633,48 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
         tab,
         visible: true,
     };
+    let geo = v.geometry();
+    let right = geo.width - WIDTH;
+    let calendar = geo.area(Calendar);
+    let calendar_end = calendar.left + 20 + geo.calendar_width();
+    let month_y = calendar.top + 12;
+    let agenda = geo.area(Agenda);
+    let compact = geo.stacked && v.editing;
+    let agenda_end = (agenda.right - 20).max(340);
+    let agenda_y = geo.agenda_y();
     let mut buttons = vec![
-        spec("上个月".into(), PREV, 244, 84, 30, 32, true),
-        spec("今天".into(), TODAY, 275, 84, 48, 32, true),
-        spec("下个月".into(), NEXT, 325, 84, 30, 32, true),
-        spec("刷新天气".into(), REFRESH, 574, 18, 36, 34, true),
+        spec(
+            "上个月".into(),
+            PREV,
+            calendar_end - 111,
+            month_y,
+            30,
+            32,
+            true,
+        ),
+        spec(
+            "今天".into(),
+            TODAY,
+            calendar_end - 80,
+            month_y,
+            48,
+            32,
+            true,
+        ),
+        spec(
+            "下个月".into(),
+            NEXT,
+            calendar_end - 30,
+            month_y,
+            30,
+            32,
+            true,
+        ),
+        spec("刷新天气".into(), REFRESH, right + 574, 18, 36, 34, true),
         spec(
             if v.flyout { "设置" } else { "展开" }.into(),
             if v.flyout { 40 } else { CALENDAR },
-            if v.flyout { 618 } else { 662 },
+            right + if v.flyout { 618 } else { 662 },
             18,
             36,
             34,
@@ -435,8 +683,8 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
         spec(
             "新建事项".into(),
             ADD_EVENT,
-            if v.editing { 286 } else { 618 },
-            496,
+            agenda_end - 82,
+            agenda_y,
             32,
             30,
             true,
@@ -444,59 +692,92 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
         spec(
             "完整日程管理".into(),
             MANAGE,
-            if v.editing { 326 } else { 662 },
-            496,
+            agenda_end - 38,
+            agenda_y,
             32,
             30,
             true,
         ),
-        spec("闹钟与专注".into(), FOCUS, 530, 18, 36, 34, true),
+        spec(
+            "闹钟与专注".into(),
+            FOCUS,
+            right + if geo.has(Weather) { 530 } else { 574 },
+            18,
+            36,
+            34,
+            true,
+        ),
     ];
     for (id, x, label, visible) in [
-        (
-            EARLIER,
-            if v.editing { 214 } else { 546 },
-            "上一组日程",
-            v.entry_offset > 0,
-        ),
+        (EARLIER, agenda_end - 154, "上一组日程", v.entry_offset > 0),
         (
             LATER,
-            if v.editing { 246 } else { 578 },
+            agenda_end - 122,
             "下一组日程",
             v.entry_offset + 3 < v.entry_count,
         ),
     ] {
-        let mut button = spec(label.into(), id, x, 496, 30, 30, true);
+        let mut button = spec(label.into(), id, x, agenda_y, 30, 30, true);
         button.visible = visible;
         buttons.push(button);
+    }
+    for button in &mut buttons {
+        button.visible &= match button.id {
+            PREV | TODAY | NEXT => geo.has(Calendar),
+            EARLIER | LATER | ADD_EVENT | MANAGE => geo.has(Agenda),
+            REFRESH => geo.has(Weather) && v.enabled,
+            _ => true,
+        };
     }
     if v.flyout {
         let mut detach = spec(
             "分离面板，可拖动并保持展开".into(),
             panel::DETACH,
-            662,
+            right + 662,
             18,
             36,
             34,
             true,
         );
         detach.visible = !v.detached;
-        let mut close = spec("关闭分离面板".into(), panel::CLOSE, 662, 18, 36, 34, true);
+        let mut close = spec(
+            "关闭分离面板".into(),
+            panel::CLOSE,
+            right + 662,
+            18,
+            36,
+            34,
+            true,
+        );
         close.visible = v.detached;
         buttons.push(detach);
         buttons.push(close);
     }
     let weather_visible =
-        v.enabled && v.weather.as_ref().is_some_and(|r| r.weather.is_some()) && !v.editing;
+        geo.has(Weather) && v.enabled && v.weather.as_ref().is_some_and(|r| r.weather.is_some());
+    let weather = geo.weather();
+    let mut setup = spec(
+        "天气设置".into(),
+        WEATHER_SETTINGS,
+        (weather.left + weather.right) / 2 - 78,
+        (weather.top + weather.bottom) / 2 + 24,
+        156,
+        34,
+        true,
+    );
+    setup.visible = geo.has(Weather) && !weather_visible && !(v.enabled && v.busy);
+    buttons.push(setup);
+    let (forecast_x, forecast_y) = geo.forecast_origin();
+    let tabs = weather_visible && v.forecast.has_tabs();
     for (id, label, x, width, visible) in [
-        (forecast::HOURLY, "逐小时", 400, 90, weather_visible),
-        (forecast::DAILY, "三日", 498, 90, weather_visible),
+        (forecast::HOURLY, "逐小时", 400, 90, tabs),
+        (forecast::DAILY, "三日", 498, 90, tabs),
         (
             forecast::PREVIOUS,
             "前四小时",
             612,
             30,
-            weather_visible && !v.forecast.daily && v.forecast.page > 0,
+            weather_visible && !v.forecast.daily() && v.forecast.page > 0,
         ),
         (
             forecast::NEXT,
@@ -504,16 +785,29 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
             650,
             30,
             weather_visible
-                && !v.forecast.daily
+                && !v.forecast.daily()
                 && (v.forecast.page + 1) * forecast::PER_PAGE < v.forecast.count,
         ),
     ] {
-        let mut button = spec(label.into(), id, x, 288, width, 30, true);
+        let mut button = spec(
+            label.into(),
+            id,
+            forecast_x + x - 400
+                + if id >= forecast::PREVIOUS {
+                    geo.forecast_width() - 280
+                } else {
+                    0
+                },
+            forecast_y,
+            width,
+            30,
+            true,
+        );
         button.visible = visible;
         buttons.push(button);
     }
     for (i, date) in v.days.iter().enumerate() {
-        buttons.push(spec(
+        let mut button = spec(
             format!(
                 "{}{}{}{}",
                 date.format(tr("%Y年%m月%d日")),
@@ -534,12 +828,14 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
                 )
             ),
             FIRST + i as u16,
-            20 + (i % 7) as i32 * 48,
-            156 + (i / 7) as i32 * 48,
-            44,
-            44,
+            calendar.left + 20 + (i % 7) as i32 * geo.day_step(),
+            calendar.top + 78 + (i / 7) as i32 * if compact { 27 } else { 48 },
+            geo.day_step() - 4,
+            if compact { 25 } else { 44 },
             *date == v.calendar.selected,
-        ));
+        );
+        button.visible = geo.has(Calendar);
+        buttons.push(button);
     }
     for i in 0..3 {
         let entry = v.entries.get(i);
@@ -548,16 +844,145 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
                 .map(|(_, title, detail)| format!("{detail}，{title}"))
                 .unwrap_or_default(),
             FIRST_ENTRY + i as u16,
-            20,
-            535 + i as i32 * 29,
-            if v.editing { 340 } else { 680 },
+            agenda.left + 20,
+            agenda_y + 39 + i as i32 * 29,
+            agenda_end - agenda.left - 20,
             28,
             true,
         );
-        row.visible = entry.is_some();
+        row.visible = geo.has(Agenda) && entry.is_some();
         buttons.push(row);
     }
     buttons
+}
+/// Hover exposes clipped rows, full forecasts and observation times.
+unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
+    unsafe {
+        v.detail_tips = None;
+        let geo = v.geometry();
+        if !geo.has(History) && !geo.has(Almanac) && !geo.has(Weather) {
+            return;
+        }
+        let dc = GetDC(hwnd);
+        if dc.is_null() {
+            return;
+        }
+        let old = SelectObject(dc, v.fonts[0]);
+        let s = |n: i32| (n as f64 * v.factor).round() as i32;
+        let mut tips = None;
+        let mut add = |title: &str, x, y, width| {
+            let value = wide(title);
+            let mut size = SIZE::default();
+            if GetTextExtentPoint32W(dc, value.as_ptr(), value.len() as i32 - 1, &mut size) != 0
+                && size.cx > s(width)
+            {
+                let tooltip = tips.get_or_insert_with(|| icons::Tips::new(hwnd));
+                tooltip.add_region(hwnd, rect(s(x), s(y), s(width), s(28)), title);
+            }
+        };
+        if let Some(area) = geo.cell(History)
+            && let Some(events) = v.history.borrow().entries(v.calendar.selected)
+        {
+            for (index, event) in events.iter().take(3).enumerate() {
+                add(
+                    &event.title,
+                    area.left + 76,
+                    area.top + 47 + index as i32 * 29,
+                    area.right - area.left - 96,
+                );
+            }
+        }
+        if let Some(area) = geo.cell(Almanac)
+            && let Some(day) = litetray::almanac::for_date(v.calendar.selected)
+        {
+            add(&day.suitable, 58, area.top + 14, geo.width - 80);
+            add(&day.avoid, 58, area.top + 49, geo.width - 80);
+        }
+        SelectObject(dc, old);
+        ReleaseDC(hwnd, dc);
+        if geo.has(Weather)
+            && v.enabled
+            && let Some(w) = v.weather.as_ref().and_then(|r| r.weather.as_ref())
+        {
+            let tooltip = tips.get_or_insert_with(|| icons::Tips::new(hwnd));
+            let area = geo.weather();
+            let (fx, fy) = geo.forecast_origin();
+            let bounds = if geo.wide_weather() {
+                rect(
+                    s(area.left + 20),
+                    s(area.top + 10),
+                    s(fx - area.left - 36),
+                    s(186),
+                )
+            } else {
+                rect(
+                    s(area.left + 24),
+                    s(area.top + 10),
+                    s(area.right - area.left - 52),
+                    s(fy - area.top - 12),
+                )
+            };
+            let status = format!(
+                "{} · {}\n{} · {} {}",
+                v.city,
+                tr(&w.description),
+                w.provider.label(),
+                tr("数据时间"),
+                w.data_at.with_timezone(&Local).format("%m-%d %H:%M")
+            );
+            tooltip.add_region(hwnd, bounds, &status);
+            if v.forecast.daily() {
+                for (i, day) in w.days.iter().take(3).enumerate() {
+                    let detail = format!(
+                        "{} · {}  {:.0}° / {:.0}°",
+                        day.date,
+                        tr(&day.description),
+                        day.low_c,
+                        day.high_c
+                    );
+                    tooltip.add_region(
+                        hwnd,
+                        rect(
+                            s(fx),
+                            s(fy + 46 + i as i32 * 38),
+                            s(geo.forecast_width()),
+                            s(24),
+                        ),
+                        &detail,
+                    );
+                }
+            } else {
+                for (i, hour) in w
+                    .upcoming_hours(Utc::now())
+                    .into_iter()
+                    .skip(v.forecast.page * forecast::PER_PAGE)
+                    .take(forecast::PER_PAGE)
+                    .enumerate()
+                {
+                    let mut detail = format!(
+                        "{}  {}  {:.0}°",
+                        hour.at.with_timezone(&Local).format("%H:%M"),
+                        tr(&hour.description),
+                        hour.temperature_c
+                    );
+                    if let Some(chance) = hour.precipitation_probability {
+                        detail.push_str(&format!(" · {} {chance:.0}%", tr("降水概率")));
+                    }
+                    tooltip.add_region(
+                        hwnd,
+                        rect(
+                            s(fx + i as i32 * geo.forecast_width() / 4),
+                            s(fy + 38),
+                            s(geo.forecast_width() / 4 - 4),
+                            s(124),
+                        ),
+                        &detail,
+                    );
+                }
+            }
+        }
+        v.detail_tips = tips;
+    }
 }
 unsafe fn layout(hwnd: HWND) {
     unsafe {
@@ -569,17 +994,20 @@ unsafe fn layout(hwnd: HWND) {
             return;
         };
         let v = &mut *guard;
+        let today = Local::now().date_naive();
+        let today_changed = v.today != today;
+        if today_changed && !v.editing && v.calendar.selected == v.today {
+            v.calendar.select(today);
+        }
+        v.today = today;
         let previous = v.displayed;
         let selection_changed = previous.is_none_or(|c| c.selected != v.calendar.selected);
         let month_changed = previous.is_none_or(|c| c.month != v.calendar.month);
-        let today = Local::now().date_naive();
-        let today_changed = v.today != today;
-        v.today = today;
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut r);
-        let factor = (r.right as f64 / WIDTH as f64)
-            .min(r.bottom as f64 / HEIGHT as f64)
-            .max(0.01);
+        v.home_bounds = r;
+        let geo = v.geometry();
+        let factor = geo.scale(r);
         let resized = v.fonts[0].is_null() || (factor - v.factor).abs() > f64::EPSILON;
         if resized || month_changed || selection_changed {
             v.almanac_hover.hide();
@@ -588,36 +1016,10 @@ unsafe fn layout(hwnd: HWND) {
         let s = |n: i32| (n as f64 * factor).round() as i32;
         let old_fonts = v.fonts;
         if resized {
-            let face = design::font_face();
-            v.fonts = [
-                make_font(s(14), 400, &face),
-                make_font(s(12), 400, &face),
-                make_font(s(19), 600, &face),
-                make_font(s(44), 400, &face),
-                make_font(s(20), 400, "Segoe MDL2 Assets"),
-            ];
+            v.fonts = View::scaled_fonts(factor);
         }
         if month_changed {
-            v.days = v.calendar.grid();
-            v.festivals = v
-                .days
-                .iter()
-                .map(|date| festivals::on_date(*date))
-                .collect();
-            v.solar_terms = v
-                .days
-                .iter()
-                .map(|date| solar_terms::on_date(*date))
-                .collect();
-            v.lunar_labels = v
-                .days
-                .iter()
-                .map(|date| {
-                    lunar::for_date(*date)
-                        .map(|day| day.short)
-                        .unwrap_or_default()
-                })
-                .collect();
+            v.refresh_dates();
         }
         let old_holidays = v.holiday_days.clone();
         let old_holiday_status = v.holiday_status.clone();
@@ -644,6 +1046,8 @@ unsafe fn layout(hwnd: HWND) {
         }
         let entries_changed = old_entries != v.entries;
         let mut dirty = vec![];
+        let focused = GetFocus();
+        let mut forecast_focus_hidden = false;
         for b in button_specs(v) {
             let mut child = GetDlgItem(hwnd, b.id as i32);
             let created = child.is_null();
@@ -708,6 +1112,12 @@ unsafe fn layout(hwnd: HWND) {
                     changed = true;
                 }
                 if (style & WS_VISIBLE != 0) != b.visible {
+                    if child == focused
+                        && !b.visible
+                        && (forecast::HOURLY..=forecast::NEXT).contains(&b.id)
+                    {
+                        forecast_focus_hidden = true;
+                    }
                     ShowWindow(child, if b.visible { SW_SHOWNA } else { SW_HIDE });
                     changed = true;
                 }
@@ -724,6 +1134,9 @@ unsafe fn layout(hwnd: HWND) {
                 dirty.push(child);
             }
         }
+        if resized || selection_changed || !v.editor.is_null() {
+            update_detail_tips(hwnd, v);
+        }
         v.displayed = Some(v.calendar);
         if v.tips.is_none() {
             let mut tips = icons::Tips::new(hwnd);
@@ -736,7 +1149,12 @@ unsafe fn layout(hwnd: HWND) {
         }
         let editor = v.editor;
         let dark = v.dark;
-        let editor_bounds = rect(s(376), s(84), s(324), s(540));
+        let (editor_x, editor_y) = if geo.stacked {
+            ((geo.width - 324) / 2, 317)
+        } else {
+            (376, 84)
+        };
+        let editor_bounds = rect(s(editor_x), s(editor_y), s(324), s(540));
         let holiday_status_changed =
             old_holiday_status != v.holiday_status || old_holidays != v.holiday_days;
         let month = v.calendar.month;
@@ -748,6 +1166,21 @@ unsafe fn layout(hwnd: HWND) {
             }
         }
         drop(guard);
+        if forecast_focus_hidden {
+            for target in [
+                forecast::HOURLY,
+                forecast::NEXT,
+                forecast::PREVIOUS,
+                REFRESH,
+                WEATHER_SETTINGS,
+            ] {
+                let button = GetDlgItem(hwnd, target as i32);
+                if GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+                    SetFocus(button);
+                    break;
+                }
+            }
+        }
         quick_agenda::resize(editor, editor_bounds, dark);
         // Keep every native button alive. Only dates whose state changed and
         // the selected day's summary are invalidated; weather stays intact.
@@ -758,20 +1191,26 @@ unsafe fn layout(hwnd: HWND) {
             InvalidateRect(hwnd, null(), 0);
         } else {
             if month_changed {
-                invalidate_part(hwnd, factor, rect(20, 84, 210, 32));
+                let area = geo.area(Calendar);
+                invalidate_part(hwnd, factor, rect(area.left + 20, area.top + 12, 210, 32));
             }
             if selection_changed || holiday_status_changed {
-                invalidate_part(hwnd, factor, rect(20, 444, 340, 44));
+                invalidate_part(hwnd, factor, geo.area(Lunar));
             }
-            if entries_changed {
-                invalidate_part(hwnd, factor, rect(20, 535, 680, 90));
+            if selection_changed {
+                invalidate_part(hwnd, factor, geo.area(History));
+                invalidate_part(hwnd, factor, geo.area(Almanac));
+            }
+            if entries_changed || selection_changed {
+                invalidate_part(hwnd, factor, geo.area(Agenda));
             }
         }
+        if geo.has(History) && IsWindowVisible(hwnd) != 0 && (selection_changed || resized) {
+            PostMessageW(panel::host(hwnd), history::REQUEST, 0, 0);
+        }
         if month_changed {
-            let root = GetAncestor(hwnd, GA_ROOT);
-            let owner = GetWindow(root, GW_OWNER);
             PostMessageW(
-                if owner.is_null() { root } else { owner },
+                panel::host(hwnd),
                 holiday_data::REQUEST,
                 month.year() as usize,
                 month.month() as isize,
@@ -870,9 +1309,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         match msg {
+            WM_COMMAND if w == WEATHER_SETTINGS as usize => {
+                PostMessageW(
+                    panel::host(hwnd),
+                    settings_open::OPEN_WEATHER,
+                    0,
+                    hwnd as isize,
+                );
+                0
+            }
             WM_COMMAND if w & 0xffff == FOCUS as usize && w >> 16 == BN_CLICKED as usize => {
                 PostMessageW(
-                    GetAncestor(hwnd, GA_ROOTOWNER),
+                    panel::host(hwnd),
                     settings_open::OPEN_FOCUS,
                     0,
                     hwnd as isize,
@@ -887,7 +1335,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     drop(v);
                     KillTimer(hwnd, MANAGE as usize);
                     PostMessageW(
-                        GetAncestor(hwnd, GA_ROOTOWNER),
+                        panel::host(hwnd),
                         agenda::OPEN_DATE,
                         date as usize,
                         hwnd as isize,
@@ -914,6 +1362,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 if let Ok(mut v) = (*raw).try_borrow_mut() {
                     v.editing = false;
                     refresh_agenda(&mut v);
+                    let flyout = v.flyout;
+                    drop(v);
+                    if flyout {
+                        panel::resize_for_editor(GetParent(hwnd), false);
+                    }
                 }
                 layout(hwnd);
                 InvalidateRect(hwnd, null(), 0);
@@ -931,7 +1384,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     ScreenToClient(hwnd, &mut point);
                     if point.y >= 0
                         && point.y < (72. * v.factor) as i32
-                        && point.x < (425. * v.factor) as i32
+                        && point.x < (v.geometry().drag_width() as f64 * v.factor) as i32
                     {
                         return HTTRANSPARENT as isize;
                     }
@@ -946,6 +1399,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     SetFocus(GetDlgItem(hwnd, (FIRST + i as u16) as i32));
                 }
                 0
+            }
+            WM_SHOWWINDOW if w != 0 => {
+                refresh_history(hwnd);
+                DefWindowProcW(hwnd, msg, w, l)
             }
             WM_SIZE => {
                 layout(hwnd);
@@ -982,23 +1439,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 let id = (w & 0xffff) as u16;
                 let mut focus = None;
                 if msg == WM_COMMAND && (forecast::HOURLY..=forecast::NEXT).contains(&id) {
-                    if v.editing || !v.enabled {
+                    if v.editing
+                        || !v.enabled
+                        || GetWindowLongW(GetDlgItem(hwnd, id as i32), GWL_STYLE) as u32
+                            & WS_VISIBLE
+                            == 0
+                    {
                         return 0;
                     }
                     v.forecast.command(id);
+                    update_detail_tips(hwnd, v);
                     let factor = v.factor;
                     drop(guard);
                     layout(hwnd);
-                    invalidate_part(hwnd, factor, rect(380, 284, 320, 194));
+                    let geo = (*raw).borrow().geometry();
+                    let (x, y) = geo.forecast_origin();
+                    invalidate_part(hwnd, factor, rect(x, y, geo.forecast_width(), 190));
                     for id in forecast::HOURLY..=forecast::NEXT {
                         InvalidateRect(GetDlgItem(hwnd, id as i32), null(), 0);
-                    }
-                    let focused = GetFocus();
-                    if !focused.is_null()
-                        && GetParent(focused) == hwnd
-                        && GetWindowLongW(focused, GWL_STYLE) as u32 & WS_VISIBLE == 0
-                    {
-                        SetFocus(GetDlgItem(hwnd, forecast::HOURLY as i32));
                     }
                     return 0;
                 }
@@ -1030,7 +1488,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     refresh_agenda(v);
                     drop(guard);
                     layout(hwnd);
-                    invalidate_part(hwnd, (*raw).borrow().factor, rect(20, 496, 680, 129));
+                    let view = (*raw).borrow();
+                    invalidate_part(hwnd, view.factor, view.geometry().area(Agenda));
                     return 0;
                 } else if (FIRST_ENTRY..FIRST_ENTRY + 3).contains(&id) {
                     let entry = v.entries.get((id - FIRST_ENTRY) as usize).map(|e| e.0);
@@ -1083,14 +1542,14 @@ fn holiday_colors(t: Theme, off: bool) -> (u32, u32) {
     if t.high_contrast {
         (t.accent, t.on_accent)
     } else {
-        (
-            if off {
-                rgb(196, 43, 60)
-            } else {
-                rgb(32, 93, 188)
-            },
-            rgb(255, 255, 255),
-        )
+        let dark = t.text & 255 > t.surface & 255;
+        let ink = match (off, dark) {
+            (true, true) => rgb(255, 155, 155),
+            (true, false) => rgb(166, 39, 58),
+            (false, true) => rgb(132, 193, 255),
+            (false, false) => rgb(26, 78, 158),
+        };
+        (design::blend(t.surface, ink, 15), ink)
     }
 }
 fn day_sublabel(v: &View, index: usize) -> Option<&str> {
@@ -1101,12 +1560,6 @@ fn day_sublabel(v: &View, index: usize) -> Option<&str> {
             v.festivals
                 .get(index)
                 .and_then(|names| names.first().copied())
-        })
-        .or_else(|| {
-            v.holiday_days
-                .get(index)
-                .and_then(|d| d.as_ref())
-                .map(|d| d.name.as_str())
         })
         .or_else(|| {
             v.lunar
@@ -1127,12 +1580,6 @@ fn selected_date_summary(v: &View) -> String {
             .map_or(&[], Vec::as_slice),
         " · ",
     ));
-    if v.lunar
-        && let Some(day) = lunar::for_date(v.calendar.selected)
-    {
-        result.push_str(" · ");
-        result.push_str(&day.full);
-    }
     result
 }
 fn observance_suffix(term: Option<&str>, festivals: &[&str], separator: &str) -> String {
@@ -1142,11 +1589,6 @@ fn observance_suffix(term: Option<&str>, festivals: &[&str], separator: &str) ->
         result.push_str(name);
     }
     result
-}
-/// Liquid glass has no inner card under the weather column: the weather
-/// shares the calendar's sheet, so no block covers the backdrop.
-fn weather_card(t: Theme) -> bool {
-    t.high_contrast || interface::style() != config::InterfaceStyle::LiquidGlass
 }
 unsafe fn draw_button_buffered(v: &View, item: &DRAWITEMSTRUCT) {
     unsafe {
@@ -1164,8 +1606,8 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             let selected = id <= forecast::DAILY && v.forecast.selected(id);
             let hovered = !item.hwndItem.is_null()
                 && !GetPropW(item.hwndItem, wide("LiteTray.Hover").as_ptr()).is_null();
-            let ground = if weather_card(t) { t.field } else { t.surface };
-            let background = if selected || hovered { t.tint } else { ground };
+            let ground = t.surface;
+            let background = if hovered { t.tint } else { ground };
             fill(item.hDC, item.rcItem, ground);
             rounded(item.hDC, item.rcItem, background, background, s(7));
             if id >= forecast::PREVIOUS {
@@ -1185,17 +1627,17 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             }
             text(
                 item.hDC,
-                if id == forecast::HOURLY {
+                tr(if id == forecast::HOURLY {
                     "逐小时"
                 } else {
                     "三日"
-                },
+                }),
                 item.rcItem,
                 v.fonts[0],
                 if selected { t.accent } else { t.muted },
                 DT_CENTER | DT_SINGLELINE | DT_VCENTER,
             );
-            if item.itemState & ODS_FOCUS != 0 {
+            if selected || item.itemState & ODS_FOCUS != 0 {
                 fill(
                     item.hDC,
                     rect(
@@ -1218,26 +1660,44 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                 if hovered { t.tint } else { t.surface },
             );
             if let Some((_, title, detail)) = v.entries.get((id - FIRST_ENTRY) as usize) {
+                let title_x = v
+                    .entries
+                    .iter()
+                    .filter_map(|(_, _, detail)| typography::line_width(detail, v.fonts[1]))
+                    .max()
+                    .unwrap_or(s(104))
+                    .min(s(146))
+                    + s(22);
+                let marker = if id == FIRST_ENTRY + 1 {
+                    t.accent
+                } else {
+                    t.secondary()
+                };
+                fill(
+                    item.hDC,
+                    rect(item.rcItem.left, item.rcItem.top + s(6), s(3), s(16)),
+                    marker,
+                );
                 text(
                     item.hDC,
                     detail,
                     rect(
                         item.rcItem.left + s(8),
                         item.rcItem.top,
-                        s(150),
+                        title_x - s(18),
                         item.rcItem.bottom - item.rcItem.top,
                     ),
                     v.fonts[1],
                     t.muted,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
                 );
                 text(
                     item.hDC,
                     title,
                     rect(
-                        item.rcItem.left + s(166),
+                        item.rcItem.left + title_x,
                         item.rcItem.top,
-                        item.rcItem.right - item.rcItem.left - s(174),
+                        item.rcItem.right - item.rcItem.left - title_x - s(4),
                         item.rcItem.bottom - item.rcItem.top,
                     ),
                     v.fonts[0],
@@ -1257,24 +1717,33 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
             .then(|| v.holiday_days.get((id - FIRST) as usize))
             .flatten()
             .and_then(|d| d.as_ref());
-        let sublabel = day
+        let sublabel = (day && !(v.editing && interface::stacked()))
             .then(|| day_sublabel(v, (id - FIRST) as usize))
             .flatten();
         let selected = date == Some(v.calendar.selected);
         fill(item.hDC, item.rcItem, t.surface);
         let color = if selected {
             t.accent
-        } else if pressed || hover {
+        } else if pressed || hover || id == WEATHER_SETTINGS {
             t.tint
         } else {
             t.surface
         };
-        let border = if focused || date == Some(Local::now().date_naive()) {
+        let border = if focused
+            || date == Some(Local::now().date_naive())
+            || id == WEATHER_SETTINGS && hover
+        {
             t.accent
         } else {
             color
         };
-        rounded(item.hDC, item.rcItem, color, border, s(10));
+        rounded(
+            item.hDC,
+            item.rcItem,
+            color,
+            border,
+            s(if day { 22 } else { 10 }),
+        );
         if let Some(icon) = button_icon(id) {
             let side = s(19);
             icons::draw(
@@ -1299,12 +1768,14 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                 NEXT => "›".into(),
                 TODAY => "今天".into(),
                 REFRESH => "刷新天气".into(),
+                WEATHER_SETTINGS => "天气设置".into(),
                 40 => "设置".into(),
                 CALENDAR => "展开".into(),
                 ADD_EVENT => "添加日程".into(),
                 FOCUS => "专注计时".into(),
                 panel::DETACH => "分离".into(),
                 panel::CLOSE => "关闭".into(),
+                _ if item.hwndItem.is_null() => String::new(),
                 _ => window_text(item.hwndItem),
             }
         };
@@ -1357,7 +1828,7 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                             .is_some_and(|names| !names.is_empty()))
                         && date.is_some_and(|d| d.month() == v.calendar.month.month())
                     {
-                        t.accent
+                        t.warm()
                     } else {
                         t.muted
                     },
@@ -1372,7 +1843,7 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                     s(15),
                 );
                 let (background, foreground) = holiday_colors(t, holiday.off);
-                rounded(item.hDC, badge, background, background, s(3));
+                rounded(item.hDC, badge, background, background, s(7));
                 text(
                     item.hDC,
                     holiday.badge(),
@@ -1383,7 +1854,7 @@ unsafe fn draw_button(v: &View, item: &DRAWITEMSTRUCT) {
                 );
             }
             if v.markers.get(index) == Some(&true) {
-                let dot = if selected { t.on_accent } else { t.accent };
+                let dot = if selected { t.on_accent } else { t.secondary() };
                 rounded(
                     item.hDC,
                     rect(
@@ -1430,6 +1901,8 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             )
         };
+        let geo = v.geometry();
+        let code = interface::code();
         let now = Local::now();
         let weekday = [
             "星期一",
@@ -1440,238 +1913,416 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
             "星期六",
             "星期日",
         ];
-        tx(
-            &format!(
-                "{}  {}{}",
-                now.format(tr("%-m月%-d日")),
-                tr(weekday[now.weekday().num_days_from_monday() as usize]),
-                observance_suffix(
-                    solar_terms::on_date(now.date_naive()).as_deref(),
-                    &festivals::on_date(now.date_naive()),
-                    " · "
-                )
-            ),
-            20,
-            13,
-            360,
-            29,
-            2,
-            t.text,
+        let date = format!(
+            "{}  {}{}",
+            now.format(tr("%-m月%-d日")),
+            tr(weekday[now.weekday().num_days_from_monday() as usize]),
+            observance_suffix(
+                solar_terms::on_date(now.date_naive()).as_deref(),
+                &festivals::on_date(now.date_naive()),
+                " · "
+            )
         );
-        tx(
-            &format!(
-                "{} · {}{}",
-                now.format(tr("%Y年")),
-                now.format(if v.seconds { "%H:%M:%S" } else { "%H:%M" }),
-                if v.detached { tr(" · 已分离") } else { "" }
-            ),
-            20,
-            44,
-            380,
-            20,
-            1,
-            t.muted,
-        );
-        fill(dc, r(20, 72, 680, 1), t.border);
-        tx(
-            &v.calendar.month.format(tr("%Y年 %-m月")).to_string(),
-            20,
-            84,
-            156,
-            32,
-            0,
-            t.text,
-        );
-        for (i, name) in ["一", "二", "三", "四", "五", "六", "日"]
-            .iter()
-            .enumerate()
-        {
+        let time = now.format(if v.seconds { "%H:%M:%S" } else { "%H:%M" });
+        let detached = if v.detached { tr(" · 已分离") } else { "" };
+        let title_width = geo.drag_width() - 24;
+        if code {
+            tx(">", 20, 10, 20, 29, 2, t.secondary());
+            tx("date", 42, 10, 50, 29, 2, t.accent);
+            tx(&date, 103, 10, title_width - 83, 29, 2, t.text);
+            tx("$ time", 20, 41, 64, 20, 0, t.secondary());
+            tx(
+                &format!("{time}{detached}"),
+                103,
+                41,
+                title_width - 83,
+                20,
+                0,
+                t.warm(),
+            );
+        } else {
+            tx(&date, 20, 10, title_width, 29, 2, t.text);
+            tx(
+                &format!("{}  ·  {time}{detached}", now.format(tr("%Y年"))),
+                20,
+                40,
+                title_width,
+                20,
+                0,
+                t.muted,
+            );
+        }
+        let separator = if code && !t.high_contrast {
+            design::blend(t.surface, t.accent, 48)
+        } else {
+            t.border
+        };
+        fill(dc, r(20, 72, geo.width - 40, 1), separator);
+        if let Some(area) = geo.cell(Calendar) {
+            let month = v.calendar.month.format(tr("%Y年 %-m月")).to_string();
+            tx(
+                &if code { format!("// {month}") } else { month },
+                area.left + 20,
+                area.top + 12,
+                geo.calendar_width() - 116,
+                32,
+                4,
+                if code { t.secondary() } else { t.text },
+            );
+            for (i, name) in ["一", "二", "三", "四", "五", "六", "日"]
+                .iter()
+                .enumerate()
+            {
+                text(
+                    dc,
+                    tr(name),
+                    r(
+                        area.left + 20 + i as i32 * geo.day_step(),
+                        area.top + 49,
+                        geo.day_step() - 4,
+                        23,
+                    ),
+                    v.fonts[1],
+                    t.muted,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+        }
+        if geo.stacked && v.editing {
+            return;
+        }
+        // Lunar already forms a band. Use one inset rule only where two
+        // unshaded rows meet, leaving the column gutters open.
+        for module in [Agenda, History, Weather, Calendar, Almanac] {
+            if let Some(area) = geo.cell(module)
+                && area.left == 0
+                && area.top > 72
+                && !geo.cell(Lunar).is_some_and(|band| band.bottom == area.top)
+            {
+                fill(dc, r(20, area.top, geo.width - 40, 1), t.border);
+            }
+        }
+        if let Some(area) = geo.cell(Lunar) {
+            let mut heading = selected_date_summary(v);
+            if let Some(holiday) = v
+                .days
+                .iter()
+                .position(|d| *d == v.calendar.selected)
+                .and_then(|i| v.holiday_days.get(i))
+                .and_then(Option::as_ref)
+                && !heading.contains(&holiday.name)
+            {
+                heading.push_str(" · ");
+                heading.push_str(&holiday.name);
+            }
+            let details = litetray::almanac::for_date(v.calendar.selected)
+                .map(|day| day.summary)
+                .unwrap_or_else(|| tr("该日期暂无农历数据").into());
+            let heading_width = typography::line_width(&heading, v.fonts[0]).unwrap_or(s(100));
+            let offset =
+                ((heading_width as f64 / v.factor).ceil() as i32 + 24).min(geo.width - 294);
+            let band = if t.high_contrast {
+                t.surface
+            } else {
+                design::blend(t.surface, t.accent, if v.dark { 8 } else { 6 })
+            };
+            rounded(
+                dc,
+                r(12, area.top + 4, geo.width - 24, 40),
+                band,
+                band,
+                s(14),
+            );
+            tx(&heading, 24, area.top + 10, offset - 12, 28, 0, t.accent);
+            tx(
+                &details,
+                24 + offset,
+                area.top + 10,
+                geo.width - 48 - offset,
+                28,
+                0,
+                if code { t.secondary() } else { t.text },
+            );
+        }
+        if let Some(area) = geo.cell(Almanac) {
+            if let Some(day) = litetray::almanac::for_date(v.calendar.selected) {
+                for (label, value, color, y) in [
+                    ("宜", day.suitable, t.secondary(), 14),
+                    ("忌", day.avoid, t.warm(), 49),
+                ] {
+                    rounded(
+                        dc,
+                        r(20, area.top + y, 26, 26),
+                        design::blend(t.surface, color, 14),
+                        t.surface,
+                        s(8),
+                    );
+                    tx(label, 26, area.top + y, 22, 26, 0, color);
+                    tx(&value, 58, area.top + y, geo.width - 80, 26, 0, t.text);
+                }
+            } else {
+                tx(
+                    tr("该日期暂无农历数据"),
+                    20,
+                    area.top + 30,
+                    geo.width - 40,
+                    28,
+                    0,
+                    t.muted,
+                );
+            }
+        }
+        if let Some(area) = geo.cell(History) {
+            let x = area.left + 20;
+            let width = area.right - area.left - 40;
+            tx(
+                &format!(
+                    "{}  {}",
+                    if code { "history" } else { tr("往年今日") },
+                    v.calendar.selected.format("%-m/%-d")
+                ),
+                x,
+                area.top + 8,
+                width - 86,
+                30,
+                4,
+                if code { t.secondary() } else { t.text },
+            );
             text(
                 dc,
-                tr(name),
-                r(20 + i as i32 * 48, 124, 44, 25),
+                tr("百度百科"),
+                r(x + width - 84, area.top + 8, 84, 30),
                 v.fonts[1],
                 t.muted,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                DT_RIGHT | DT_SINGLELINE | DT_VCENTER,
             );
-        }
-        tx(&selected_date_summary(v), 20, 446, 340, 20, 1, t.muted);
-        let selected_holiday = v
-            .days
-            .iter()
-            .position(|d| *d == v.calendar.selected)
-            .and_then(|i| v.holiday_days.get(i))
-            .and_then(|d| d.as_ref());
-        tx(
-            &selected_holiday
-                .map(|d| d.description())
-                .unwrap_or_else(|| {
-                    if v.holiday_days.iter().any(Option::is_some) {
-                        "休 · 放假    班 · 调休补班".into()
-                    } else if v.holiday_status.contains("暂无") || v.holiday_status.contains("失败")
-                    {
-                        v.holiday_status.clone()
-                    } else {
-                        String::new()
+            let data = v.history.borrow();
+            match data.entries(v.calendar.selected) {
+                Some(entries) if !entries.is_empty() => {
+                    for (i, event) in entries.iter().take(3).enumerate() {
+                        let top = area.top + 47 + i as i32 * 29;
+                        tx(&event.year, x, top, 54, 28, 0, t.accent);
+                        tx(&event.title, x + 56, top, width - 56, 28, 0, t.text);
                     }
-                }),
-            20,
-            468,
-            340,
-            18,
-            1,
-            if selected_holiday.is_some() {
-                t.accent
-            } else {
-                t.muted
-            },
-        );
-        if weather_card(t) {
-            design::card(dc, r(380, 88, 320, 390), t.field, t.border, s(12));
-        }
-        tx(&v.city, 400, 106, 276, 28, 0, t.text);
-        let status;
-        if v.enabled
-            && let Some(w) = v.weather.as_ref().and_then(|r| r.weather.as_ref())
-        {
-            tx(
-                &format!("{:.0}°", w.temperature_c),
-                398,
-                136,
-                204,
-                66,
-                3,
-                t.text,
-            );
-            weather_icon(dc, r(638, 152, 44, 44), t.accent, &w.description);
-            tx(tr(&w.description), 402, 204, 276, 25, 0, t.text);
-            tx(
-                &format!(
-                    "{} {}  ·  {} {}",
-                    tr("体感"),
-                    w.feels_like_c
-                        .map(|n| format!("{n:.0}°"))
-                        .unwrap_or_else(|| "—".into()),
-                    tr("湿度"),
-                    w.humidity_percent
-                        .map(|n| format!("{n:.0}%"))
-                        .unwrap_or_else(|| "—".into())
-                ),
-                402,
-                234,
-                276,
-                22,
-                1,
-                t.muted,
-            );
-            tx(
-                &format!(
-                    "{} {}",
-                    tr("风速"),
-                    w.wind_kmh
-                        .map(|n| format!("{n:.0} km/h"))
-                        .unwrap_or_else(|| "—".into())
-                ),
-                402,
-                258,
-                276,
-                22,
-                1,
-                t.muted,
-            );
-            fill(dc, r(400, 282, 280, 1), t.border);
-            v.forecast
-                .render(dc, w, now.with_timezone(&Utc), v.factor, v.fonts, v.dark);
-            status = if v.weather.as_ref().is_some_and(|r| r.cached) {
-                format!(
-                    "{} · {}",
-                    tr("离线缓存 · 非实时"),
-                    w.data_at.with_timezone(&Local).format("%m-%d %H:%M")
-                )
-            } else {
-                format!(
-                    "{}{} · {} {}",
-                    tr(if v.weather.as_ref().is_some_and(|r| r.fallback) {
-                        "备用来源 · "
+                }
+                other => tx(
+                    tr(if other.is_none() && v.sample_layout.is_some() {
+                        "打开弹层后加载"
+                    } else if other.is_none() {
+                        "历史事件加载中…"
                     } else {
-                        ""
+                        "暂无历史事件"
                     }),
-                    w.provider.label(),
-                    tr("数据时间"),
-                    w.data_at.with_timezone(&Local).format("%H:%M")
-                )
+                    x,
+                    area.top + 56,
+                    width,
+                    28,
+                    1,
+                    t.muted,
+                ),
+            }
+        }
+        if geo.has(Weather) {
+            let weather_area = geo.weather();
+            let wide = geo.wide_weather();
+            let x = weather_area.left + if wide { 20 } else { 24 };
+            let y = weather_area.top + 12;
+            let w_info = if wide {
+                geo.width - geo.forecast_width() - 68
+            } else {
+                weather_area.right - weather_area.left - 52
             };
-        } else {
-            tx("—°", 398, 144, 276, 68, 3, t.muted);
-            tx(
-                tr(if !v.enabled {
+            let (fx, fy) = geo.forecast_origin();
+            if v.enabled
+                && let Some(result) = v.weather.as_ref()
+                && let Some(w) = result.weather.as_ref()
+            {
+                let status = if result.cached {
+                    format!(
+                        "{} · {}",
+                        tr("离线缓存 · 非实时"),
+                        w.data_at.with_timezone(&Local).format("%m-%d %H:%M")
+                    )
+                } else {
+                    format!(
+                        "{}{} · {}",
+                        if result.fallback {
+                            tr("备用来源 · ")
+                        } else {
+                            ""
+                        },
+                        w.provider.label(),
+                        w.data_at.with_timezone(&Local).format("%H:%M")
+                    )
+                };
+                let source_width = typography::line_width(&status, v.fonts[1]).unwrap_or(s(140));
+                let source_width = (source_width as f64 / v.factor).ceil() as i32 + 4;
+                let city_indent = if code { 21 } else { 0 };
+                let inline = !wide
+                    && typography::line_width(&v.city, v.fonts[4])
+                        .is_some_and(|width| width <= s(w_info - source_width - city_indent - 12));
+                let city_width = if inline {
+                    w_info - source_width - 10
+                } else {
+                    w_info
+                };
+                let icon_color = weather_icons::color(t, &w.description);
+                let icon_box = r(x + w_info - 74, y + 30, 70, 70);
+                weather_icons::halo(dc, icon_box, t, icon_color);
+                if code {
+                    tx("@", x, y, 18, 26, 4, t.accent);
+                    tx(
+                        &v.city,
+                        x + city_indent,
+                        y,
+                        city_width - city_indent,
+                        26,
+                        4,
+                        t.secondary(),
+                    );
+                } else {
+                    tx(&v.city, x, y, city_width, 26, 4, t.text);
+                }
+                let source_rect = if inline {
+                    r(x + w_info - source_width, y, source_width, 26)
+                } else if wide {
+                    r(x, y + 150, w_info + 8, 42)
+                } else {
+                    r(x, y + 130, w_info, 22)
+                };
+                let alignment = if inline {
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE
+                } else if wide {
+                    DT_LEFT | DT_WORDBREAK
+                } else {
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE
+                };
+                text(
+                    dc,
+                    &status,
+                    source_rect,
+                    v.fonts[1],
+                    if result.cached || result.fallback {
+                        t.warm()
+                    } else {
+                        t.muted
+                    },
+                    alignment | DT_END_ELLIPSIS,
+                );
+                tx(
+                    &format!("{:.0}°", w.temperature_c),
+                    x - 2,
+                    y + 22,
+                    w_info - 78,
+                    62,
+                    3,
+                    if code { t.warm() } else { t.text },
+                );
+                weather_icons::condition(dc, icon_box, t, &w.description);
+                let mut details = Vec::with_capacity(3);
+                if let Some(feels) = w.feels_like_c {
+                    details.push(format!("{} {feels:.0}°", tr("体感")));
+                }
+                let humidity_index = details.len();
+                if let Some(humidity) = w.humidity_percent {
+                    details.push(format!("{} {humidity:.0}%", tr("湿度")));
+                }
+                let wind = w
+                    .wind_kmh
+                    .map(|speed| format!("{} {speed:.0} km/h", tr("风速")));
+                let description_y = if wide { 80 } else { 85 };
+                tx(
+                    tr(&w.description),
+                    x,
+                    y + description_y,
+                    w_info,
+                    24,
+                    0,
+                    t.text,
+                );
+                if let Some(wind) = wind {
+                    if wide && !details.is_empty() {
+                        tx(&wind, x, y + 125, w_info, 20, 1, t.muted);
+                    } else {
+                        details.push(wind);
+                    }
+                }
+                let mut summary = details.join("  ·  ");
+                if typography::line_width(&summary, v.fonts[1])
+                    .is_some_and(|width| width > s(w_info))
+                {
+                    if let Some(humidity) = w.humidity_percent {
+                        details[humidity_index] = format!("{} {humidity:.0}%", tr("相对湿度"));
+                    }
+                    summary = details.join(" · ");
+                }
+                let summary_y = if wide { 105 } else { 108 };
+                tx(&summary, x, y + summary_y, w_info, 22, 1, t.muted);
+                v.forecast.render(
+                    dc,
+                    w,
+                    now.with_timezone(&Utc),
+                    v.fonts,
+                    v.dark,
+                    r(fx, fy, geo.forecast_width(), 184),
+                );
+            } else {
+                let center_x = (weather_area.left + weather_area.right) / 2;
+                let center_y = (weather_area.top + weather_area.bottom) / 2;
+                let label = if !v.enabled {
                     "天气已关闭"
                 } else if v.busy {
                     "正在获取天气"
                 } else {
                     "暂无天气数据"
-                }),
-                402,
-                224,
-                276,
-                28,
-                0,
-                t.text,
-            );
-            text(
-                dc,
-                tr(if !v.enabled {
-                    "在设置中启用天气，即可查看温度和天气预报。"
-                } else {
-                    "可刷新重试，或在设置中切换天气来源。"
-                }),
-                r(402, 266, 274, 70),
-                v.fonts[1],
-                t.muted,
-                DT_LEFT | DT_WORDBREAK,
-            );
-            status = if v.busy {
-                "正在更新天气…"
-            } else {
-                "日历可离线使用"
+                };
+                weather_icon(
+                    dc,
+                    r(center_x - 22, center_y - 65, 44, 44),
+                    t.muted,
+                    "晴间多云",
+                );
+                text(
+                    dc,
+                    tr(label),
+                    r(center_x - 150, center_y - 14, 300, 26),
+                    v.fonts[0],
+                    t.muted,
+                    DT_VCENTER | DT_CENTER | DT_SINGLELINE,
+                );
             }
-            .into();
         }
-        fill(dc, r(20, 488, 680, 1), t.border);
-        tx(
-            &if v.entry_count > 0 {
+        if let Some(agenda) = geo.cell(Agenda) {
+            let agenda_y = geo.agenda_y();
+            let content_width = agenda.right - agenda.left - 40;
+            let heading = if code {
+                format!("agenda[{}]", v.entry_count)
+            } else if v.entry_count > 0 {
                 format!("{} · {}", tr("当日安排"), v.entry_count)
             } else {
                 tr("当日安排").into()
-            },
-            20,
-            496,
-            if v.editing { 192 } else { 490 },
-            30,
-            0,
-            t.text,
-        );
-        if v.entries.is_empty() {
+            };
             tx(
-                tr("这一天还没有安排，留一点时间给自己。"),
-                28,
-                550,
-                if v.editing { 320 } else { 650 },
-                28,
-                1,
-                t.muted,
+                &heading,
+                agenda.left + 20,
+                agenda_y,
+                content_width - 156,
+                30,
+                4,
+                if code { t.secondary() } else { t.text },
             );
+            if v.entries.is_empty() {
+                tx(
+                    tr("暂无日程"),
+                    agenda.left + 20,
+                    agenda_y + 48,
+                    content_width,
+                    28,
+                    1,
+                    t.muted,
+                );
+            }
         }
-        fill(dc, r(0, 628, WIDTH, 1), t.border);
-        tx(tr(&status), 20, 631, 590, 23, 1, t.muted);
-        text(
-            dc,
-            tr("轻托盘"),
-            r(626, 631, 74, 23),
-            v.fonts[1],
-            t.muted,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-        );
     }
 }
 pub(super) unsafe fn weather_icon(dc: HDC, r: RECT, color: u32, description: &str) {
@@ -1690,6 +2341,87 @@ pub(super) unsafe fn with_borrowed_view(hwnd: HWND, action: impl FnOnce()) {
 #[cfg(test)]
 mod visual_checks {
     use super::*;
+    #[test]
+    fn truncated_history_tooltips_follow_selected_date_and_column_width() {
+        super::super::visual_checks::on_isolated_desktop(|| unsafe {
+            let mut app = super::super::visual_checks::app_for_check(
+                true,
+                120,
+                &std::env::temp_dir().join("litetray-history-tips-unused.json"),
+            );
+            app.prewarm_panels();
+            let panel = app.panel;
+            let hwnd = GetDlgItem(panel, ID as i32);
+            let cell = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>);
+            let date = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+            let title = "历史事件".repeat(6);
+            app.receive_history(
+                12,
+                HashMap::from([(
+                    16,
+                    vec![history::Entry {
+                        year: "1980".into(),
+                        title,
+                    }],
+                )]),
+            );
+            restore_selection(hwnd, calendar::Calendar::new(date));
+            assert!(cell.borrow().detail_tips.is_some());
+            restore_selection(hwnd, calendar::Calendar::new(date.succ_opt().unwrap()));
+            assert!(cell.borrow().detail_tips.is_none());
+            restore_selection(hwnd, calendar::Calendar::new(date));
+            panel::set_detached(panel, true);
+            app.draft.interface.calendar_layout = config::CalendarLayout::Stacked;
+            app.recreate_resources();
+            assert!(cell.borrow().detail_tips.is_none());
+            assert_eq!(selection(hwnd).unwrap().selected, date);
+            app.close_panel();
+            DestroyWindow(app.hwnd);
+            app.release_resources();
+        });
+    }
+    #[test]
+    fn rollover_tracks_today_except_when_browsing_or_editing() {
+        super::super::visual_checks::on_isolated_desktop(|| unsafe {
+            let parent = CreateWindowExW(
+                0,
+                wide("STATIC").as_ptr(),
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                720,
+                660,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            let hwnd = create(parent, rect(0, 0, WIDTH, HEIGHT), false, true);
+            let cell = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>);
+            let today = Local::now().date_naive();
+            let yesterday = today.pred_opt().unwrap();
+            for (editing, selected, expected) in [
+                (false, yesterday, today),
+                (
+                    false,
+                    yesterday.pred_opt().unwrap(),
+                    yesterday.pred_opt().unwrap(),
+                ),
+                (true, yesterday, yesterday),
+            ] {
+                {
+                    let mut view = cell.borrow_mut();
+                    view.today = yesterday;
+                    view.calendar.select(selected);
+                    view.editing = editing;
+                }
+                layout(hwnd);
+                assert_eq!(selection(hwnd).unwrap().selected, expected);
+            }
+            DestroyWindow(parent);
+        });
+    }
     #[test]
     fn hourly_forecast_switches_and_pages_without_rebuilding_calendar() {
         super::super::visual_checks::on_isolated_desktop(|| unsafe {
@@ -1769,10 +2501,10 @@ mod visual_checks {
                         0
                     );
                     SendMessageW(hwnd, WM_COMMAND, forecast::DAILY as usize, 0);
-                    assert!(cell.borrow().forecast.daily);
+                    assert!(cell.borrow().forecast.daily());
                     snapshot("days");
                     SendMessageW(hwnd, WM_COMMAND, forecast::HOURLY as usize, 0);
-                    assert!(!cell.borrow().forecast.daily);
+                    assert!(!cell.borrow().forecast.daily());
                     assert_eq!(cell.borrow().forecast.page, 5);
                     assert_eq!(cell.borrow().buttons, buttons);
                     SendMessageW(hwnd, WM_COMMAND, ADD_EVENT as usize, 0);
@@ -1784,9 +2516,15 @@ mod visual_checks {
                             "forecast control exposed over inline editor"
                         );
                     }
-                    dismiss_editor(hwnd);
-                    let mut missing = result.clone();
-                    missing
+                    assert!(dismiss_editor(hwnd));
+                    flush_editor(hwnd);
+                    let visible = |id| {
+                        GetWindowLongW(GetDlgItem(hwnd, i32::from(id)), GWL_STYLE) as u32
+                            & WS_VISIBLE
+                            != 0
+                    };
+                    let mut single = result.clone();
+                    single
                         .as_mut()
                         .unwrap()
                         .weather
@@ -1794,10 +2532,52 @@ mod visual_checks {
                         .unwrap()
                         .hourly
                         .clear();
-                    update(hwnd, &config, &missing, false);
+                    update(hwnd, &config, &single, false);
+                    assert!(cell.borrow().forecast.daily());
                     assert_eq!(cell.borrow().forecast.page, 0);
+                    assert!(!(forecast::HOURLY..=forecast::NEXT).any(visible));
+                    snapshot("daily-only");
+                    update(hwnd, &config, &result, false);
+                    assert!(!cell.borrow().forecast.daily());
+                    SendMessageW(hwnd, WM_COMMAND, forecast::DAILY as usize, 0);
+                    SetFocus(GetDlgItem(hwnd, forecast::DAILY as i32));
+                    let mut hourly = result.clone();
+                    let fallback = hourly.as_mut().unwrap();
+                    fallback.fallback = true;
+                    let data = fallback.weather.as_mut().unwrap();
+                    data.provider = Provider::MetNorway;
+                    data.days.clear();
+                    data.feels_like_c = None;
+                    for hour in &mut data.hourly {
+                        hour.precipitation_probability = None;
+                    }
+                    update(hwnd, &config, &hourly, false);
+                    assert!(!cell.borrow().forecast.daily());
+                    assert!(!visible(forecast::HOURLY) && !visible(forecast::DAILY));
+                    assert!(visible(forecast::NEXT));
+                    assert_eq!(GetFocus(), GetDlgItem(hwnd, forecast::NEXT as i32));
+                    snapshot("hourly-only");
+                    for _ in 0..5 {
+                        SendMessageW(hwnd, WM_COMMAND, forecast::NEXT as usize, 0);
+                    }
+                    assert_eq!(GetFocus(), GetDlgItem(hwnd, forecast::PREVIOUS as i32));
+                    single
+                        .as_mut()
+                        .unwrap()
+                        .weather
+                        .as_mut()
+                        .unwrap()
+                        .days
+                        .clear();
+                    update(hwnd, &config, &single, false);
                     assert_eq!(cell.borrow().forecast.count, 0);
+                    assert!(!(forecast::HOURLY..=forecast::NEXT).any(visible));
+                    assert_eq!(GetFocus(), GetDlgItem(hwnd, REFRESH as i32));
                     snapshot("unavailable");
+                    update(hwnd, &config, &result, false);
+                    assert!(cell.borrow().forecast.daily());
+                    assert!(visible(forecast::HOURLY) && visible(forecast::DAILY));
+                    assert_eq!(cell.borrow().buttons, buttons);
                     DestroyWindow(parent);
                 }
             }
@@ -2264,6 +3044,31 @@ mod visual_checks {
     }
 
     #[test]
+    fn extended_break_days_show_the_lunar_date_beside_the_rest_badge() {
+        let mut view = View::new(false, true);
+        let first = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        view.calendar = calendar::Calendar::new(first);
+        view.refresh_dates();
+        let holidays = holidays::Catalog::default();
+        view.holiday_days = view
+            .days
+            .iter()
+            .map(|date| holidays.day(*date).cloned())
+            .collect();
+        let index = view.days.iter().position(|d| *d == first).unwrap();
+        assert_eq!(day_sublabel(&view, index), Some("元旦"));
+        for day in [index + 1, index + 2] {
+            assert_eq!(view.holiday_days[day].as_ref().unwrap().badge(), "休");
+            assert_eq!(
+                day_sublabel(&view, day),
+                Some(view.lunar_labels[day].as_str())
+            );
+        }
+        view.lunar = false;
+        assert_eq!(day_sublabel(&view, index + 1), None);
+    }
+
+    #[test]
     fn holiday_updates_keep_native_dates_without_source_button() {
         super::super::visual_checks::on_isolated_desktop(|| unsafe {
             let parent = CreateWindowExW(
@@ -2584,7 +3389,9 @@ mod visual_checks {
                 });
                 let holidays = holidays::Catalog::default();
                 let now = Utc::now();
-                let v = View {
+                let mut v = View {
+                    home_bounds: RECT::default(),
+                    sample_layout: None,
                     calendar,
                     displayed: Some(calendar),
                     today,
@@ -2594,6 +3401,7 @@ mod visual_checks {
                     enabled: true,
                     busy: false,
                     lunar: true,
+                    history: Default::default(),
                     almanac: true,
                     almanac_hover: Default::default(),
                     seconds: true,
@@ -2608,6 +3416,7 @@ mod visual_checks {
                     editor: null_mut(),
                     editing: false,
                     tips: None,
+                    detail_tips: None,
                     holiday_days: calendar
                         .grid()
                         .iter()
@@ -2649,7 +3458,7 @@ mod visual_checks {
                         make_font(s(12), 400, &design::font_face()),
                         make_font(s(19), 600, &design::font_face()),
                         make_font(s(44), 400, "Segoe UI"),
-                        make_font(s(20), 400, "Segoe MDL2 Assets"),
+                        make_font(s(15), 600, &design::font_face()),
                     ],
                     weather: (!empty).then(|| weather::WeatherResult {
                         weather: Some(weather::Weather {
@@ -2685,6 +3494,8 @@ mod visual_checks {
                     }),
                     forecast: Default::default(),
                 };
+                v.forecast
+                    .sync(v.weather.as_ref().and_then(|r| r.weather.as_ref()), now);
                 let width = s(WIDTH);
                 let height = s(HEIGHT);
                 let dc = CreateCompatibleDC(null_mut());

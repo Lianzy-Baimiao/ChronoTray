@@ -39,7 +39,7 @@ fn isolated_check(
         let session = Session {
             window: null_mut(),
             hook: null_mut(),
-            library: super::dll::load(super::dll::Kind::Taskbar)?,
+            library: super::dll::load()?,
         };
         let function = GetProcAddress(session.library.handle(), export.as_ptr().cast())
             .ok_or("适配 DLL 缺少隔离检查接口")?;
@@ -239,7 +239,7 @@ fn inspect_with_layout(
 ) -> Result<InspectResponse, String> {
     unsafe {
         layout.validate()?;
-        let library = super::dll::load(super::dll::Kind::Taskbar)?;
+        let library = super::dll::load()?;
         let diagnostics = super::diagnostics::collect();
         let taskbar = diagnostics.primary_taskbar()?;
         let class = super::wide(RECEIVER_CLASS);

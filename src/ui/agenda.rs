@@ -26,11 +26,14 @@ const ENABLED: u16 = 4018;
 const COMMIT: u16 = 4020;
 const DELETE: u16 = 4021;
 const MESSAGE: u16 = 4022;
+const ALL_DAY_HINT: u16 = 4024;
 const FOCUS_TIME: u16 = 4100;
 const FOCUS_PHASE: u16 = 4101;
 const FOCUS_TOGGLE: u16 = 4102;
 const FOCUS_RESET: u16 = 4103;
 const FOCUS_SAVE: u16 = 4104;
+const FOCUS_ADJUST: u16 = 4105;
+const FOCUS_SUMMARY: u16 = 4106;
 const FOCUS_WORK: u16 = 4110;
 const FOCUS_SHORT: u16 = 4111;
 const FOCUS_LONG: u16 = 4112;
@@ -52,6 +55,9 @@ const SOUND_BROWSE: u16 = 4403;
 const SOUND_PREVIEW: u16 = 4404;
 const SOUND_SAVE: u16 = 4405;
 const SOUND_STOP: u16 = 4406;
+const SOUND_FILE_LABEL: u16 = 4407;
+const SOUND_POLL: usize = 1;
+const PREVIEW_MESSAGE: &str = "试听中 · 5 秒后自动停止";
 const LEADS: [Option<u32>; 8] = [
     None,
     Some(0),
@@ -81,6 +87,7 @@ pub(super) struct Snapshot {
     checks: HashMap<u16, bool>,
     drafts: HashMap<usize, Draft>,
     timer_tab: usize,
+    focus_expanded: bool,
 }
 struct View {
     hwnd: HWND,
@@ -102,6 +109,9 @@ struct View {
     drafts: HashMap<usize, Draft>,
     timer_tab: usize,
     timer_groups: Vec<Vec<HWND>>,
+    focus_expanded: bool,
+    focus_fields: Vec<HWND>,
+    tips: Option<icons::Tips>,
 }
 impl Drop for View {
     fn drop(&mut self) {
@@ -173,7 +183,7 @@ pub(super) unsafe fn create(
             fonts: [
                 make_font(scale(14), 400, &face),
                 make_font(scale(12), 400, &face),
-                make_font(scale(48), 500, &face),
+                make_font(scale(80), 500, &face),
             ],
             dpi,
             timer_mode: timers,
@@ -187,6 +197,9 @@ pub(super) unsafe fn create(
             drafts: HashMap::new(),
             timer_tab: 0,
             timer_groups: vec![],
+            focus_expanded: false,
+            focus_fields: vec![],
+            tips: None,
         };
         if let Some(saved) = saved.filter(|s| s.timer_mode == timers) {
             view.selected = saved.selected;
@@ -194,6 +207,7 @@ pub(super) unsafe fn create(
             view.filter = saved.filter;
             view.drafts = saved.drafts.clone();
             view.timer_tab = saved.timer_tab;
+            view.focus_expanded = saved.focus_expanded;
         }
         // Build before installing state: synchronous native control messages
         // during construction cannot reenter a partially built editor.
@@ -201,6 +215,7 @@ pub(super) unsafe fn create(
         view.populate();
         if let Some(saved) = saved.filter(|s| s.timer_mode == timers) {
             view.restore(saved);
+            view.update_tabs();
         }
         SetWindowLongPtrW(
             hwnd,
@@ -223,7 +238,7 @@ pub(super) unsafe fn tick(hwnd: HWND) {
     unsafe {
         if let Some(cell) =
             (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>).as_ref()
-            && let Ok(view) = cell.try_borrow()
+            && let Ok(mut view) = cell.try_borrow_mut()
         {
             view.update_timer_labels();
             InvalidateRect(view.field(LIST), null(), 0);
@@ -346,7 +361,6 @@ impl View {
                 for (id, check) in draft.checks {
                     SendMessageW(self.field(id), BM_SETCHECK, usize::from(check), 0);
                 }
-                EnableWindow(self.field(DELETE), i32::from(self.selected != 0));
             } else {
                 self.new_entry();
             }
@@ -550,7 +564,7 @@ impl View {
                 self.timer_layout(width, height);
                 return;
             }
-            let tab_width = (width - 40) / 6;
+            let tab_width = ((width - 40) / 6).min(120);
             for (index, kind) in Kind::ALL.into_iter().enumerate() {
                 self.button(
                     kind.label(),
@@ -560,7 +574,6 @@ impl View {
                     tab_width - 6,
                 );
             }
-            self.rule(20, 68, width - 40);
             let left = (width * 36 / 100).clamp(250, 320);
             self.control(
                 "STATIC",
@@ -572,11 +585,14 @@ impl View {
                 0,
                 24,
                 98,
-                left - 86,
+                left - 136,
                 24,
             );
-            self.button("全部", ALL_DATES, left - 58, 90, 58);
-            self.button("新建事项", NEW, 24, 132, left - 24);
+            self.button("全部", ALL_DATES, left - 104, 90, 58);
+            self.button("新建事项", NEW, left - 34, 90, 34);
+            let mut tips = icons::Tips::new(self.hwnd);
+            tips.add(self.hwnd, self.field(NEW), "新建事项");
+            self.tips = Some(tips);
             let list = self.control(
                 "LISTBOX",
                 "",
@@ -588,18 +604,18 @@ impl View {
                     | LBS_HASSTRINGS as u32
                     | LBS_NOINTEGRALHEIGHT as u32,
                 24,
-                191,
+                132,
                 left - 24,
-                height - 293,
+                height - 234,
             );
             SendMessageW(list, LB_SETITEMHEIGHT, 0, self.s(65) as isize);
             self.control(
                 "STATIC",
-                "暂无事项\r\n点击“新建事项”开始记录",
+                "暂无事项",
                 EMPTY,
                 SS_CENTER,
                 34,
-                239,
+                186,
                 left - 44,
                 70,
             );
@@ -625,7 +641,7 @@ impl View {
                 wide(tr("输入事项标题")).as_ptr() as isize,
             );
             self.edit(
-                "日期 · YYYY-MM-DD",
+                "日期",
                 &self
                     .scope
                     .unwrap_or_else(|| Local::now().date_naive())
@@ -635,7 +651,15 @@ impl View {
                 175,
                 half,
             );
-            self.edit("时间 · 留空为全天", "", TIME, x + half + 16, 175, half);
+            self.edit("时间", "", TIME, x + half + 16, 175, half);
+            for (id, hint) in [(DATE, "YYYY-MM-DD"), (TIME, "全天")] {
+                SendMessageW(
+                    self.field(id),
+                    EM_SETCUEBANNER,
+                    0,
+                    wide(tr(hint)).as_ptr() as isize,
+                );
+            }
             self.label("重复", x, 252, half);
             self.combo(&Repeat::ALL.map(Repeat::label), 0, REPEAT, x, 280, half);
             self.label("提醒", x + half + 16, 252, half);
@@ -702,19 +726,23 @@ impl View {
                 width - 48,
                 24,
             );
-            self.note(
-                "全天事项在 09:00 提醒 · 日历同时显示农历",
+            let hint = self.control(
+                "STATIC",
+                "全天事项在 09:00 提醒",
+                ALL_DAY_HINT,
+                0,
                 24,
                 height - 28,
                 width - 48,
                 24,
             );
+            SetPropW(hint, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
             self.update_tabs();
         }
     }
     unsafe fn timer_layout(&mut self, width: i32, height: i32) {
         unsafe {
-            let tab_width = (width - 184) / 4;
+            let tab_width = ((width - 184) / 4).min(158);
             for (index, label) in ["番茄钟", "定时提醒", "提醒记录", "铃声"]
                 .into_iter()
                 .enumerate()
@@ -728,37 +756,58 @@ impl View {
                 );
             }
             self.button("管理闹钟", 4190, width - 144, 16, 124);
-            self.rule(20, 68, width - 40);
             let half = (width - 88) / 2;
             let right = 64 + half;
             let start = self.children.len();
-            self.heading("当前专注", 24, 94, half);
+            let section = (width - 64).min(744);
+            let left = (width - section) / 2;
+            let top = ((height - 350) / 2).min(height - 524).max(64);
             self.control(
                 "STATIC",
                 "准备专注",
                 FOCUS_PHASE,
                 SS_CENTER,
-                24,
-                153,
-                half,
+                left,
+                top,
+                section,
                 26,
             );
             let clock = self.control(
-                "STATIC", "00:25:00", FOCUS_TIME, SS_CENTER, 24, 194, half, 76,
+                "STATIC",
+                "25:00",
+                FOCUS_TIME,
+                SS_CENTER,
+                left,
+                top + 30,
+                section,
+                116,
             );
             SendMessageW(clock, WM_SETFONT, self.fonts[2] as usize, 0);
             let actions = (half - 16) / 2;
-            self.button("开始专注", FOCUS_TOGGLE, 24, 315, actions);
-            self.button("重置", FOCUS_RESET, 40 + actions, 315, actions);
-            self.note(
-                "阶段结束后响铃。\r\n准备好后，再开始下一段专注或休息。",
-                24,
-                373,
-                half,
-                48,
+            let start_x = (width - 300) / 2;
+            self.button("开始专注", FOCUS_TOGGLE, start_x, top + 168, 182);
+            self.button("重置", FOCUS_RESET, start_x + 194, top + 168, 106);
+            self.rule(left, top + 258, section);
+            self.control(
+                "STATIC",
+                "",
+                FOCUS_SUMMARY,
+                0,
+                left,
+                top + 287,
+                section - 172,
+                26,
             );
-            self.heading("专注节奏", right, 94, half);
-            let cell = (half - 20) / 2;
+            self.button(
+                "调整节奏",
+                FOCUS_ADJUST,
+                left + section - 148,
+                top + 280,
+                148,
+            );
+            self.timer_groups.push(self.children[start..].to_vec());
+            let fields_start = self.children.len();
+            let cell = (section - 48) / 4;
             let settings = self.store.borrow().data.focus.clone();
             for (i, (name, id, value)) in [
                 ("专注 / 分钟", FOCUS_WORK, settings.work),
@@ -773,20 +822,13 @@ impl View {
                     name,
                     &value.to_string(),
                     id,
-                    right + i as i32 % 2 * (cell + 20),
-                    145 + i as i32 / 2 * 83,
+                    left + i as i32 * (cell + 16),
+                    top + 326,
                     cell,
                 );
             }
-            self.button("保存节奏", FOCUS_SAVE, right, 315, half);
-            self.note(
-                "保存后从下一阶段开始使用。\r\n铃声和响铃时长可在“铃声”中调整。",
-                right,
-                373,
-                half,
-                48,
-            );
-            self.timer_groups.push(self.children[start..].to_vec());
+            self.button("保存节奏", FOCUS_SAVE, left + section - 148, top + 396, 148);
+            self.focus_fields = self.children[fields_start..].to_vec();
             let start = self.children.len();
             self.heading("进行中的计时", 24, 94, half);
             let list_height = (height - 316).max(164);
@@ -868,8 +910,11 @@ impl View {
             self.timer_groups.push(self.children[start..].to_vec());
             let start = self.children.len();
             let sound = self.store.borrow().data.sound.clone();
-            self.heading("声音与时长", 24, 94, width - 48);
-            self.label("提醒铃声", 24, 145, half);
+            let section = (width - 64).min(640);
+            let left = (width - section) / 2;
+            let top = ((height - 300) / 2).clamp(80, 164);
+            self.heading("声音与时长", left, top, section);
+            self.label("提醒铃声", left, top + 58, section - 240);
             self.combo(
                 &[
                     "静音",
@@ -887,25 +932,37 @@ impl View {
                 ],
                 sound.tone as usize,
                 SOUND_CHOICE,
-                24,
-                173,
-                half,
+                left,
+                top + 86,
+                section - 240,
             );
             self.edit(
                 "响铃时长 / 秒（5–120）",
                 &sound.seconds.to_string(),
                 SOUND_SECONDS,
-                right,
-                145,
-                half,
+                left + section - 220,
+                top + 58,
+                220,
             );
-            self.edit(
+            self.control(
+                "STATIC",
                 "自定义音乐 · WAV 文件",
+                SOUND_FILE_LABEL,
+                0,
+                left,
+                top + 140,
+                section,
+                24,
+            );
+            self.control(
+                "EDIT",
                 &sound.custom_file,
                 SOUND_PATH,
-                24,
-                234,
-                width - 210,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                left,
+                top + 168,
+                section - 158,
+                32,
             );
             SendMessageW(self.field(SOUND_PATH), EM_SETLIMITTEXT, 32767, 0);
             SendMessageW(
@@ -914,19 +971,18 @@ impl View {
                 0,
                 wide(tr("选择自定义 WAV 时填写")).as_ptr() as isize,
             );
-            self.button("选择文件…", SOUND_BROWSE, width - 166, 262, 142);
-            self.button("保存铃声", SOUND_SAVE, 24, 330, 160);
-            self.button("试听 5 秒", SOUND_PREVIEW, 200, 330, 144);
-            self.note(
-                "适用于闹钟、日程、定时提醒与专注。\r\n使用当前系统音量，选择“静音”后仅显示通知。",
-                24,
-                392,
-                width - 48,
-                48,
+            self.button(
+                "选择文件…",
+                SOUND_BROWSE,
+                left + section - 142,
+                top + 168,
+                142,
             );
+            self.button("保存铃声", SOUND_SAVE, left, top + 144, 160);
+            self.button("试听 5 秒", SOUND_PREVIEW, left + 172, top + 144, 144);
             self.timer_groups.push(self.children[start..].to_vec());
-            self.rule(20, height - 100, width - 40);
             self.button("停止响铃", SOUND_STOP, width - 150, height - 82, 130);
+            ShowWindow(self.field(SOUND_STOP), SW_HIDE);
             self.control(
                 "STATIC",
                 &self.message.clone(),
@@ -937,7 +993,6 @@ impl View {
                 width - 194,
                 28,
             );
-            self.note("关闭窗口后仍会计时与提醒", 24, height - 36, width - 48, 24);
             self.update_tabs();
         }
     }
@@ -957,6 +1012,50 @@ impl View {
         unsafe {
             let hwnd = self.control("STATIC", "", 0, 0, x, y, width, 1);
             widgets::divider(hwnd);
+        }
+    }
+    unsafe fn update_all_day_hint(&self) {
+        if self.timer_mode {
+            return;
+        }
+        unsafe {
+            let all_day = self.value(TIME).trim().is_empty()
+                && self.checked(ENABLED)
+                && self.choice(REMIND) != 0;
+            ShowWindow(
+                self.field(ALL_DAY_HINT),
+                if all_day { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+    }
+    unsafe fn update_sound_fields(&self) {
+        unsafe {
+            let custom = self.choice(SOUND_CHOICE) == 11;
+            for id in [SOUND_FILE_LABEL, SOUND_PATH, SOUND_BROWSE] {
+                ShowWindow(self.field(id), if custom { SW_SHOWNA } else { SW_HIDE });
+            }
+            let mut anchor: RECT = std::mem::zeroed();
+            GetWindowRect(
+                self.field(if custom { SOUND_PATH } else { SOUND_CHOICE }),
+                &mut anchor,
+            );
+            let mut point = POINT {
+                x: anchor.left,
+                y: anchor.top,
+            };
+            ScreenToClient(self.hwnd, &mut point);
+            for (id, offset) in [(SOUND_SAVE, 0), (SOUND_PREVIEW, 172)] {
+                SetWindowPos(
+                    self.field(id),
+                    null_mut(),
+                    point.x + self.s(offset),
+                    point.y + self.s(58),
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            InvalidateRect(self.hwnd, null(), 0);
         }
     }
     unsafe fn update_tabs(&self) {
@@ -983,6 +1082,48 @@ impl View {
                             },
                         );
                     }
+                }
+                for &field in &self.focus_fields {
+                    ShowWindow(
+                        field,
+                        if self.timer_tab == 0 && self.focus_expanded {
+                            SW_SHOWNA
+                        } else {
+                            SW_HIDE
+                        },
+                    );
+                }
+                if self.timer_tab == 0 {
+                    let settings = &self.store.borrow().data.focus;
+                    let summary = if i18n::english() {
+                        format!(
+                            "Focus {}m   ·   Short {}m   ·   Long {}m / {} rounds",
+                            settings.work,
+                            settings.short_break,
+                            settings.long_break,
+                            settings.rounds
+                        )
+                    } else {
+                        format!(
+                            "专注 {} 分钟   ·   短休 {} 分钟   ·   每 {} 轮长休 {} 分钟",
+                            settings.work,
+                            settings.short_break,
+                            settings.rounds,
+                            settings.long_break
+                        )
+                    };
+                    set_text(self.field(FOCUS_SUMMARY), &summary);
+                    set_text(
+                        self.field(FOCUS_ADJUST),
+                        if self.focus_expanded {
+                            "收起"
+                        } else {
+                            "调整节奏"
+                        },
+                    );
+                }
+                if self.timer_tab == 3 {
+                    self.update_sound_fields();
                 }
                 if self.timer_tab == 2 {
                     let empty = SendMessageW(self.field(HISTORY), LB_GETCOUNT, 0, 0) == 0;
@@ -1011,6 +1152,25 @@ impl View {
                     );
                 }
             } else {
+                let editing = self.selected != 0;
+                let delete = self.field(DELETE);
+                if !editing && GetFocus() == delete {
+                    SetFocus(self.field(TITLE));
+                }
+                ShowWindow(delete, if editing { SW_SHOWNA } else { SW_HIDE });
+                EnableWindow(delete, i32::from(editing));
+                ShowWindow(
+                    self.field(ALL_DATES),
+                    if self.scope.is_some() {
+                        SW_SHOWNA
+                    } else {
+                        SW_HIDE
+                    },
+                );
+                if self.scope.is_none() {
+                    set_text(self.field(SCOPE), "全部日期 · 即将到来");
+                }
+                self.update_all_day_hint();
                 ShowWindow(
                     self.field(DONE),
                     if self.filter == 1 { SW_SHOWNA } else { SW_HIDE },
@@ -1037,7 +1197,15 @@ impl View {
                         tr(self.kind().label())
                     ),
                 );
-                set_text(self.field(NEW), &format!("新建{}", self.kind().label()));
+                set_text(
+                    self.field(NEW),
+                    &format!(
+                        "{}{}{}",
+                        tr("新建"),
+                        if i18n::english() { " " } else { "" },
+                        tr(self.kind().label())
+                    ),
+                );
             }
         }
     }
@@ -1168,11 +1336,30 @@ impl View {
             self.update_tabs();
         }
     }
-    unsafe fn update_timer_labels(&self) {
+    unsafe fn sync_sound_button(&mut self) {
+        unsafe {
+            let stop = self.field(SOUND_STOP);
+            let playing = litetray::platform::sound::is_playing();
+            if (GetWindowLongW(stop, GWL_STYLE) as u32 & WS_VISIBLE != 0) != playing {
+                ShowWindow(stop, if playing { SW_SHOWNA } else { SW_HIDE });
+                if playing {
+                    SetTimer(self.hwnd, SOUND_POLL, 250, None);
+                } else {
+                    KillTimer(self.hwnd, SOUND_POLL);
+                    if self.message == PREVIEW_MESSAGE {
+                        self.message.clear();
+                        set_text(self.field(MESSAGE), "");
+                    }
+                }
+            }
+        }
+    }
+    unsafe fn update_timer_labels(&mut self) {
         unsafe {
             if !self.timer_mode {
                 return;
             }
+            self.sync_sound_button();
             let store = self.store.borrow();
             if let Some(timer) = store
                 .data
@@ -1187,7 +1374,11 @@ impl View {
                 );
                 set_text(
                     self.field(FOCUS_PHASE),
-                    &format!("{} · 已完成 {} 轮", timer.phase.label(), timer.rounds),
+                    &if i18n::english() {
+                        format!("{} · {} complete", tr(timer.phase.label()), timer.rounds)
+                    } else {
+                        format!("{} · 已完成 {} 轮", timer.phase.label(), timer.rounds)
+                    },
                 );
                 set_text(
                     self.field(FOCUS_TOGGLE),
@@ -1261,7 +1452,6 @@ impl View {
                 },
                 0,
             );
-            EnableWindow(self.field(DELETE), i32::from(entry.id != 0));
         }
     }
     fn read_entry(&self) -> Result<Entry, String> {
@@ -1299,6 +1489,7 @@ impl View {
             scope: self.scope,
             drafts: self.drafts.clone(),
             timer_tab: self.timer_tab,
+            focus_expanded: self.focus_expanded,
             text: [
                 TITLE,
                 DATE,
@@ -1349,6 +1540,17 @@ impl View {
     }
     unsafe fn command(&mut self, id: u16, notification: u16) -> Result<(), String> {
         unsafe {
+            if (id == TIME && notification == EN_CHANGE as u16)
+                || (id == ENABLED && notification == BN_CLICKED as u16)
+                || (id == REMIND && notification == CBN_SELCHANGE as u16)
+            {
+                self.update_all_day_hint();
+                return Ok(());
+            }
+            if id == SOUND_CHOICE && notification == CBN_SELCHANGE as u16 {
+                self.update_sound_fields();
+                return Ok(());
+            }
             if id == LIST && notification == LBN_SELCHANGE as u16 {
                 let index = SendMessageW(self.field(LIST), LB_GETCURSEL, 0, 0);
                 self.selected = self.ids.get(index as usize).copied().unwrap_or(0);
@@ -1385,14 +1587,22 @@ impl View {
                     if let Some(path) = choose_sound_file(self.root)? {
                         set_text(self.field(SOUND_PATH), &path.to_string_lossy());
                         SendMessageW(self.field(SOUND_CHOICE), CB_SETCURSEL, 11, 0);
+                        self.update_sound_fields();
                     }
                 }
                 SOUND_PREVIEW => {
                     litetray::platform::sound::play(&self.read_sound()?, true)?;
-                    self.message = "试听中 · 5 秒后自动停止".into();
+                    self.sync_sound_button();
+                    self.message = if litetray::platform::sound::is_playing() {
+                        PREVIEW_MESSAGE
+                    } else {
+                        "静音"
+                    }
+                    .into();
                 }
                 SOUND_STOP => {
                     litetray::platform::sound::stop();
+                    self.sync_sound_button();
                     self.message = "已停止响铃".into();
                 }
                 SOUND_SAVE => {
@@ -1405,7 +1615,10 @@ impl View {
                 }
                 NEW => {
                     self.new_entry();
-                    self.message = "新建日程 · 填写后保存".into();
+                    self.message.clear();
+                    SendMessageW(self.field(LIST), LB_SETCURSEL, usize::MAX, 0);
+                    self.update_tabs();
+                    SetFocus(self.field(TITLE));
                 }
                 ALL_DATES => {
                     self.scope = None;
@@ -1454,6 +1667,11 @@ impl View {
                     })?;
                     self.update_timer_labels();
                 }
+                FOCUS_ADJUST => {
+                    self.focus_expanded = !self.focus_expanded;
+                    self.update_tabs();
+                    InvalidateRect(self.hwnd, null(), 0);
+                }
                 FOCUS_SAVE => {
                     let number = |id| {
                         self.value(id)
@@ -1472,6 +1690,10 @@ impl View {
                         data.focus = settings;
                         Ok(())
                     })?;
+                    self.focus_expanded = false;
+                    SetFocus(self.field(FOCUS_ADJUST));
+                    self.update_tabs();
+                    InvalidateRect(self.hwnd, null(), 0);
                     self.message = "节奏已保存，从下一阶段开始使用".into();
                     self.update_timer_labels();
                 }
@@ -1534,6 +1756,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         match msg {
+            WM_TIMER if w == SOUND_POLL => {
+                if let Ok(mut view) = (*raw).try_borrow_mut() {
+                    view.sync_sound_button();
+                }
+                0
+            }
             WM_COMMAND => {
                 if let Ok(mut view) = (*raw).try_borrow_mut()
                     && let Err(error) = view.command((w & 0xffff) as u16, (w >> 16) as u16)
@@ -1557,7 +1785,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                     GetClientRect(hwnd, &mut r);
                     let buffer = design::PaintBuffer::for_window(dc, r, hwnd);
                     let dc = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
-                    design::fill(dc, r, t.surface);
+                    page::paint_background(hwnd, dc, r, t);
                     page::paint_fields(hwnd, dc, t);
                 }
                 if msg != WM_PRINTCLIENT {
@@ -1689,6 +1917,8 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                 && id - TYPE_TAB + 1 == view.filter as u16
                 || (TIMER_TAB..TIMER_TAB + 4).contains(&id)
                     && id - TIMER_TAB == view.timer_tab as u16;
+            let tab =
+                (TYPE_TAB..TYPE_TAB + 6).contains(&id) || (TIMER_TAB..TIMER_TAB + 4).contains(&id);
             let primary = matches!(id, COMMIT | FOCUS_TOGGLE | TIMER_START | SOUND_SAVE);
             let hover = !GetPropW(item.hwndItem, wide("LiteTray.Hover").as_ptr()).is_null();
             let disabled = item.itemState & ODS_DISABLED != 0;
@@ -1696,23 +1926,42 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                 t.field
             } else if primary {
                 t.accent
-            } else if active_tab || hover || selected {
+            } else if active_tab
+                || hover
+                || selected
+                || tab && focused && item.itemState & ODS_NOFOCUSRECT == 0
+            {
                 t.tint
+            } else if tab || id == DELETE {
+                t.surface
             } else {
                 t.field
             };
             design::fill(item.hDC, item.rcItem, t.surface);
-            design::rounded(
-                item.hDC,
-                item.rcItem,
-                color,
-                if active_tab || focused {
-                    t.accent
-                } else {
-                    t.border
-                },
-                view.s(8),
-            );
+            let focus_ring = focused && item.itemState & ODS_NOFOCUSRECT == 0;
+            let border = if focus_ring || t.high_contrast && active_tab {
+                t.accent
+            } else if tab || id == DELETE || primary {
+                color
+            } else {
+                t.border
+            };
+            design::rounded(item.hDC, item.rcItem, color, border, view.s(12));
+            if id == NEW {
+                icons::draw(
+                    item.hDC,
+                    icons::Icon::Plus,
+                    design::rect(
+                        item.rcItem.left + view.s(8),
+                        item.rcItem.top + view.s(8),
+                        view.s(18),
+                        view.s(18),
+                    ),
+                    t.accent,
+                    color,
+                );
+                return;
+            }
             design::text(
                 item.hDC,
                 &window_text(item.hwndItem),
@@ -1724,6 +1973,8 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                     t.on_accent
                 } else if active_tab {
                     t.accent
+                } else if (tab || id == DELETE) && !hover {
+                    t.muted
                 } else {
                     t.text
                 },

@@ -47,7 +47,6 @@ jobs:
           path: |
             target/release/LiteTray.exe
             target/release/litetray_taskbar_adapter.dll
-            target/release/litetray_popup_hook.dll
             target/release/LiteTray.Compatibility.exe
             target/release/Compatibility-Licenses/
   candidate-tool:

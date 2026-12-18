@@ -16,6 +16,7 @@ use litetray_adapter_protocol::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     ptr::{null, null_mut},
     rc::Rc,
     sync::{
@@ -57,6 +58,16 @@ pub fn service(main: HWND, config: Config, now: u64) -> Result<Service, String> 
 impl taskbar_service::Backend for Native {
     type Prepared = Preflight;
     type Session = Connection;
+    fn shell_ready(&self) -> bool {
+        unsafe {
+            let taskbar = FindWindowW(wide("Shell_TrayWnd").as_ptr(), null());
+            let mut bounds = RECT::default();
+            !taskbar.is_null()
+                && GetWindowRect(taskbar, &mut bounds) != 0
+                && bounds.right > bounds.left
+                && bounds.bottom > bounds.top
+        }
+    }
     fn prepare(
         &self,
         config: &Config,
@@ -68,8 +79,7 @@ impl taskbar_service::Backend for Native {
         std::thread::spawn(move || {
             let prepared = (|| {
                 let mut prepared = prepare_for_service_with_retry(&config, retry)?;
-                let image = super::dll::prepare_current(super::dll::Kind::Taskbar)
-                    .map_err(PreparationFailure::temporary)?;
+                let image = super::dll::prepare_current().map_err(PreparationFailure::temporary)?;
                 let mut key = crate::taskbar_safety::identity(
                     &image.sha256,
                     &prepared.layout,
@@ -236,7 +246,7 @@ struct Context {
     request: Prepare,
     reply: RefCell<Option<Reply>>,
     gate: RefCell<Option<Gate>>,
-    pending: RefCell<Option<Activation>>,
+    pending: RefCell<VecDeque<Activation>>,
     active: Cell<bool>,
     main: HWND,
     pid: u32,
@@ -311,7 +321,7 @@ impl Connection {
                 },
                 reply: RefCell::new(None),
                 gate: RefCell::new(None),
-                pending: RefCell::new(None),
+                pending: RefCell::default(),
                 active: Cell::new(false),
                 main,
                 pid,
@@ -379,7 +389,7 @@ impl Connection {
                 hook: null_mut(),
                 module: match image {
                     Some(image) => image.load()?,
-                    None => super::dll::load(super::dll::Kind::Taskbar)?,
+                    None => super::dll::load()?,
                 },
             };
             let entry =
@@ -606,7 +616,7 @@ impl Connection {
     pub fn stop(&self) -> Result<(), String> {
         let _call = self.enter()?;
         self.context.active.set(false);
-        self.context.pending.borrow_mut().take();
+        self.context.pending.borrow_mut().clear();
         if self.restored.get() {
             return Ok(());
         }
@@ -632,7 +642,7 @@ impl Connection {
         use taskbar_service::RestoreProgress;
         let _call = self.enter()?;
         self.context.active.set(false);
-        self.context.pending.borrow_mut().take();
+        self.context.pending.borrow_mut().clear();
         if self.restored.get() || unsafe { WaitForSingleObject(self.process, 0) } == WAIT_OBJECT_0 {
             self.confirm_restored();
             return Ok(RestoreProgress::Confirmed);
@@ -668,14 +678,14 @@ impl Connection {
             || self.status_with_timeout(PERIODIC_RPC_MILLIS) == Ok(SessionStatus::Closed)
         {
             self.context.active.set(false);
-            self.context.pending.borrow_mut().take();
+            self.context.pending.borrow_mut().clear();
             self.confirm_restored();
             return true;
         }
         false
     }
     pub fn take_activation(&self) -> Option<Activation> {
-        let event = self.context.pending.borrow_mut().take()?;
+        let event = self.context.pending.borrow_mut().pop_front()?;
         // The sender already validated the live lease and the receiver accepted
         // its nonce, source HWND and sequence. A synchronous status roundtrip
         // here could wait 1s or discard that click on a transient Busy response.
@@ -791,7 +801,6 @@ unsafe extern "system" fn receive(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             );
             if event.source_window != w as u64
                 || !context.request.input_options().allows(event.input)
-                || calendar && context.pending.borrow().is_some()
             {
                 return 0;
             }
@@ -811,7 +820,7 @@ unsafe extern "system" fn receive(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             if PostMessageW(context.main, WM_ACTIVATED, 0, 0) == 0 {
                 return 0;
             }
-            *context.pending.borrow_mut() = Some(event);
+            context.pending.borrow_mut().push_back(event);
             return 1;
         }
         0
@@ -931,7 +940,7 @@ mod restoration_checks {
                             },
                             reply: RefCell::new(None),
                             gate: RefCell::new(None),
-                            pending: RefCell::new(None),
+                            pending: RefCell::default(),
                             active: Cell::new(false),
                             main: hwnd,
                             pid,
@@ -1466,8 +1475,7 @@ mod activation_checks {
         }
         unsafe { DefWindowProcW(hwnd, msg, w, l) }
     }
-    #[test]
-    fn accepted_click_survives_a_busy_shell_without_another_roundtrip() {
+    fn with_active_clock(check: impl FnOnce(&Connection, Activation)) {
         unsafe {
             let tid = GetCurrentThreadId();
             let pid = GetCurrentProcessId();
@@ -1538,8 +1546,10 @@ mod activation_checks {
                     mirror_icons: false,
                 },
                 reply: RefCell::new(None),
-                gate: RefCell::new(None),
-                pending: RefCell::new(Some(event)),
+                gate: RefCell::new(Some(
+                    Gate::new(event.owner.clone(), vec![(1, endpoint as u64)]).unwrap(),
+                )),
+                pending: RefCell::default(),
                 active: Cell::new(true),
                 main: endpoint,
                 pid,
@@ -1561,15 +1571,60 @@ mod activation_checks {
                 clocks: true,
                 permit: None,
             };
-            let accepted = connection.take_activation();
+            SetWindowLongPtrW(
+                endpoint,
+                GWLP_USERDATA,
+                Rc::as_ptr(&connection.context) as isize,
+            );
+            check(&connection, event);
             CloseHandle(connection.process);
             connection.process = null_mut();
             DestroyWindow(endpoint);
             drop(connection);
-            assert!(
-                accepted.is_some(),
-                "an authenticated click was discarded when the shell was temporarily busy"
-            );
         }
+    }
+    fn send_click(connection: &Connection, event: &Activation) -> LRESULT {
+        let bytes = serde_json::to_vec(event).unwrap();
+        let copy = COPYDATASTRUCT {
+            dwData: EVENT_TAG,
+            cbData: bytes.len() as u32,
+            lpData: bytes.as_ptr().cast_mut().cast(),
+        };
+        let endpoint = connection.endpoint.get();
+        unsafe {
+            receive(
+                endpoint,
+                WM_COPYDATA,
+                endpoint as usize,
+                &copy as *const _ as isize,
+            )
+        }
+    }
+    #[test]
+    fn accepted_click_survives_a_busy_shell_without_another_roundtrip() {
+        with_active_clock(|connection, event| {
+            assert_eq!(send_click(connection, &event), 1);
+            assert!(connection.take_activation().is_some());
+        });
+    }
+    #[test]
+    fn clock_regression_queued_clicks_arrive_once_in_order() {
+        with_active_clock(|connection, mut event| {
+            for sequence in 1..=4 {
+                event.sequence = sequence;
+                let mut invalid = event.clone();
+                invalid.owner.nonce += 1;
+                assert_eq!(send_click(connection, &invalid), 0);
+                invalid = event.clone();
+                invalid.source_window += 1;
+                assert_eq!(send_click(connection, &invalid), 0);
+                assert_eq!(send_click(connection, &event), 1, "click {sequence}");
+                assert_eq!(send_click(connection, &event), 0);
+            }
+            for sequence in 1..=4 {
+                assert_eq!(connection.take_activation().unwrap().sequence, sequence);
+            }
+            assert!(connection.take_activation().is_none());
+        });
     }
 }

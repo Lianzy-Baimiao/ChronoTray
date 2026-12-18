@@ -298,7 +298,11 @@ unsafe extern "system" fn static_proc(
     _: usize,
 ) -> LRESULT {
     unsafe {
-        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && interface::glass_active(hwnd) {
+        // DirectWrite uses the same fallback for Chinese in monospace labels
+        // as in the tabs, buttons and flyout, even on an opaque window.
+        let custom = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT)
+            && (interface::code() || interface::glass_active(hwnd));
+        if custom && matches!(msg, WM_PAINT | WM_PRINTCLIENT) {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
                 w as HDC
@@ -323,7 +327,9 @@ unsafe extern "system" fn static_proc(
             } else {
                 DT_WORDBREAK
             };
-            let color = if !GetPropW(hwnd, wide("LiteTray.Muted").as_ptr()).is_null() {
+            let color = if !GetPropW(hwnd, wide("LiteTray.Comment").as_ptr()).is_null() {
+                theme.secondary()
+            } else if !GetPropW(hwnd, wide("LiteTray.Muted").as_ptr()).is_null() {
                 theme.muted
             } else {
                 theme.text
@@ -342,9 +348,9 @@ unsafe extern "system" fn static_proc(
             }
             return 0;
         }
-        if msg == WM_SETTEXT && interface::glass_active(hwnd) {
-            // A static control draws its new text at once, outside WM_PAINT
-            // and with an opaque background. Let only the glass paint draw.
+        if custom && msg == WM_SETTEXT && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+            // Prevent the immediate opaque GDI pass. WM_SETREDRAW(TRUE)
+            // also makes a hidden control visible, so skip hidden labels.
             DefSubclassProc(hwnd, WM_SETREDRAW, 0, 0);
             let result = DefSubclassProc(hwnd, msg, w, l);
             DefSubclassProc(hwnd, WM_SETREDRAW, 1, 0);
@@ -352,6 +358,7 @@ unsafe extern "system" fn static_proc(
             return result;
         }
         if msg == WM_NCDESTROY {
+            RemovePropW(hwnd, wide("LiteTray.Comment").as_ptr());
             RemoveWindowSubclass(hwnd, Some(static_proc), id);
         }
         DefSubclassProc(hwnd, msg, w, l)
@@ -362,7 +369,134 @@ unsafe extern "system" fn static_proc(
 /// control. Stage its paint so GDI's zero alpha cannot erase dark glyphs.
 pub(super) unsafe fn glass_control(hwnd: HWND) {
     unsafe {
-        SetWindowSubclass(hwnd, Some(glass_control_proc), 26, 0);
+        let mut class = [0u16; 16];
+        let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+        let checkbox = String::from_utf16_lossy(&class[..len.max(0) as usize])
+            .eq_ignore_ascii_case("button")
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0xf == BS_AUTOCHECKBOX as u32;
+        SetWindowSubclass(hwnd, Some(glass_control_proc), 26, checkbox as usize);
+    }
+}
+
+unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
+    unsafe {
+        let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
+        let s = |n: i32| n * dpi / 96;
+        let checked = SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED as isize;
+        let enabled = IsWindowEnabled(hwnd) != 0;
+        let ink = if enabled { theme.text } else { theme.muted };
+        let edge = if checked && enabled {
+            theme.accent
+        } else {
+            theme.muted
+        };
+        let id = GetDlgCtrlID(hwnd) as u16;
+        if (panel_settings::CHECK..panel_settings::UP).contains(&id)
+            || matches!(
+                id,
+                204 | 220
+                    | 502
+                    | 308
+                    | 400
+                    | 602
+                    | 603
+                    | settings::VOLUME_SCROLL
+                    | settings::VOLUME_MUTE
+            )
+        {
+            let h = s(18).min(bounds.bottom);
+            let width = s(33);
+            let track = design::rect(
+                bounds.right - width - s(1),
+                (bounds.bottom - h) / 2,
+                width,
+                h,
+            );
+            let active = !GetPropW(hwnd, wide("LiteTray.Hover").as_ptr()).is_null();
+            let rim = if checked || active {
+                edge
+            } else {
+                theme.control_border
+            };
+            design::rounded(
+                dc,
+                track,
+                if checked { edge } else { theme.control },
+                rim,
+                h,
+            );
+            let inset = s(4);
+            let x = if checked { track.right - h } else { track.left };
+            let knob = design::rect(x + inset, track.top + inset, h - inset * 2, h - inset * 2);
+            let color = if checked {
+                theme.on_accent
+            } else {
+                theme.muted
+            };
+            design::rounded(dc, knob, color, color, h - inset * 2);
+            let label = RECT {
+                right: track.left - s(8),
+                ..bounds
+            };
+            design::text(
+                dc,
+                &window_text(hwnd),
+                label,
+                SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+                if panel_settings::highlighted(id) {
+                    theme.accent
+                } else if checked || active {
+                    ink
+                } else {
+                    theme.muted
+                },
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            );
+            if GetFocus() == hwnd
+                && SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0
+            {
+                DrawFocusRect(dc, &label);
+            }
+            return;
+        }
+        let size = s(16).min(bounds.bottom);
+        let mark = design::rect(s(1), (bounds.bottom - size) / 2, size, size);
+        design::rounded(
+            dc,
+            mark,
+            if checked { edge } else { theme.field },
+            edge,
+            s(5),
+        );
+        if checked {
+            let icon = make_font(s(11), 600, "Segoe MDL2 Assets");
+            design::text(
+                dc,
+                "\u{e73e}",
+                mark,
+                icon,
+                theme.on_accent,
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER,
+            );
+            DeleteObject(icon);
+        }
+        let label = RECT {
+            left: s(26),
+            ..bounds
+        };
+        design::text(
+            dc,
+            &window_text(hwnd),
+            label,
+            SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+            ink,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        if GetFocus() == hwnd
+            && SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0
+        {
+            DrawFocusRect(dc, &label);
+        }
     }
 }
 
@@ -372,10 +506,12 @@ unsafe extern "system" fn glass_control_proc(
     w: WPARAM,
     l: LPARAM,
     id: usize,
-    _: usize,
+    checkbox: usize,
 ) -> LRESULT {
     unsafe {
-        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && interface::glass_active(hwnd) {
+        if matches!(msg, WM_PAINT | WM_PRINTCLIENT)
+            && (checkbox != 0 || interface::glass_active(hwnd))
+        {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
                 w as HDC
@@ -394,8 +530,12 @@ unsafe extern "system" fn glass_control_proc(
                 bounds,
                 if field { theme.field } else { theme.surface },
             );
-            let result =
-                DefSubclassProc(hwnd, WM_PRINTCLIENT, memory as usize, PRF_CLIENT as isize);
+            let result = if checkbox != 0 && !theme.high_contrast {
+                paint_check(hwnd, memory, bounds, theme);
+                0
+            } else {
+                DefSubclassProc(hwnd, WM_PRINTCLIENT, memory as usize, PRF_CLIENT as isize)
+            };
             drop(buffer);
             if msg != WM_PRINTCLIENT {
                 EndPaint(hwnd, &ps);
@@ -597,65 +737,6 @@ pub(super) unsafe fn caption_font(hwnd: HWND, dpi: u32) {
     }
 }
 
-pub(super) const CARD_GROUP: &str = "LiteTray.CardGroup";
-/// Marks an invisible placeholder whose bounds the page paints as one
-/// outlined group of `rows` equal settings rows. The group has no window
-/// surface of its own, so the labels and inputs above it never flicker.
-pub(super) unsafe fn card_group(hwnd: HWND, rows: usize) {
-    unsafe {
-        ShowWindow(hwnd, SW_HIDE);
-        SetPropW(hwnd, wide(CARD_GROUP).as_ptr(), rows.max(1) as HANDLE);
-        SetWindowSubclass(hwnd, Some(card_group_proc), 29, 0);
-    }
-}
-unsafe extern "system" fn card_group_proc(
-    hwnd: HWND,
-    msg: u32,
-    w: WPARAM,
-    l: LPARAM,
-    id: usize,
-    _: usize,
-) -> LRESULT {
-    unsafe {
-        if msg == WM_NCDESTROY {
-            RemovePropW(hwnd, wide(CARD_GROUP).as_ptr());
-            RemoveWindowSubclass(hwnd, Some(card_group_proc), id);
-        }
-        DefSubclassProc(hwnd, msg, w, l)
-    }
-}
-pub(super) unsafe fn paint_card_groups(hwnd: HWND, dc: HDC, theme: design::Theme) {
-    unsafe {
-        let scale = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
-        let mut child = GetWindow(hwnd, GW_CHILD);
-        while !child.is_null() {
-            let rows = GetPropW(child, wide(CARD_GROUP).as_ptr()) as i32;
-            if rows > 0 {
-                let mut r: RECT = std::mem::zeroed();
-                GetWindowRect(child, &mut r);
-                MapWindowPoints(null_mut(), hwnd, &mut r as *mut RECT as *mut POINT, 2);
-                // On glass the rows are parted by hairlines alone.
-                if !interface::glass_active(hwnd) {
-                    design::card(dc, r, theme.surface, theme.border, 12 * scale / 96);
-                }
-                for row in 1..rows {
-                    design::fill(
-                        dc,
-                        design::rect(
-                            r.left + 1,
-                            r.top + (r.bottom - r.top) * row / rows,
-                            r.right - r.left - 2,
-                            1,
-                        ),
-                        theme.border,
-                    );
-                }
-            }
-            child = GetWindow(child, GW_HWNDNEXT);
-        }
-    }
-}
-
 pub(super) const PREVIEW: u16 = 820;
 struct PreviewData {
     clock: config::ClockConfig,
@@ -672,9 +753,14 @@ impl Drop for PreviewData {
         }
     }
 }
-pub(super) unsafe fn preview(hwnd: HWND, config: &config::ClockConfig, dark: bool, dpi: u32) {
+unsafe fn preview_data(
+    hwnd: HWND,
+    config: &config::ClockConfig,
+    dark: bool,
+    dpi: u32,
+) -> PreviewData {
     unsafe {
-        let mut data = Box::new(PreviewData {
+        let mut data = PreviewData {
             clock: config.clone(),
             dark,
             dpi,
@@ -699,7 +785,7 @@ pub(super) unsafe fn preview(hwnd: HWND, config: &config::ClockConfig, dark: boo
                         .unwrap_or(&config.font_family),
                 ),
             ],
-        });
+        };
         // Fit both lines by the same ratio so large configured fonts remain
         // legible in the compact sample without clipping their ascenders.
         let dc = GetDC(hwnd);
@@ -739,7 +825,15 @@ pub(super) unsafe fn preview(hwnd: HWND, config: &config::ClockConfig, dark: boo
             }
         }
         ReleaseDC(hwnd, dc);
-        SetWindowSubclass(hwnd, Some(preview_proc), 17, Box::into_raw(data) as usize);
+        data
+    }
+}
+pub(super) unsafe fn preview(hwnd: HWND, config: &config::ClockConfig, dark: bool, dpi: u32) {
+    unsafe {
+        let pointer = Box::into_raw(Box::new(preview_data(hwnd, config, dark, dpi)));
+        if SetWindowSubclass(hwnd, Some(preview_proc), 17, pointer as usize) == 0 {
+            drop(Box::from_raw(pointer));
+        }
     }
 }
 pub(super) unsafe fn update_preview(hwnd: HWND, config: &config::ClockConfig) {
@@ -748,13 +842,19 @@ pub(super) unsafe fn update_preview(hwnd: HWND, config: &config::ClockConfig) {
         if GetWindowSubclass(hwnd, Some(preview_proc), 17, &mut pointer) == 0 {
             return;
         }
-        let previous = Box::from_raw(pointer as *mut PreviewData);
-        let dark = previous.dark;
-        let dpi = previous.dpi;
-        // Replace data while no paint is running; SetWindowSubclass retains the
-        // same callback and changes only its owned per-control state pointer.
-        preview(hwnd, config, dark, dpi);
-        drop(previous);
+        let data = &mut *(pointer as *mut PreviewData);
+        let old = &data.clock;
+        if old.font_family != config.font_family
+            || old.font_size != config.font_size
+            || old.top_style.font_size != config.top_style.font_size
+            || old.top_style.font_family != config.top_style.font_family
+            || old.bottom_style.font_size != config.bottom_style.font_size
+            || old.bottom_style.font_family != config.bottom_style.font_family
+        {
+            *data = preview_data(hwnd, config, data.dark, data.dpi);
+        } else {
+            data.clock.clone_from(config);
+        }
         InvalidateRect(hwnd, null(), 0);
     }
 }
@@ -815,25 +915,46 @@ unsafe extern "system" fn preview_proc(
             GetClientRect(hwnd, &mut r);
             let buffer = design::PaintBuffer::new(dc, r);
             let dc = buffer.as_ref().map_or(dc, |b| b.dc);
-            let s = |n| n * data.dpi as i32 / 96;
+            let s = |n: i32| n * r.bottom / 100;
             design::fill(dc, r, t.surface);
-            design::rounded(dc, r, t.bg, t.border, s(10));
+            let backdrop = if t.high_contrast {
+                t.bg
+            } else {
+                design::blend(t.bg, t.accent, 6)
+            };
+            design::rounded(dc, r, backdrop, backdrop, s(22));
+            let label = if interface::code() {
+                format!("$ {}", tr("任务栏预览"))
+            } else {
+                tr("任务栏预览").to_owned()
+            };
+            let caption = DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+            let has_weather = [&data.clock.top_line, &data.clock.bottom_line]
+                .iter()
+                .any(|line| line.contains("%weather"));
             design::text(
                 dc,
-                tr("任务栏时钟预览"),
-                design::rect(s(18), s(10), s(190), s(23)),
+                &label,
+                design::rect(
+                    s(24),
+                    if has_weather { s(25) } else { s(38) },
+                    s(150),
+                    s(24),
+                ),
                 data.fonts[0],
                 t.muted,
-                DT_LEFT | DT_SINGLELINE,
+                caption,
             );
-            design::text(
-                dc,
-                tr("示例天气 · 保存后应用"),
-                design::rect(s(18), s(38), s(220), s(22)),
-                data.fonts[0],
-                t.muted,
-                DT_LEFT | DT_SINGLELINE,
-            );
+            if has_weather {
+                design::text(
+                    dc,
+                    tr("示例天气"),
+                    design::rect(s(24), s(49), s(150), s(22)),
+                    data.fonts[0],
+                    t.muted,
+                    caption,
+                );
+            }
             let now = Local::now();
             let frame = clock::frame_with_weather(
                 &data.clock,
@@ -857,23 +978,69 @@ unsafe extern "system" fn preview_proc(
                 litetray_adapter_protocol::clock::Alignment::Center => DT_CENTER,
                 _ => DT_RIGHT,
             };
-            let area = design::rect(s(250), s(8), r.right - s(274), s(28));
-            design::text(
-                dc,
-                &frame.text.top,
-                area,
-                data.fonts[1],
-                color(&data.clock.top_color),
-                alignment(&data.clock.top_style) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-            );
-            design::text(
-                dc,
-                &frame.text.bottom,
-                design::rect(area.left, s(36), area.right - area.left, s(28)),
-                data.fonts[2],
-                color(&data.clock.bottom_color),
-                alignment(&data.clock.bottom_style) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-            );
+            let mut line_width = 0;
+            let mut heights = [0; 2];
+            let lines = [&frame.text.top, &frame.text.bottom];
+            for (i, line) in lines.iter().enumerate() {
+                if line.is_empty() {
+                    continue;
+                }
+                let old = SelectObject(dc, data.fonts[i + 1]);
+                let mut measured = RECT::default();
+                let mut text = wide(line);
+                DrawTextW(
+                    dc,
+                    text.as_mut_ptr(),
+                    -1,
+                    &mut measured,
+                    DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT,
+                );
+                SelectObject(dc, old);
+                heights[i] = measured.bottom;
+                line_width = line_width.max(measured.right);
+            }
+            let width = if data.clock.width == 0 {
+                (line_width + s(18)).max(s(72))
+            } else {
+                (data.clock.width.min(600) * data.dpi / 96) as i32
+            }
+            .min((r.right - s(340)).max(s(80)));
+            let right = r.right - s(30);
+            let left = right - width;
+            let bar = design::rect(left - s(130), s(14), width + s(144), s(72));
+            design::rounded(dc, bar, t.surface, t.border, s(18));
+            let icon = make_font(s(17), 400, "Segoe MDL2 Assets");
+            for (i, glyph) in ["\u{e70e}", "\u{e701}", "\u{e767}"].iter().enumerate() {
+                design::text(
+                    dc,
+                    glyph,
+                    design::rect(left - s(118) + s(34) * i as i32, s(20), s(30), s(60)),
+                    icon,
+                    t.muted,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+            DeleteObject(icon);
+            let mut y = (r.bottom - heights.iter().sum::<i32>()) / 2;
+            for (i, (style, ink)) in [
+                (&data.clock.top_style, &data.clock.top_color),
+                (&data.clock.bottom_style, &data.clock.bottom_color),
+            ]
+            .iter()
+            .enumerate()
+            {
+                if heights[i] > 0 {
+                    design::text(
+                        dc,
+                        lines[i],
+                        design::rect(left, y, width, heights[i]),
+                        data.fonts[i + 1],
+                        color(ink),
+                        alignment(style) | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                    );
+                    y += heights[i];
+                }
+            }
             drop(buffer);
             if msg != WM_PRINTCLIENT {
                 EndPaint(hwnd, &ps);

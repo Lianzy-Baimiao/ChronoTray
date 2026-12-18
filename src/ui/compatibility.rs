@@ -264,8 +264,8 @@ impl State {
         };
         if FEATURES.into_iter().all(ready) {
             (
-                tr("可尝试启用任务栏功能"),
-                tr("先到时钟设置中启用。下方列出了仍需留意的使用限制。"),
+                tr("任务栏组件已匹配"),
+                tr("此页检查 Windows 系统文件。当前连接状态可在时钟设置中查看。"),
             )
         } else if snapshot.report.native_clock_unsupported() {
             (
@@ -334,13 +334,7 @@ fn feature_status(report: Option<&Report>, feature: Feature) -> &'static str {
         });
     };
     tr(match item.status {
-        FeatureStatus::DiskMatchedLiveCheckRequired => {
-            if item.baseline_limitations.is_empty() {
-                "可尝试启用"
-            } else {
-                "仍需实测"
-            }
-        }
+        FeatureStatus::DiskMatchedLiveCheckRequired => "文件匹配",
         FeatureStatus::UnsupportedModules => "待自动适配",
         FeatureStatus::MissingModules => "缺少系统组件",
         FeatureStatus::InspectionFailed => "未能确认",
@@ -348,9 +342,11 @@ fn feature_status(report: Option<&Report>, feature: Feature) -> &'static str {
 }
 fn limitation_text(key: &str) -> &'static str {
     tr(match key {
-        "third_party_hover_popups_require_separate_validation" => "第三方图标的悬停窗口仍需测试。",
+        "third_party_hover_popups_require_separate_validation" => {
+            "第三方图标的悬停窗口需在对应应用中确认。"
+        }
         "system_icon_and_cross_monitor_menu_validation_incomplete" => {
-            "系统图标和跨屏菜单仍需测试。"
+            "系统图标和跨屏菜单需在实际操作中确认。"
         }
         _ => "部分操作仍需验证，详见诊断详情。",
     })
@@ -902,19 +898,8 @@ mod tests {
             feature.status = FeatureStatus::DiskMatchedLiveCheckRequired;
         }
         for feature in FEATURES {
-            let item = feature_result(Some(&value.report), feature).unwrap();
-            if item.baseline_limitations.is_empty() {
-                assert_eq!(
-                    feature_status(Some(&value.report), feature),
-                    tr("可尝试启用")
-                );
-            } else {
-                assert_ne!(
-                    feature_status(Some(&value.report), feature),
-                    tr("可尝试启用")
-                );
-                assert!(!feature_note(Some(&value.report), feature).is_empty());
-            }
+            assert_eq!(feature_status(Some(&value.report), feature), tr("文件匹配"));
+            assert!(!feature_note(Some(&value.report), feature).is_empty());
         }
         assert!(!details_text(&value).contains("notification_click_crash"));
         let tested_ids: Vec<_> = value

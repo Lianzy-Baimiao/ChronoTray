@@ -6,7 +6,10 @@ use std::{
 mod proxy;
 pub use proxy::{ProxyConfig, ProxyMode, ProxyProtocol};
 mod interface;
-pub use interface::{CornerStyle, InterfaceConfig, InterfaceStyle};
+pub use interface::{
+    CalendarLayout, CornerStyle, InterfaceConfig, InterfaceStyle, Navigation, Palette,
+    PanelContent, PanelItem, PanelModule, Skin,
+};
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -119,8 +122,6 @@ pub struct TrayConfig {
     pub scope: MonitorScope,
     pub selected_devices: Vec<String>,
     pub show_icons: bool,
-    /// Opt-in because this correction loads a hook DLL into QQ's tray thread.
-    pub qq_popup_compatibility: bool,
     pub show_control_center: bool,
     pub copied_taskbars_only: bool,
 }
@@ -132,7 +133,6 @@ impl Default for TrayConfig {
             scope: MonitorScope::All,
             selected_devices: vec![],
             show_icons: true,
-            qq_popup_compatibility: false,
             show_control_center: true,
             copied_taskbars_only: false,
         }
@@ -441,12 +441,16 @@ mod tests {
         Config::default().validate().unwrap();
         let c: Config = serde_json::from_str("{}").unwrap();
         c.validate().unwrap();
-        assert!(!c.tray.qq_popup_compatibility);
-        let old: Config =
-            serde_json::from_str(r#"{"tray":{"enabled":true,"show_icons":true}}"#).unwrap();
+        let old: Config = serde_json::from_str(
+            r#"{"tray":{"enabled":true,"show_icons":true,"qq_popup_compatibility":true}}"#,
+        )
+        .unwrap();
+        assert!(old.tray.enabled && old.tray.show_icons);
         assert!(
-            !old.tray.qq_popup_compatibility,
-            "existing tray mirroring must not opt into QQ injection"
+            serde_json::to_value(&old.tray)
+                .unwrap()
+                .get("qq_popup_compatibility")
+                .is_none()
         );
         assert!(old.clock.volume_scroll && old.clock.volume_mute);
     }

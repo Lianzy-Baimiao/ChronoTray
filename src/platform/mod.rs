@@ -13,7 +13,6 @@ pub mod startup;
 pub mod symbols;
 pub mod taskbar_clock;
 mod taskbar_environment;
-pub mod tray_popup;
 pub mod volume;
 pub fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()

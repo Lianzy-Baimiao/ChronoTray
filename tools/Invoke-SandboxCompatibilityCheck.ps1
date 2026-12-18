@@ -235,7 +235,7 @@ try {
     $summary.status='checks_passed'
     if ($settings.interactive_after_checks -eq $true) {
         # Explicit opt-in opens visible settings for the operator. The isolated
-        # profile still has clock takeover, tray mirroring and QQ hooks disabled.
+        # profile still has clock takeover and tray mirroring disabled.
         Start-Process -FilePath $binary -WorkingDirectory $app -ArgumentList '--settings' -WindowStyle Normal | Out-Null
         $summary.interactive_settings_opened=$true
     }

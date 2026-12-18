@@ -65,7 +65,18 @@ unsafe fn font_key(value: &str, font: HFONT, width: i32, height: i32, flags: u32
 }
 pub(super) unsafe fn measure(value: &str, font: HFONT, width: i32) -> Option<i32> {
     unsafe {
-        let key = font_key(value, font, width, 2048, DT_WORDBREAK)?;
+        metrics(font_key(value, font, width, 2048, DT_WORDBREAK)?).map(|m| m.height.ceil() as i32)
+    }
+}
+
+pub(super) unsafe fn line_width(value: &str, font: HFONT) -> Option<i32> {
+    unsafe {
+        metrics(font_key(value, font, 4096, 256, DT_SINGLELINE)?).map(|m| m.width.ceil() as i32)
+    }
+}
+
+unsafe fn metrics(key: Key) -> Option<DWRITE_TEXT_METRICS> {
+    unsafe {
         TEXT.with(|state| {
             let mut state = state.try_borrow_mut().ok()?;
             if state.is_none() {
@@ -74,7 +85,7 @@ pub(super) unsafe fn measure(value: &str, font: HFONT, width: i32) -> Option<i32
             let layout = state.as_mut()?.layout(&key).ok()?;
             let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut metrics).ok()?;
-            Some(metrics.height.ceil() as i32)
+            Some(metrics)
         })
     }
 }

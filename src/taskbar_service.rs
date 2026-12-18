@@ -105,6 +105,9 @@ impl From<&str> for PreparationFailure {
 pub trait Backend {
     type Prepared;
     type Session: Session;
+    fn shell_ready(&self) -> bool {
+        true
+    }
     fn prepare(&self, config: &Config) -> Receiver<Result<Self::Prepared, PreparationFailure>>;
     /// User intent only; schedule any durable reset in the next worker.
     fn retry(&self) {}
@@ -577,6 +580,10 @@ impl<B: Backend> Driver<B> {
             && self.connection.is_none()
             && self.pending.is_none()
             && self.recovery.ready(now)
+            // A logon trigger can run before Explorer creates the taskbar.
+            // Wait for the next tick without spending a native failure or
+            // forcing a compatibility refresh.
+            && backend.shell_ready()
         {
             self.pending = Some(Pending {
                 revision: self.revision,
@@ -598,6 +605,7 @@ mod tests {
     type Preparation = (u64, Sender<Result<u64, PreparationFailure>>);
     #[derive(Default)]
     struct NativeState {
+        shell_missing: Cell<bool>,
         retries: Cell<usize>,
         faults: Cell<usize>,
         healthy: Cell<usize>,
@@ -624,6 +632,9 @@ mod tests {
     impl Backend for Fake {
         type Prepared = u64;
         type Session = Lease;
+        fn shell_ready(&self) -> bool {
+            !self.0.shell_missing.get()
+        }
         fn retry(&self) {
             self.0.retries.set(self.0.retries.get() + 1);
         }
@@ -1278,6 +1289,23 @@ mod tests {
         assert_eq!(native.prepared.get(), 1);
         service.tick(1020, time(2)).unwrap();
         assert_eq!(native.prepared.get(), 2);
+    }
+    #[test]
+    fn early_logon_waits_for_explorer_without_spending_retries_or_refreshing_symbols() {
+        let (service, native, _) = fixture();
+        native.shell_missing.set(true);
+        for second in 0..120 {
+            service.tick(second * 1000, time(second as i64)).unwrap();
+        }
+        assert_eq!(native.prepared.get(), 0);
+        native.shell_missing.set(false);
+        service.invalidate();
+        service.tick(120_000, time(120)).unwrap();
+        complete(&native, Ok(()));
+        service.tick(121_000, time(121)).unwrap();
+        assert_eq!(service.snapshot().status, Status::Running);
+        assert_eq!(native.prepared.get(), 1);
+        assert_eq!(native.retries.get(), 0);
     }
     #[test]
     fn failed_connections_suspend_until_explicit_retry() {

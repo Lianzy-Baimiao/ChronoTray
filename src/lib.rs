@@ -16,6 +16,9 @@ pub mod pe;
 pub mod platform;
 pub mod popup;
 pub mod recovery;
+#[cfg(all(test, windows))]
+#[path = "../tests/support/windows_registry.rs"]
+mod registry_test_support;
 pub mod routing;
 pub mod solar_terms;
 pub mod taskbar_safety;
