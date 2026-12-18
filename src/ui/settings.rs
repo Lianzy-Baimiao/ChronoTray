@@ -1574,11 +1574,7 @@ impl App {
             self.check("接收预览版本", c.updates.include_prerelease, 602, x, 338, w);
             let status = self.control(
                 "STATIC",
-                &self
-                    .update
-                    .as_ref()
-                    .map(UpdateStatus::text)
-                    .unwrap_or_default(),
+                &self.update_message(),
                 608,
                 SS_LEFT as u32,
                 x,

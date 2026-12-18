@@ -3120,7 +3120,9 @@ fn ui_audit_long_content_stays_inside_fields_and_messages_remain_readable() {
             0
         );
         app.command(NAV + 5);
-        app.update=Some(UpdateStatus::RepositoryUnavailable("暂时无法公开访问此仓库，请核对仓库名称。开发中的私有仓库会返回此状态；转为公开后即可直接检查更新，无需密钥。".into()));
+        app.update = Some(Ok(UpdateStatus::RepositoryUnavailable(
+            "暂时无法公开访问此仓库，请核对仓库名称。开发中的私有仓库会返回此状态；转为公开后即可直接检查更新，无需密钥。".into(),
+        )));
         app.render();
         let mut failures = vec![];
         audit_native_layout(app.hwnd, "long update message", &mut failures);

@@ -151,6 +151,12 @@ struct Palette {
 }
 thread_local! {static PALETTE:Cell<Option<Palette>>=const{Cell::new(None)};}
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpdateTrigger {
+    Startup,
+    Manual,
+}
+
 enum Event {
     Cloud(Box<cloud_settings::Response>),
     Diagnostics(Result<std::path::PathBuf, String>),
@@ -163,7 +169,7 @@ enum Event {
             weather::WeatherResult,
         )>,
     ),
-    Update(Result<UpdateStatus, String>),
+    Update(UpdateTrigger, Result<UpdateStatus, String>),
     Holidays(i32, holidays::Outcome),
     History(u32, history::Month),
     Location(u64, Result<Vec<location::Place>, String>),
@@ -213,7 +219,7 @@ struct App {
     location: weather_location::State,
     proxy_test: proxy_settings::State,
     cloud: cloud_settings::State,
-    update: Option<UpdateStatus>,
+    update: Option<Result<UpdateStatus, String>>,
 
     monitor_snapshot: monitors::Snapshot,
     monitor_rows: Vec<monitors::Choice>,
@@ -462,9 +468,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         app.render();
         app.add_tray();
         app.start_weather(false);
-        if app.draft.updates.check_on_startup {
-            app.start_update();
-        }
+        app.start_update(UpdateTrigger::Startup);
         STATE.with(|state| *state.borrow_mut() = Some(app));
         PostMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
         if mode != "--background" {
@@ -1808,35 +1812,44 @@ impl App {
             });
         }
     }
-    unsafe fn start_update(&mut self) {
+    fn update_message(&self) -> String {
+        if self.update_busy {
+            return tr("正在连接 GitHub 检查更新…").into();
+        }
+        match &self.update {
+            Some(Ok(status)) => status.text(),
+            Some(Err(error)) => tr(error).into(),
+            None => String::new(),
+        }
+    }
+    unsafe fn start_update(&mut self, trigger: UpdateTrigger) {
         unsafe {
-            if self.update_busy {
+            let startup = trigger == UpdateTrigger::Startup;
+            if self.update_busy
+                || (startup && (!self.saved.updates.check_on_startup || self.update.is_some()))
+            {
                 return;
             }
-            if let Err(e) = self.collect_page() {
+            if !startup && let Err(e) = self.collect_page() {
                 self.set_status(e);
                 return;
             }
-            if let Err(e) = config::validate_repository(&self.draft.updates.repository) {
-                self.set_status(e);
-                return;
-            }
-            let client = match http::Client::with_proxy(15, &self.saved.proxy) {
-                Ok(client) => client,
-                Err(error) => {
-                    self.set_status(tr(&error));
-                    return;
-                }
-            };
             self.update_busy = true;
-            self.set_status("正在连接 GitHub 检查更新…");
-            set_text(self.field(608), "正在检查 GitHub Releases 与 Tags…");
+            if !startup && self.page != 5 {
+                self.set_status(self.update_message());
+            }
+            set_text(self.field(608), &self.update_message());
             let config = self.draft.updates.clone();
+            let proxy = self.saved.proxy.clone();
             let sender = self.tx.clone();
             let window = self.hwnd as usize;
             thread::spawn(move || {
-                let result = update::check_current(&client, &config);
-                let _ = sender.send(Event::Update(result));
+                let result =
+                    http::Client::with_proxy(15, &proxy).and_then(|client| match trigger {
+                        UpdateTrigger::Startup => update::check_on_startup(&client, &config),
+                        UpdateTrigger::Manual => update::check_current(&client, &config),
+                    });
+                let _ = sender.send(Event::Update(trigger, result));
                 PostMessageW(window as HWND, WM_RESULT, 0, 0);
             });
         }
@@ -1886,18 +1899,16 @@ impl App {
                         self.weather = Some(result);
                         self.update_views();
                     }
-                    Event::Update(result) => {
+                    Event::Update(trigger, result) => {
+                        let showing_progress = trigger == UpdateTrigger::Manual
+                            && self.status == self.update_message();
                         self.update_busy = false;
-                        match result {
-                            Ok(status) => {
-                                self.set_status(status.text());
-                                set_text(self.field(608), &status.text());
-                                self.update = Some(status);
-                            }
-                            Err(error) => {
-                                set_text(self.field(608), &error);
-                                self.set_status(error);
-                            }
+                        let available = matches!(result, Ok(UpdateStatus::Available(_)));
+                        self.update = Some(result);
+                        let message = self.update_message();
+                        set_text(self.field(608), &message);
+                        if available || showing_progress {
+                            self.set_status(message);
                         }
                     }
                 }
@@ -2624,7 +2635,7 @@ impl App {
                     self.set_status("正在刷新天气…");
                     self.start_weather(true);
                 }
-                UPDATE => self.start_update(),
+                UPDATE => self.start_update(UpdateTrigger::Manual),
                 CALENDAR => self.show_panel(),
                 209 => {
                     if let Err(e) = self.collect_page().and_then(|_| self.draft.validate()) {
@@ -2762,7 +2773,7 @@ impl App {
                     });
                 }
                 OPEN_RELEASE => {
-                    let link = if let Some(UpdateStatus::Available(r)) = &self.update {
+                    let link = if let Some(Ok(UpdateStatus::Available(r))) = &self.update {
                         r.url.clone()
                     } else {
                         format!(

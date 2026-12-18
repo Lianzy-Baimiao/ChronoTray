@@ -45,6 +45,44 @@ impl UpdateStatus {
 pub fn check_current(http: &dyn JsonHttp, config: &UpdateConfig) -> Result<UpdateStatus, String> {
     check(http, config, env!("CARGO_PKG_VERSION"))
 }
+
+/// Keep automatic checks to a single page of published builds. Manual checks
+/// also search older releases and tags that have no published build yet.
+pub fn check_on_startup(
+    http: &dyn JsonHttp,
+    config: &UpdateConfig,
+) -> Result<UpdateStatus, String> {
+    validate_repository(&config.repository)?;
+    let Some(releases) = fetch_page(http, config, "releases?per_page=30")? else {
+        return Ok(repository_unavailable());
+    };
+    select_release(&releases, config, env!("CARGO_PKG_VERSION"))
+}
+
+fn repository_unavailable() -> UpdateStatus {
+    UpdateStatus::RepositoryUnavailable(
+        "暂时无法公开访问此仓库，请核对仓库名称。开发中的私有仓库会返回此状态；转为公开后即可直接检查更新，无需密钥。".into(),
+    )
+}
+
+fn fetch_page(
+    http: &dyn JsonHttp,
+    config: &UpdateConfig,
+    path: &str,
+) -> Result<Option<Value>, String> {
+    let response = http.get(
+        &format!("https://api.github.com/repos/{}/{path}", config.repository),
+        &[("X-GitHub-Api-Version", "2022-11-28")],
+    )?;
+    match response.status {
+        200 => Ok(Some(response.value)),
+        401 | 404 => Ok(None),
+        403 => Err("GitHub 拒绝了更新检查请求，请稍后重试（HTTP 403）".into()),
+        429 => Err("GitHub 已限制更新检查频率，请稍后重试（HTTP 429）".into()),
+        other => Err(format!("GitHub 返回 HTTP {other}，无法判断更新状态")),
+    }
+}
+
 fn check(
     http: &dyn JsonHttp,
     config: &UpdateConfig,
@@ -54,22 +92,11 @@ fn check(
     let mut entries = Vec::new();
     for resource in ["releases", "tags"] {
         for page in 1..=10 {
-            let response = http.get(
-                &format!(
-                    "https://api.github.com/repos/{}/{resource}?per_page=100&page={page}",
-                    config.repository
-                ),
-                &[("X-GitHub-Api-Version", "2022-11-28")],
-            )?;
-            match response.status {
-                200 => {},
-                401 | 404 => return Ok(UpdateStatus::RepositoryUnavailable(
-                    "暂时无法公开访问此仓库，请核对仓库名称。开发中的私有仓库会返回此状态；转为公开后即可直接检查更新，无需密钥。".into(),
-                )),
-                403 | 429 => return Err("GitHub 请求频率受限，请稍后重试".into()),
-                other => return Err(format!("GitHub 返回 HTTP {other}，无法判断更新状态")),
-            }
-            let values = response.value.as_array().ok_or("GitHub 返回格式不正确")?;
+            let path = format!("{resource}?per_page=100&page={page}");
+            let Some(response) = fetch_page(http, config, &path)? else {
+                return Ok(repository_unavailable());
+            };
+            let values = response.as_array().ok_or("GitHub 返回格式不正确")?;
             for value in values {
                 if resource == "releases" {
                     entries.push(value.clone());
@@ -264,6 +291,38 @@ mod tests {
     }
     fn release(tag: &str, pre: bool) -> Value {
         json!({"draft":false,"tag_name":tag,"prerelease":pre,"html_url":format!("https://github.com/Lianzy-Baimiao/LiteTray/releases/tag/{tag}")})
+    }
+    #[test]
+    fn startup_checks_one_release_page_even_when_full_or_rate_limited() {
+        struct Startup(std::cell::Cell<usize>, u16);
+        impl JsonHttp for Startup {
+            fn get(
+                &self,
+                url: &str,
+                _: &[(&str, &str)],
+            ) -> Result<crate::http::JsonResponse, String> {
+                self.0.set(self.0.get() + 1);
+                assert!(url.ends_with("/releases?per_page=30"));
+                let mut releases = vec![release("v1.0.0", false); 28];
+                releases.push(release("v100.0.0-beta.1", true));
+                releases.push(release("v99.0.0", false));
+                Ok(crate::http::JsonResponse {
+                    status: self.1,
+                    value: Value::Array(releases),
+                    etag: None,
+                })
+            }
+        }
+        for code in [200, 403, 429] {
+            let http = Startup(std::cell::Cell::new(0), code);
+            let result = check_on_startup(&http, &UpdateConfig::default());
+            assert_eq!(http.0.get(), 1);
+            if code == 200 {
+                assert!(matches!(result, Ok(UpdateStatus::Available(r)) if r.version == "v99.0.0"));
+            } else {
+                assert!(result.unwrap_err().contains(&format!("HTTP {code}")));
+            }
+        }
     }
     #[test]
     fn sorts_semver_and_ignores_prerelease() {
