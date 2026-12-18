@@ -29,8 +29,36 @@ const LEADS: [Option<u32>; 8] = [
     Some(1440),
     Some(10080),
 ];
-const WIDTH: i32 = 324;
-const HEIGHT: i32 = 540;
+pub(super) const WIDTH: i32 = 324;
+pub(super) const HEIGHT: i32 = 540;
+
+// Field backgrounds, native controls and labels share the same logical columns.
+fn control_bounds(id: u16, width: i32) -> RECT {
+    let inset = if width > WIDTH { 20 } else { 18 };
+    let content = width - 2 * inset;
+    let half = (content - 16) / 2;
+    let second = inset + half + 16;
+    let date_extra = if width > WIDTH { 0 } else { 24 };
+    match id {
+        TITLE => design::rect(inset, 126, content, 32),
+        DATE => design::rect(inset, 196, half + date_extra, 32),
+        TIME => design::rect(second + date_extra, 196, half - date_extra, 32),
+        REPEAT => design::rect(inset, 266, half, 200),
+        REMIND => design::rect(second, 266, half, 200),
+        NOTES => design::rect(inset, 336, content, 68),
+        ENABLED => design::rect(inset - 2, 422, half + 2, 28),
+        DONE => design::rect(second, 422, half, 28),
+        CLOSE => design::rect(width - inset - 30, 12, 32, 32),
+        REMOVE => design::rect(inset - 2, 494, 104, 34),
+        SAVE => design::rect(width - inset - 166, 494, 168, 34),
+        _ => {
+            let index = i32::from(id - KIND);
+            let count = Kind::ALL.len() as i32;
+            let tab = |i| inset - 2 + i * (content + 5) / count;
+            design::rect(tab(index), 54, tab(index + 1) - tab(index) - 1, 32)
+        }
+    }
+}
 const REMINDER_LABELS: [&str; 8] = [
     "不提醒",
     "准时",
@@ -48,11 +76,12 @@ struct View {
     baseline: String,
     dark: bool,
     english: bool,
+    width: i32,
     factor: f64,
     fonts: [HFONT; 3],
     brush: HBRUSH,
     field_brush: HBRUSH,
-    controls: Vec<(HWND, RECT)>,
+    controls: Vec<HWND>,
     message: String,
     deleting: bool,
     tips: Option<icons::Tips>,
@@ -104,6 +133,7 @@ pub(super) unsafe fn create(parent: HWND, store: Rc<RefCell<Store>>, dark: bool)
             baseline: String::new(),
             dark,
             english: i18n::english(),
+            width: WIDTH,
             factor: 0.,
             fonts: [null_mut(); 3],
             brush: null_mut(),
@@ -123,78 +153,24 @@ pub(super) unsafe fn create(parent: HWND, store: Rc<RefCell<Store>>, dark: bool)
                 },
                 KIND + i as u16,
                 BS_OWNERDRAW as u32,
-                design::rect(16 + i as i32 * 49, 54, 48, 32),
             );
         }
-        view.control(
-            "BUTTON",
-            "关闭编辑",
-            CLOSE,
-            BS_OWNERDRAW as u32,
-            design::rect(276, 12, 32, 32),
-        );
-        view.control(
-            "EDIT",
-            "",
-            TITLE,
-            ES_AUTOHSCROLL as u32,
-            design::rect(18, 126, 288, 32),
-        );
-        view.control(
-            "EDIT",
-            "",
-            DATE,
-            ES_AUTOHSCROLL as u32,
-            design::rect(18, 196, 160, 32),
-        );
-        view.control(
-            "EDIT",
-            "",
-            TIME,
-            ES_AUTOHSCROLL as u32,
-            design::rect(194, 196, 112, 32),
-        );
-        view.combo(
-            REPEAT,
-            &Repeat::ALL.map(Repeat::label),
-            design::rect(18, 266, 136, 200),
-        );
-        view.combo(REMIND, &REMINDER_LABELS, design::rect(170, 266, 136, 200));
+        view.control("BUTTON", "关闭编辑", CLOSE, BS_OWNERDRAW as u32);
+        view.control("EDIT", "", TITLE, ES_AUTOHSCROLL as u32);
+        view.control("EDIT", "", DATE, ES_AUTOHSCROLL as u32);
+        view.control("EDIT", "", TIME, ES_AUTOHSCROLL as u32);
+        view.combo(REPEAT, &Repeat::ALL.map(Repeat::label));
+        view.combo(REMIND, &REMINDER_LABELS);
         view.control(
             "EDIT",
             "",
             NOTES,
             ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_WANTRETURN as u32,
-            design::rect(18, 336, 288, 68),
         );
-        view.control(
-            "BUTTON",
-            "已完成",
-            DONE,
-            BS_OWNERDRAW as u32,
-            design::rect(16, 422, 140, 28),
-        );
-        view.control(
-            "BUTTON",
-            "启用",
-            ENABLED,
-            BS_OWNERDRAW as u32,
-            design::rect(170, 422, 138, 28),
-        );
-        view.control(
-            "BUTTON",
-            "删除",
-            REMOVE,
-            BS_OWNERDRAW as u32,
-            design::rect(16, 494, 104, 34),
-        );
-        view.control(
-            "BUTTON",
-            "保存",
-            SAVE,
-            BS_OWNERDRAW as u32,
-            design::rect(140, 494, 168, 34),
-        );
+        view.control("BUTTON", "启用", ENABLED, BS_OWNERDRAW as u32);
+        view.control("BUTTON", "已完成", DONE, BS_OWNERDRAW as u32);
+        view.control("BUTTON", "删除", REMOVE, BS_OWNERDRAW as u32);
+        view.control("BUTTON", "保存", SAVE, BS_OWNERDRAW as u32);
         SendMessageW(
             view.field(TITLE),
             EM_SETCUEBANNER,
@@ -266,7 +242,7 @@ pub(super) unsafe fn set_date(hwnd: HWND, date: NaiveDate) {
         }
     }
 }
-pub(super) unsafe fn resize(hwnd: HWND, bounds: RECT, dark: bool) {
+pub(super) unsafe fn resize(hwnd: HWND, bounds: RECT, width: i32, factor: f64, dark: bool) {
     unsafe {
         if hwnd.is_null() {
             return;
@@ -282,11 +258,13 @@ pub(super) unsafe fn resize(hwnd: HWND, bounds: RECT, dark: bool) {
         );
         if let Some(cell) = state(hwnd)
             && let Ok(mut v) = cell.try_borrow_mut()
+            && (width != v.width
+                || (factor - v.factor).abs() > 0.001
+                || dark != v.dark
+                || v.english != i18n::english())
         {
-            let factor = (bounds.right - bounds.left) as f64 / WIDTH as f64;
-            if (factor - v.factor).abs() > 0.001 || dark != v.dark || v.english != i18n::english() {
-                v.arrange(factor, dark);
-            }
+            v.width = width;
+            v.arrange(factor, dark);
         }
     }
 }
@@ -338,15 +316,9 @@ impl View {
         ])
         .to_string()
     }
-    unsafe fn control(
-        &mut self,
-        class: &str,
-        label: &str,
-        id: u16,
-        style: u32,
-        bounds: RECT,
-    ) -> HWND {
+    unsafe fn control(&mut self, class: &str, label: &str, id: u16, style: u32) -> HWND {
         unsafe {
+            let bounds = control_bounds(id, self.width);
             let hwnd = CreateWindowExW(
                 0,
                 wide(class).as_ptr(),
@@ -379,11 +351,11 @@ impl View {
             if class == "BUTTON" {
                 SetWindowSubclass(hwnd, Some(design::hover_proc), 2, 0);
             }
-            self.controls.push((hwnd, bounds));
+            self.controls.push(hwnd);
             hwnd
         }
     }
-    unsafe fn combo(&mut self, id: u16, items: &[&str], bounds: RECT) {
+    unsafe fn combo(&mut self, id: u16, items: &[&str]) {
         unsafe {
             let hwnd = self.control(
                 "COMBOBOX",
@@ -393,7 +365,6 @@ impl View {
                     | CBS_OWNERDRAWFIXED as u32
                     | CBS_HASSTRINGS as u32
                     | WS_VSCROLL,
-                bounds,
             );
             for item in items {
                 SendMessageW(hwnd, CB_ADDSTRING, 0, wide(tr(item)).as_ptr() as isize);
@@ -467,8 +438,9 @@ impl View {
             DeleteObject(self.field_brush);
             self.brush = CreateSolidBrush(t.surface);
             self.field_brush = CreateSolidBrush(t.field);
-            for (hwnd, bounds) in &self.controls {
+            for hwnd in &self.controls {
                 let id = GetDlgCtrlID(*hwnd) as u16;
+                let bounds = control_bounds(id, self.width);
                 // Keep the native one-line edit at its text height, centered
                 // inside the larger field surface painted by the parent.
                 let single_line = matches!(id, TITLE | DATE | TIME);
@@ -579,7 +551,7 @@ impl View {
                     tr(self.entry.kind.label())
                 ),
             );
-            for (hwnd, _) in &self.controls {
+            for hwnd in &self.controls {
                 if !matches!(
                     GetDlgCtrlID(*hwnd) as u16,
                     TITLE | DATE | TIME | NOTES | REPEAT | REMIND
@@ -594,7 +566,7 @@ impl View {
         entry.title = self.value(TITLE);
         entry.notes = self.value(NOTES);
         entry.date = NaiveDate::parse_from_str(self.value(DATE).trim(), "%Y-%m-%d")
-            .map_err(|_| "日期格式：2027-02-06，也可点选左侧日期")?;
+            .map_err(|_| "日期格式为 YYYY-MM-DD，例如 2026-11-06")?;
         entry.time = if self.value(TIME).trim().is_empty() {
             None
         } else {
@@ -681,7 +653,14 @@ impl View {
         unsafe {
             let t = design::Theme::new(self.dark);
             let r = |x, y, w, h| design::rect(self.s(x), self.s(y), self.s(w), self.s(h));
-            design::rounded(dc, r(0, 0, WIDTH, HEIGHT), t.surface, t.border, self.s(14));
+            let body = r(0, 0, self.width, HEIGHT);
+            design::fill(dc, body, t.surface);
+            if self.width > WIDTH {
+                design::fill(dc, r(20, 0, self.width - 40, 1), t.border);
+            } else {
+                design::rounded(dc, body, t.surface, t.border, self.s(14));
+            }
+            let title = control_bounds(TITLE, self.width);
             let tx = |value: &str, x, y, w, h, font, color| {
                 design::text(
                     dc,
@@ -703,25 +682,36 @@ impl View {
                     if i18n::english() { " " } else { "" },
                     tr(self.entry.kind.label())
                 ),
-                18,
+                title.left,
                 16,
-                240,
+                self.width - 84,
                 28,
                 2,
                 t.text,
             );
-            for (label, x, y, w) in [
-                ("标题", 18, 100, 288),
-                ("日期 · 可点选左侧", 18, 170, 166),
-                ("时间", 194, 170, 112),
-                ("重复", 18, 240, 136),
-                ("提醒", 170, 240, 136),
-                ("备注", 18, 310, 288),
+            for (label, id) in [
+                ("标题", TITLE),
+                ("日期 · 可点选日历", DATE),
+                ("时间", TIME),
+                ("重复", REPEAT),
+                ("提醒", REMIND),
+                ("备注", NOTES),
             ] {
-                tx(tr(label), x, y, w, 22, 1, t.muted);
+                let field = control_bounds(id, self.width);
+                tx(
+                    tr(label),
+                    field.left,
+                    field.top - 26,
+                    field.right - field.left,
+                    22,
+                    1,
+                    t.muted,
+                );
             }
-            for (hwnd, bounds) in &self.controls {
-                if matches!(GetDlgCtrlID(*hwnd) as u16, TITLE | DATE | TIME | NOTES) {
+            for hwnd in &self.controls {
+                let id = GetDlgCtrlID(*hwnd) as u16;
+                if matches!(id, TITLE | DATE | TIME | NOTES) {
+                    let bounds = control_bounds(id, self.width);
                     let b = r(
                         bounds.left - 2,
                         bounds.top - 2,
@@ -746,7 +736,7 @@ impl View {
             design::text(
                 dc,
                 tr(&self.message),
-                r(18, 458, 288, 30),
+                r(title.left, 458, title.right - title.left, 30),
                 self.fonts[1],
                 t.text,
                 DT_LEFT | DT_WORDBREAK,
@@ -859,7 +849,7 @@ impl View {
                     design::fill(
                         item.hDC,
                         design::rect(
-                            item.rcItem.left + self.s(14),
+                            (item.rcItem.left + item.rcItem.right - self.s(20)) / 2,
                             item.rcItem.bottom - self.s(3),
                             self.s(20),
                             self.s(2),
@@ -877,6 +867,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         };
         match msg {
+            WM_LBUTTONDOWN => interface::drag_background(hwnd, l),
             WM_NCDESTROY => {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 drop(Box::from_raw(cell as *const _ as *mut RefCell<View>));

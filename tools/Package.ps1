@@ -73,10 +73,17 @@ $documents += @('docs/weather-format.md')
 $documents += @('docs/weather-icons.md','assets/icons/weather/README.md')
 $documents += @('docs/clock-input-5.11.md')
 $documents += @('docs/taskbar-integration-and-store.md')
-$documents += @('README.en.md','CHANGELOG.md','docs/usage.md','docs/licensing.md','docs/images/taskbar-secondary.png')
+$documents += @('README.zh-CN.md','CHANGELOG.md','docs/usage.md','docs/licensing.md','docs/images/taskbar-secondary.png')
 $documents += @('docs/languages.md')
 $documents += @('LICENSE','NOTICE')
-$documents += @('docs/images/taskbar-5.12.0.png','docs/images/README.md')
+$documents += @('docs/images/README.md')
+foreach ($preview in 'taskbar','flyout-side','flyout-stacked') {
+    foreach ($language in 'en','zh') {
+        foreach ($theme in 'light','dark') {
+            $documents += "docs/images/$preview-$language-$theme.png"
+        }
+    }
+}
 $documents += @('docs/images/calendar-5.19.0-zh-light.png','docs/images/calendar-5.19.0-zh-dark.png')
 $documents += @('docs/images/calendar-5.19.0-en-light.png','docs/images/calendar-5.19.0-en-dark.png')
 $documents += @('docs/compatibility.md','docs/windows11-compatibility-plan.md','docs/windows11-compatibility-research.md')

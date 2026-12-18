@@ -100,6 +100,7 @@ pub(super) unsafe fn finish(hwnd: HWND) {
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            WM_LBUTTONDOWN => interface::drag_background(hwnd, l),
             WM_COMMAND | WM_NOTIFY | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN
             | WM_HSCROLL | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 SendMessageW(GetParent(hwnd), msg, w, l)

@@ -10,7 +10,7 @@ pub trait JsonHttp {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<JsonResponse, String>;
 }
 pub struct Client {
-    agent: ureq::Agent,
+    pub(crate) agent: ureq::Agent,
 }
 impl Client {
     pub fn download_symbols(&self, url: &str) -> Result<Vec<u8>, String> {

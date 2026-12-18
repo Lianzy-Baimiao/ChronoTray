@@ -1,0 +1,3185 @@
+province	city	city_short	city_pinyin	district	district_short	district_pinyin	latitude	longitude
+北京市	北京市	北京	beijing				39.90359	116.39904
+北京市	北京市	北京	beijing	东城区	东城	dongcheng	39.92696	116.41009
+北京市	北京市	北京	beijing	西城区	西城	xicheng	39.91123	116.35965
+北京市	北京市	北京	beijing	朝阳区	朝阳	chaoyang	39.92007	116.43693
+北京市	北京市	北京	beijing	丰台区	丰台	fengtai	39.85731	116.28069
+北京市	北京市	北京	beijing	石景山区	石景山	shijingshan	39.90507	116.21695
+北京市	北京市	北京	beijing	海淀区	海淀	haidian	39.95864	116.29163
+北京市	北京市	北京	beijing	门头沟区	门头沟	mentougou	39.93944	116.09534
+北京市	北京市	北京	beijing	房山区	房山	fangshan	39.74753	116.13718
+北京市	北京市	北京	beijing	通州区	通州	tongzhou	39.91519	116.72317
+北京市	北京市	北京	beijing	顺义区	顺义	shunyi	40.14878	116.65556
+北京市	北京市	北京	beijing	昌平区	昌平	changping	40.21970	116.22494
+北京市	北京市	北京	beijing	大兴区	大兴	daxing	39.72561	116.33535
+北京市	北京市	北京	beijing	怀柔区	怀柔	huairou	40.31590	116.62611
+北京市	北京市	北京	beijing	平谷区	平谷	pinggu	40.13938	117.11503
+北京市	北京市	北京	beijing	密云区	密云	miyun	40.37588	116.83731
+北京市	北京市	北京	beijing	延庆区	延庆	yanqing	40.45582	115.96851
+天津市	天津市	天津	tianjin				39.12454	117.18385
+天津市	天津市	天津	tianjin	和平区	和平	heping	39.11587	117.20842
+天津市	天津市	天津	tianjin	河东区	河东	hedong	39.12730	117.24531
+天津市	天津市	天津	tianjin	河西区	河西	hexi	39.10868	117.21710
+天津市	天津市	天津	tianjin	南开区	南开	nankai	39.13741	117.14423
+天津市	天津市	天津	tianjin	河北区	河北	hebei	39.14696	117.19055
+天津市	天津市	天津	tianjin	红桥区	红桥	hongqiao	39.16620	117.14516
+天津市	天津市	天津	tianjin	东丽区	东丽	dongli	39.08577	117.30720
+天津市	天津市	天津	tianjin	西青区	西青	xiqing	39.14081	117.00285
+天津市	天津市	天津	tianjin	津南区	津南	jinnan	38.93596	117.35022
+天津市	天津市	天津	tianjin	北辰区	北辰	beichen	39.22343	117.12918
+天津市	天津市	天津	tianjin	武清区	武清	wuqing	39.38288	117.03823
+天津市	天津市	天津	tianjin	宝坻区	宝坻	baodi	39.71578	117.30331
+天津市	天津市	天津	tianjin	滨海新区	滨海新区	binhaixinqu	39.01694	117.69017
+天津市	天津市	天津	tianjin	宁河区	宁河	ninghe	39.32871	117.82046
+天津市	天津市	天津	tianjin	静海区	静海	jinghai	38.94698	116.96950
+天津市	天津市	天津	tianjin	蓟州区	蓟州	jizhou	40.04511	117.40174
+河北省	石家庄市	石家庄	shijiazhuang				38.04137	114.50898
+河北省	石家庄市	石家庄	shijiazhuang	长安区	长安	changan	38.03625	114.53305
+河北省	石家庄市	石家庄	shijiazhuang	桥西区	桥西	qiaoxi	38.02443	114.44380
+河北省	石家庄市	石家庄	shijiazhuang	新华区	新华	xinhua	38.04997	114.45770
+河北省	石家庄市	石家庄	shijiazhuang	井陉矿区	井陉矿区	jingxingkuangqu	38.06465	114.05575
+河北省	石家庄市	石家庄	shijiazhuang	裕华区	裕华	yuhua	38.00641	114.52567
+河北省	石家庄市	石家庄	shijiazhuang	藁城区	藁城	gaocheng	38.02162	114.84071
+河北省	石家庄市	石家庄	shijiazhuang	鹿泉区	鹿泉	luquan	38.08583	114.30735
+河北省	石家庄市	石家庄	shijiazhuang	栾城区	栾城	luancheng	37.90037	114.64212
+河北省	石家庄市	石家庄	shijiazhuang	井陉县	井陉	jingxing	38.03156	114.13923
+河北省	石家庄市	石家庄	shijiazhuang	正定县	正定	zhengding	38.14651	114.56460
+河北省	石家庄市	石家庄	shijiazhuang	行唐县	行唐	xingtang	38.43704	114.54714
+河北省	石家庄市	石家庄	shijiazhuang	灵寿县	灵寿	lingshou	38.30712	114.37668
+河北省	石家庄市	石家庄	shijiazhuang	高邑县	高邑	gaoyi	37.61537	114.60593
+河北省	石家庄市	石家庄	shijiazhuang	深泽县	深泽	shenze	38.18387	115.19473
+河北省	石家庄市	石家庄	shijiazhuang	赞皇县	赞皇	zanhuang	37.66566	114.37985
+河北省	石家庄市	石家庄	shijiazhuang	无极县	无极	wuji	38.17829	114.97032
+河北省	石家庄市	石家庄	shijiazhuang	平山县	平山	pingshan	38.25959	114.17966
+河北省	石家庄市	石家庄	shijiazhuang	元氏县	元氏	yuanshi	37.76668	114.51958
+河北省	石家庄市	石家庄	shijiazhuang	赵县	赵县	zhaoxian	37.75622	114.76996
+河北省	石家庄市	石家庄	shijiazhuang	辛集市	辛集	xinji	37.94251	115.21153
+河北省	石家庄市	石家庄	shijiazhuang	晋州市	晋州	jinzhou	38.03315	115.03797
+河北省	石家庄市	石家庄	shijiazhuang	新乐市	新乐	xinle	38.34341	114.67782
+河北省	唐山市	唐山	tangshan				39.62936	118.17385
+河北省	唐山市	唐山	tangshan	路南区	路南	lunan	39.62362	118.14798
+河北省	唐山市	唐山	tangshan	路北区	路北	lubei	39.62380	118.19485
+河北省	唐山市	唐山	tangshan	古冶区	古冶	guye	39.73252	118.44085
+河北省	唐山市	唐山	tangshan	开平区	开平	kaiping	39.67039	118.25610
+河北省	唐山市	唐山	tangshan	丰南区	丰南	fengnan	39.57464	118.07872
+河北省	唐山市	唐山	tangshan	丰润区	丰润	fengrun	39.83154	118.15605
+河北省	唐山市	唐山	tangshan	曹妃甸区	曹妃甸	caofeidian	39.27230	118.45401
+河北省	唐山市	唐山	tangshan	滦南县	滦南	luannan	39.51914	118.67771
+河北省	唐山市	唐山	tangshan	乐亭县	乐亭	laoting	39.42475	118.90665
+河北省	唐山市	唐山	tangshan	迁西县	迁西	qianxi	40.14015	118.30841
+河北省	唐山市	唐山	tangshan	玉田县	玉田	yutian	39.90058	117.73178
+河北省	唐山市	唐山	tangshan	遵化市	遵化	zunhua	40.18796	117.95966
+河北省	唐山市	唐山	tangshan	迁安市	迁安	qianan	39.99764	118.69500
+河北省	唐山市	唐山	tangshan	滦州市	滦州	luanzhou	39.73975	118.69702
+河北省	秦皇岛市	秦皇岛	qinhuangdao				39.88700	119.51422
+河北省	秦皇岛市	秦皇岛	qinhuangdao	海港区	海港	haigang	39.94642	119.55912
+河北省	秦皇岛市	秦皇岛	qinhuangdao	山海关区	山海关	shanhaiguan	39.97759	119.76931
+河北省	秦皇岛市	秦皇岛	qinhuangdao	北戴河区	北戴河	beidaihe	39.83356	119.47834
+河北省	秦皇岛市	秦皇岛	qinhuangdao	抚宁区	抚宁	funing	39.87497	119.23872
+河北省	秦皇岛市	秦皇岛	qinhuangdao	青龙满族自治县	青龙	qinglong	40.40627	118.94387
+河北省	秦皇岛市	秦皇岛	qinhuangdao	昌黎县	昌黎	changli	39.69836	119.19367
+河北省	秦皇岛市	秦皇岛	qinhuangdao	卢龙县	卢龙	lulong	39.89147	118.88607
+河北省	邯郸市	邯郸	handan				36.62576	114.53340
+河北省	邯郸市	邯郸	handan	邯山区	邯山	hanshan	36.59447	114.52529
+河北省	邯郸市	邯郸	handan	丛台区	丛台	congtai	36.63620	114.48695
+河北省	邯郸市	邯郸	handan	复兴区	复兴	fuxing	36.63856	114.45654
+河北省	邯郸市	邯郸	handan	峰峰矿区	峰峰矿区	fengfengkuangqu	36.41918	114.20651
+河北省	邯郸市	邯郸	handan	肥乡区	肥乡	feixiang	36.54843	114.79441
+河北省	邯郸市	邯郸	handan	永年区	永年	yongnian	36.74171	114.53086
+河北省	邯郸市	邯郸	handan	临漳县	临漳	linzhang	36.32263	114.57991
+河北省	邯郸市	邯郸	handan	成安县	成安	chengan	36.44533	114.66441
+河北省	邯郸市	邯郸	handan	大名县	大名	daming	36.28621	115.14194
+河北省	邯郸市	邯郸	handan	涉县	涉县	shexian	36.58599	113.68582
+河北省	邯郸市	邯郸	handan	磁县	磁县	cixian	36.37484	114.36786
+河北省	邯郸市	邯郸	handan	邱县	邱县	qiuxian	36.81141	115.19405
+河北省	邯郸市	邯郸	handan	鸡泽县	鸡泽	jize	36.91132	114.88429
+河北省	邯郸市	邯郸	handan	广平县	广平	guangping	36.47679	114.91557
+河北省	邯郸市	邯郸	handan	馆陶县	馆陶	guantao	36.54812	115.27589
+河北省	邯郸市	邯郸	handan	魏县	魏县	weixian	36.35935	114.93359
+河北省	邯郸市	邯郸	handan	曲周县	曲周	quzhou	36.76619	114.95183
+河北省	邯郸市	邯郸	handan	武安市	武安	wuan	36.69732	114.19757
+河北省	邢台市	邢台	xingtai				37.05972	114.49146
+河北省	邢台市	邢台	xingtai	襄都区	襄都	xiangdu	37.07083	114.50152
+河北省	邢台市	邢台	xingtai	信都区	信都	xindu	37.09318	114.46215
+河北省	邢台市	邢台	xingtai	任泽区	任泽	renze	37.12153	114.66558
+河北省	邢台市	邢台	xingtai	南和区	南和	nanhe	37.00526	114.67791
+河北省	邢台市	邢台	xingtai	临城县	临城	lincheng	37.44381	114.49265
+河北省	邢台市	邢台	xingtai	内丘县	内丘	neiqiu	37.28701	114.50630
+河北省	邢台市	邢台	xingtai	柏乡县	柏乡	baixiang	37.48225	114.68759
+河北省	邢台市	邢台	xingtai	隆尧县	隆尧	longyao	37.35058	114.76459
+河北省	邢台市	邢台	xingtai	宁晋县	宁晋	ningjin	37.62396	114.93424
+河北省	邢台市	邢台	xingtai	巨鹿县	巨鹿	julu	37.22060	115.03182
+河北省	邢台市	邢台	xingtai	新河县	新河	xinhe	37.52017	115.24498
+河北省	邢台市	邢台	xingtai	广宗县	广宗	guangzong	37.07413	115.13662
+河北省	邢台市	邢台	xingtai	平乡县	平乡	pingxiang	37.06320	115.02407
+河北省	邢台市	邢台	xingtai	威县	威县	weixian	36.97472	115.26086
+河北省	邢台市	邢台	xingtai	清河县	清河	qinghe	37.04472	115.65929
+河北省	邢台市	邢台	xingtai	临西县	临西	linxi	36.87093	115.49529
+河北省	邢台市	邢台	xingtai	南宫市	南宫	nangong	37.35805	115.40241
+河北省	邢台市	邢台	xingtai	沙河市	沙河	shahe	36.85520	114.49711
+河北省	保定市	保定	baoding				38.87356	115.45818
+河北省	保定市	保定	baoding	竞秀区	竞秀	jingxiu	38.87639	115.45231
+河北省	保定市	保定	baoding	莲池区	莲池	lianchi	38.88270	115.49093
+河北省	保定市	保定	baoding	满城区	满城	mancheng	38.94882	115.31596
+河北省	保定市	保定	baoding	清苑区	清苑	qingyuan	38.76448	115.48364
+河北省	保定市	保定	baoding	徐水区	徐水	xushui	39.01803	115.64977
+河北省	保定市	保定	baoding	涞水县	涞水	laishui	39.39324	115.70749
+河北省	保定市	保定	baoding	阜平县	阜平	fuping	38.84840	114.18873
+河北省	保定市	保定	baoding	定兴县	定兴	dingxing	39.26223	115.80210
+河北省	保定市	保定	baoding	唐县	唐县	tangxian	38.74782	114.97694
+河北省	保定市	保定	baoding	高阳县	高阳	gaoyang	38.70014	115.77307
+河北省	保定市	保定	baoding	容城县	容城	rongcheng	39.04256	115.85573
+河北省	保定市	保定	baoding	涞源县	涞源	laiyuan	39.35962	114.68834
+河北省	保定市	保定	baoding	望都县	望都	wangdu	38.69538	115.14910
+河北省	保定市	保定	baoding	安新县	安新	anxin	38.93542	115.92986
+河北省	保定市	保定	baoding	易县	易县	yixian	39.34912	115.49121
+河北省	保定市	保定	baoding	曲阳县	曲阳	quyang	38.61375	114.73442
+河北省	保定市	保定	baoding	蠡县	蠡县	lixian	38.48758	115.57780
+河北省	保定市	保定	baoding	顺平县	顺平	shunping	38.83705	115.12877
+河北省	保定市	保定	baoding	博野县	博野	boye	38.45728	115.45801
+河北省	保定市	保定	baoding	雄县	雄县	xiongxian	38.99376	116.10242
+河北省	保定市	保定	baoding	涿州市	涿州	zhuozhou	39.48464	115.96846
+河北省	保定市	保定	baoding	定州市	定州	dingzhou	38.51615	114.98430
+河北省	保定市	保定	baoding	安国市	安国	anguo	38.41826	115.32085
+河北省	保定市	保定	baoding	高碑店市	高碑店	gaobeidian	39.32632	115.86770
+河北省	张家口市	张家口	zhangjiakou				40.76764	114.87978
+河北省	张家口市	张家口	zhangjiakou	桥东区	桥东	qiaodong	40.78718	114.88800
+河北省	张家口市	张家口	zhangjiakou	桥西区	桥西	qiaoxi	40.81821	114.86246
+河北省	张家口市	张家口	zhangjiakou	宣化区	宣化	xuanhua	40.60790	115.09290
+河北省	张家口市	张家口	zhangjiakou	下花园区	下花园	xiahuayuan	40.50131	115.28071
+河北省	张家口市	张家口	zhangjiakou	万全区	万全	wanquan	40.76592	114.73426
+河北省	张家口市	张家口	zhangjiakou	崇礼区	崇礼	chongli	40.97309	115.27588
+河北省	张家口市	张家口	zhangjiakou	张北县	张北	zhangbei	41.15728	114.71358
+河北省	张家口市	张家口	zhangjiakou	康保县	康保	kangbao	41.85115	114.59394
+河北省	张家口市	张家口	zhangjiakou	沽源县	沽源	guyuan	41.66851	115.68214
+河北省	张家口市	张家口	zhangjiakou	尚义县	尚义	shangyi	41.07500	113.96212
+河北省	张家口市	张家口	zhangjiakou	蔚县	蔚县	yuxian	39.83916	114.58314
+河北省	张家口市	张家口	zhangjiakou	阳原县	阳原	yangyuan	40.10298	114.14358
+河北省	张家口市	张家口	zhangjiakou	怀安县	怀安	huaian	40.67371	114.37985
+河北省	张家口市	张家口	zhangjiakou	怀来县	怀来	huailai	40.41439	115.51153
+河北省	张家口市	张家口	zhangjiakou	涿鹿县	涿鹿	zhuolu	40.38137	115.19040
+河北省	张家口市	张家口	zhangjiakou	赤城县	赤城	chicheng	40.91184	115.82503
+河北省	承德市	承德	chengde				40.95138	117.95644
+河北省	承德市	承德	chengde	双桥区	双桥	shuangqiao	40.97313	117.93685
+河北省	承德市	承德	chengde	双滦区	双滦	shuangluan	40.95777	117.79309
+河北省	承德市	承德	chengde	鹰手营子矿区	鹰手营子矿区	yingshouyingzikuangqu	40.54517	117.65298
+河北省	承德市	承德	chengde	承德县	承德县	chengdexian	40.76644	118.16770
+河北省	承德市	承德	chengde	兴隆县	兴隆	xinglong	40.41602	117.49402
+河北省	承德市	承德	chengde	滦平县	滦平	luanping	40.93989	117.32599
+河北省	承德市	承德	chengde	隆化县	隆化	longhua	41.31245	117.73242
+河北省	承德市	承德	chengde	丰宁满族自治县	丰宁	fengning	41.20824	116.63979
+河北省	承德市	承德	chengde	宽城满族自治县	宽城	kuancheng	40.60984	118.47920
+河北省	承德市	承德	chengde	围场满族蒙古族自治县	围场	weichang	41.93625	117.75264
+河北省	承德市	承德	chengde	平泉市	平泉	pingquan	41.01677	118.69588
+河北省	沧州市	沧州	cangzhou				38.30411	116.83291
+河北省	沧州市	沧州	cangzhou	新华区	新华	xinhua	38.31357	116.86055
+河北省	沧州市	沧州	cangzhou	运河区	运河	yunhe	38.28289	116.83717
+河北省	沧州市	沧州	cangzhou	沧县	沧县	cangxian	38.21917	117.00145
+河北省	沧州市	沧州	cangzhou	青县	青县	qingxian	38.58300	116.79824
+河北省	沧州市	沧州	cangzhou	东光县	东光	dongguang	37.88820	116.53148
+河北省	沧州市	沧州	cangzhou	海兴县	海兴	haixing	38.14257	117.49129
+河北省	沧州市	沧州	cangzhou	盐山县	盐山	yanshan	38.05734	117.22454
+河北省	沧州市	沧州	cangzhou	肃宁县	肃宁	suning	38.42248	115.82370
+河北省	沧州市	沧州	cangzhou	南皮县	南皮	nanpi	38.03809	116.70281
+河北省	沧州市	沧州	cangzhou	吴桥县	吴桥	wuqiao	37.62729	116.38560
+河北省	沧州市	沧州	cangzhou	献县	献县	xianxian	38.17957	116.14602
+河北省	沧州市	沧州	cangzhou	孟村回族自治县	孟村	mengcun	38.05254	117.09822
+河北省	沧州市	沧州	cangzhou	泊头市	泊头	botou	38.08373	116.57274
+河北省	沧州市	沧州	cangzhou	任丘市	任丘	renqiu	38.68443	116.07824
+河北省	沧州市	沧州	cangzhou	黄骅市	黄骅	huanghua	38.37150	117.32372
+河北省	沧州市	沧州	cangzhou	河间市	河间	hejian	38.44581	116.09322
+河北省	廊坊市	廊坊	langfang				39.53721	116.67765
+河北省	廊坊市	廊坊	langfang	安次区	安次	anci	39.50147	116.68862
+河北省	廊坊市	廊坊	langfang	广阳区	广阳	guangyang	39.52230	116.70470
+河北省	廊坊市	廊坊	langfang	固安县	固安	guan	39.43763	116.29269
+河北省	廊坊市	廊坊	langfang	永清县	永清	yongqing	39.32990	116.50014
+河北省	廊坊市	廊坊	langfang	香河县	香河	xianghe	39.76255	116.99986
+河北省	廊坊市	廊坊	langfang	大城县	大城	dacheng	38.70463	116.64820
+河北省	廊坊市	廊坊	langfang	文安县	文安	wenan	38.87223	116.45158
+河北省	廊坊市	廊坊	langfang	大厂回族自治县	大厂	dachang	39.88539	116.98346
+河北省	廊坊市	廊坊	langfang	霸州市	霸州	bazhou	39.12409	116.38535
+河北省	廊坊市	廊坊	langfang	三河市	三河	sanhe	39.98153	117.07176
+河北省	衡水市	衡水	hengshui				37.73874	115.66311
+河北省	衡水市	衡水	hengshui	桃城区	桃城	taocheng	37.73451	115.66932
+河北省	衡水市	衡水	hengshui	冀州区	冀州	jizhou	37.55036	115.57359
+河北省	衡水市	衡水	hengshui	枣强县	枣强	zaoqiang	37.51351	115.71842
+河北省	衡水市	衡水	hengshui	武邑县	武邑	wuyi	37.80148	115.88179
+河北省	衡水市	衡水	hengshui	武强县	武强	wuqiang	38.04082	115.97629
+河北省	衡水市	衡水	hengshui	饶阳县	饶阳	raoyang	38.23467	115.71987
+河北省	衡水市	衡水	hengshui	安平县	安平	anping	38.23416	115.51286
+河北省	衡水市	衡水	hengshui	故城县	故城	gucheng	37.34731	115.96017
+河北省	衡水市	衡水	hengshui	景县	景县	jingxian	37.69207	116.26479
+河北省	衡水市	衡水	hengshui	阜城县	阜城	fucheng	37.86215	116.16949
+河北省	衡水市	衡水	hengshui	深州市	深州	shenzhou	38.00098	115.55368
+山西省	太原市	太原	taiyuan				37.86991	112.54334
+山西省	太原市	太原	taiyuan	小店区	小店	xiaodian	37.73634	112.55926
+山西省	太原市	太原	taiyuan	迎泽区	迎泽	yingze	37.86280	112.55709
+山西省	太原市	太原	taiyuan	杏花岭区	杏花岭	xinghualing	37.89375	112.56414
+山西省	太原市	太原	taiyuan	尖草坪区	尖草坪	jiancaoping	37.93935	112.47960
+山西省	太原市	太原	taiyuan	万柏林区	万柏林	wanbailin	37.85911	112.50921
+山西省	太原市	太原	taiyuan	晋源区	晋源	jinyuan	37.71476	112.47132
+山西省	太原市	太原	taiyuan	清徐县	清徐	qingxu	37.60794	112.35276
+山西省	太原市	太原	taiyuan	阳曲县	阳曲	yangqu	38.05799	112.66654
+山西省	太原市	太原	taiyuan	娄烦县	娄烦	loufan	38.06700	111.79062
+山西省	太原市	太原	taiyuan	古交市	古交	gujiao	37.90667	112.16842
+山西省	大同市	大同	datong				40.09580	113.35959
+山西省	大同市	大同	datong	新荣区	新荣	xinrong	40.25502	113.13247
+山西省	大同市	大同	datong	平城区	平城	pingcheng	40.07580	113.29318
+山西省	大同市	大同	datong	云冈区	云冈	yungang	40.00455	113.14292
+山西省	大同市	大同	datong	云州区	云州	yunzhou	40.03918	113.60584
+山西省	大同市	大同	datong	阳高县	阳高	yanggao	40.35985	113.74208
+山西省	大同市	大同	datong	天镇县	天镇	tianzhen	40.41945	114.08404
+山西省	大同市	大同	datong	广灵县	广灵	guangling	39.75923	114.27633
+山西省	大同市	大同	datong	灵丘县	灵丘	lingqiu	39.44136	114.22809
+山西省	大同市	大同	datong	浑源县	浑源	hunyuan	39.70541	113.68511
+山西省	大同市	大同	datong	左云县	左云	zuoyun	40.01235	112.69631
+山西省	阳泉市	阳泉	yangquan				37.85658	113.57401
+山西省	阳泉市	阳泉	yangquan	城区	城区	chengqu	37.84696	113.59431
+山西省	阳泉市	阳泉	yangquan	矿区	矿区	kuangqu	37.86795	113.54881
+山西省	阳泉市	阳泉	yangquan	郊区	郊区	jiaoqu	37.94322	113.58759
+山西省	阳泉市	阳泉	yangquan	平定县	平定	pingding	37.80447	113.62339
+山西省	阳泉市	阳泉	yangquan	盂县	盂县	yuxian	38.08522	113.40534
+山西省	长治市	长治	changzhi				36.19497	113.11073
+山西省	长治市	长治	changzhi	潞州区	潞州	luzhou	36.20314	113.11606
+山西省	长治市	长治	changzhi	上党区	上党	shangdang	36.05303	113.04486
+山西省	长治市	长治	changzhi	屯留区	屯留	tunliu	36.31636	112.88614
+山西省	长治市	长治	changzhi	潞城区	潞城	lucheng	36.33455	113.22239
+山西省	长治市	长治	changzhi	襄垣县	襄垣	xiangyuan	36.53540	113.04468
+山西省	长治市	长治	changzhi	平顺县	平顺	pingshun	36.20021	113.42918
+山西省	长治市	长治	changzhi	黎城县	黎城	licheng	36.50198	113.38029
+山西省	长治市	长治	changzhi	壶关县	壶关	huguan	36.11563	113.20033
+山西省	长治市	长治	changzhi	长子县	长子	zhangzi	36.12246	112.87177
+山西省	长治市	长治	changzhi	武乡县	武乡	wuxiang	36.83772	112.85771
+山西省	长治市	长治	changzhi	沁县	沁县	qinxian	36.75597	112.69288
+山西省	长治市	长治	changzhi	沁源县	沁源	qinyuan	36.49981	112.33130
+山西省	晋城市	晋城	jincheng				35.49172	112.84590
+山西省	晋城市	晋城	jincheng	城区	城区	chengqu	35.50288	112.84733
+山西省	晋城市	晋城	jincheng	沁水县	沁水	qinshui	35.69021	112.18040
+山西省	晋城市	晋城	jincheng	阳城县	阳城	yangcheng	35.48638	112.40838
+山西省	晋城市	晋城	jincheng	陵川县	陵川	lingchuan	35.77535	113.27431
+山西省	晋城市	晋城	jincheng	泽州县	泽州	zezhou	35.54388	112.94797
+山西省	晋城市	晋城	jincheng	高平市	高平	gaoping	35.79907	112.91768
+山西省	朔州市	朔州	shuozhou				39.33056	112.42605
+山西省	朔州市	朔州	shuozhou	朔城区	朔城	shuocheng	39.31903	112.42521
+山西省	朔州市	朔州	shuozhou	平鲁区	平鲁	pinglu	39.51113	112.28158
+山西省	朔州市	朔州	shuozhou	山阴县	山阴	shanyin	39.52642	112.80976
+山西省	朔州市	朔州	shuozhou	应县	应县	yingxian	39.55330	113.18399
+山西省	朔州市	朔州	shuozhou	右玉县	右玉	youyu	39.98795	112.46006
+山西省	朔州市	朔州	shuozhou	怀仁市	怀仁	huairen	39.81921	113.12595
+山西省	晋中市	晋中	jinzhong				37.68733	112.74614
+山西省	晋中市	晋中	jinzhong	榆次区	榆次	yuci	37.69800	112.70114
+山西省	晋中市	晋中	jinzhong	太谷区	太谷	taigu	37.42088	112.54504
+山西省	晋中市	晋中	jinzhong	榆社县	榆社	yushe	37.07084	112.96899
+山西省	晋中市	晋中	jinzhong	左权县	左权	zuoquan	37.08210	113.37262
+山西省	晋中市	晋中	jinzhong	和顺县	和顺	heshun	37.32923	113.56392
+山西省	晋中市	晋中	jinzhong	昔阳县	昔阳	xiyang	37.61192	113.70067
+山西省	晋中市	晋中	jinzhong	寿阳县	寿阳	shouyang	37.89443	113.16959
+山西省	晋中市	晋中	jinzhong	祁县	祁县	qixian	37.35772	112.32871
+山西省	晋中市	晋中	jinzhong	平遥县	平遥	pingyao	37.18899	112.16930
+山西省	晋中市	晋中	jinzhong	灵石县	灵石	lingshi	36.84782	111.77228
+山西省	晋中市	晋中	jinzhong	介休市	介休	jiexiu	37.02731	111.91025
+山西省	运城市	运城	yuncheng				35.02742	111.00127
+山西省	运城市	运城	yuncheng	盐湖区	盐湖	yanhu	35.01634	110.99239
+山西省	运城市	运城	yuncheng	临猗县	临猗	linyi	35.14505	110.76899
+山西省	运城市	运城	yuncheng	万荣县	万荣	wanrong	35.41628	110.83242
+山西省	运城市	运城	yuncheng	闻喜县	闻喜	wenxi	35.35706	111.21845
+山西省	运城市	运城	yuncheng	稷山县	稷山	jishan	35.60482	110.97754
+山西省	运城市	运城	yuncheng	新绛县	新绛	xinjiang	35.61622	111.21870
+山西省	运城市	运城	yuncheng	绛县	绛县	jiangxian	35.49222	111.56280
+山西省	运城市	运城	yuncheng	垣曲县	垣曲	yuanqu	35.29887	111.66410
+山西省	运城市	运城	yuncheng	夏县	夏县	xiaxian	35.14134	111.21393
+山西省	运城市	运城	yuncheng	平陆县	平陆	pinglu	34.83050	111.18794
+山西省	运城市	运城	yuncheng	芮城县	芮城	ruicheng	34.69535	110.68903
+山西省	运城市	运城	yuncheng	永济市	永济	yongji	34.86730	110.44226
+山西省	运城市	运城	yuncheng	河津市	河津	hejin	35.59664	110.70651
+山西省	忻州市	忻州	xinzhou				38.41538	112.72759
+山西省	忻州市	忻州	xinzhou	忻府区	忻府	xinfu	38.40292	112.73979
+山西省	忻州市	忻州	xinzhou	定襄县	定襄	dingxiang	38.47126	112.95074
+山西省	忻州市	忻州	xinzhou	五台县	五台	wutai	38.72738	113.24864
+山西省	忻州市	忻州	xinzhou	代县	代县	daixian	39.06610	112.95353
+山西省	忻州市	忻州	xinzhou	繁峙县	繁峙	fanshi	39.18789	113.25862
+山西省	忻州市	忻州	xinzhou	宁武县	宁武	ningwu	39.00065	112.29808
+山西省	忻州市	忻州	xinzhou	静乐县	静乐	jingle	38.35890	111.93312
+山西省	忻州市	忻州	xinzhou	神池县	神池	shenchi	39.09018	112.20432
+山西省	忻州市	忻州	xinzhou	五寨县	五寨	wuzhai	38.91049	111.84029
+山西省	忻州市	忻州	xinzhou	岢岚县	岢岚	kelan	38.70352	111.56657
+山西省	忻州市	忻州	xinzhou	河曲县	河曲	hequ	39.38337	111.13165
+山西省	忻州市	忻州	xinzhou	保德县	保德	baode	39.02165	111.07942
+山西省	忻州市	忻州	xinzhou	偏关县	偏关	pianguan	39.43590	111.50226
+山西省	忻州市	忻州	xinzhou	原平市	原平	yuanping	38.73078	112.70447
+山西省	临汾市	临汾	linfen				36.08869	111.51307
+山西省	临汾市	临汾	linfen	尧都区	尧都	yaodu	36.08270	111.57270
+山西省	临汾市	临汾	linfen	曲沃县	曲沃	quwo	35.64200	111.46946
+山西省	临汾市	临汾	linfen	翼城县	翼城	yicheng	35.73989	111.71278
+山西省	临汾市	临汾	linfen	襄汾县	襄汾	xiangfen	35.87625	111.43530
+山西省	临汾市	临汾	linfen	洪洞县	洪洞	hongtong	36.25421	111.66948
+山西省	临汾市	临汾	linfen	古县	古县	guxian	36.26696	111.91419
+山西省	临汾市	临汾	linfen	安泽县	安泽	anze	36.14796	112.24397
+山西省	临汾市	临汾	linfen	浮山县	浮山	fushan	35.96833	111.84271
+山西省	临汾市	临汾	linfen	吉县	吉县	jixian	36.09700	110.67503
+山西省	临汾市	临汾	linfen	乡宁县	乡宁	xiangning	35.97106	110.84101
+山西省	临汾市	临汾	linfen	大宁县	大宁	daning	36.46509	110.74723
+山西省	临汾市	临汾	linfen	隰县	隰县	xixian	36.69334	110.93507
+山西省	临汾市	临汾	linfen	永和县	永和	yonghe	36.75950	110.62657
+山西省	临汾市	临汾	linfen	蒲县	蒲县	puxian	36.41163	111.09022
+山西省	临汾市	临汾	linfen	汾西县	汾西	fenxi	36.65284	111.55781
+山西省	临汾市	临汾	linfen	侯马市	侯马	houma	35.61917	111.36565
+山西省	临汾市	临汾	linfen	霍州市	霍州	huozhou	36.56894	111.74872
+山西省	吕梁市	吕梁	lvliang				37.51821	111.13817
+山西省	吕梁市	吕梁	lvliang	离石区	离石	lishi	37.51702	111.14396
+山西省	吕梁市	吕梁	lvliang	文水县	文水	wenshui	37.43740	112.02232
+山西省	吕梁市	吕梁	lvliang	交城县	交城	jiaocheng	37.55090	112.14924
+山西省	吕梁市	吕梁	lvliang	兴县	兴县	xingxian	38.46109	111.12100
+山西省	吕梁市	吕梁	lvliang	临县	临县	linxian	37.95044	110.98669
+山西省	吕梁市	吕梁	lvliang	柳林县	柳林	liulin	37.42939	110.88330
+山西省	吕梁市	吕梁	lvliang	石楼县	石楼	shilou	36.99819	110.82902
+山西省	吕梁市	吕梁	lvliang	岚县	岚县	lanxian	38.27913	111.66571
+山西省	吕梁市	吕梁	lvliang	方山县	方山	fangshan	37.89439	111.23800
+山西省	吕梁市	吕梁	lvliang	中阳县	中阳	zhongyang	37.35714	111.17253
+山西省	吕梁市	吕梁	lvliang	交口县	交口	jiaokou	36.98175	111.17498
+山西省	吕梁市	吕梁	lvliang	孝义市	孝义	xiaoyi	37.14557	111.77249
+山西省	吕梁市	吕梁	lvliang	汾阳市	汾阳	fenyang	37.26094	111.76437
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote				40.84068	111.74190
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	新城区	新城	xincheng	40.85693	111.65857
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	回民区	回民	huimin	40.80767	111.61683
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	玉泉区	玉泉	yuquan	40.75178	111.66739
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	赛罕区	赛罕	saihan	40.79116	111.69433
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	土默特左旗	土默特左旗	tumotezuoqi	40.72758	111.15699
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	托克托县	托克托	tuoketuo	40.27650	111.18724
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	和林格尔县	和林格尔	helingeer	40.37812	111.81493
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	清水河县	清水河	qingshuihe	39.92026	111.64076
+内蒙古自治区	呼和浩特市	呼和浩特	huhehaote	武川县	武川	wuchuan	41.09472	111.44417
+内蒙古自治区	包头市	包头	baotou				40.62022	109.94748
+内蒙古自治区	包头市	包头	baotou	东河区	东河	donghe	40.57493	110.03802
+内蒙古自治区	包头市	包头	baotou	昆都仑区	昆都仑	kundulun	40.65692	109.83453
+内蒙古自治区	包头市	包头	baotou	青山区	青山	qingshan	40.64301	109.89654
+内蒙古自治区	包头市	包头	baotou	石拐区	石拐	shiguai	40.67531	110.05474
+内蒙古自治区	包头市	包头	baotou	白云鄂博矿区	白云鄂博矿区	baiyunebokuangqu	41.76812	109.96733
+内蒙古自治区	包头市	包头	baotou	九原区	九原	jiuyuan	40.61021	109.96237
+内蒙古自治区	包头市	包头	baotou	土默特右旗	土默特右旗	tumoteyouqi	40.57708	110.52195
+内蒙古自治区	包头市	包头	baotou	固阳县	固阳	guyang	41.03305	110.05396
+内蒙古自治区	包头市	包头	baotou	达尔罕茂明安联合旗	达尔罕茂明安联合旗	daerhanmaominganlianheqi	41.69688	110.42634
+内蒙古自治区	乌海市	乌海	wuhai				39.65410	106.78939
+内蒙古自治区	乌海市	乌海	wuhai	海勃湾区	海勃湾	haibowan	39.68997	106.81807
+内蒙古自治区	乌海市	乌海	wuhai	海南区	海南	hainan	39.44106	106.88684
+内蒙古自治区	乌海市	乌海	wuhai	乌达区	乌达	wuda	39.50468	106.72133
+内蒙古自治区	赤峰市	赤峰	chifeng				42.25494	118.88144
+内蒙古自治区	赤峰市	赤峰	chifeng	红山区	红山	hongshan	42.29434	118.94775
+内蒙古自治区	赤峰市	赤峰	chifeng	元宝山区	元宝山	yuanbaoshan	42.03744	119.28204
+内蒙古自治区	赤峰市	赤峰	chifeng	松山区	松山	songshan	42.29787	118.90998
+内蒙古自治区	赤峰市	赤峰	chifeng	阿鲁科尔沁旗	阿鲁科尔沁旗	alukeerqinqi	43.87005	120.05919
+内蒙古自治区	赤峰市	赤峰	chifeng	巴林左旗	巴林左旗	balinzuoqi	43.95928	119.35595
+内蒙古自治区	赤峰市	赤峰	chifeng	巴林右旗	巴林右旗	balinyouqi	43.53199	118.65782
+内蒙古自治区	赤峰市	赤峰	chifeng	林西县	林西	linxi	43.61572	118.04846
+内蒙古自治区	赤峰市	赤峰	chifeng	克什克腾旗	克什克腾旗	keshiketengqi	43.26288	117.53864
+内蒙古自治区	赤峰市	赤峰	chifeng	翁牛特旗	翁牛特旗	wengniuteqi	42.93429	118.99966
+内蒙古自治区	赤峰市	赤峰	chifeng	喀喇沁旗	喀喇沁旗	kalaqinqi	41.92501	118.69565
+内蒙古自治区	赤峰市	赤峰	chifeng	宁城县	宁城	ningcheng	41.59799	119.31362
+内蒙古自治区	赤峰市	赤峰	chifeng	敖汉旗	敖汉旗	aohanqi	42.28877	119.91560
+内蒙古自治区	通辽市	通辽	tongliao				43.65120	122.23775
+内蒙古自治区	通辽市	通辽	tongliao	科尔沁区	科尔沁	keerqin	43.62076	122.24990
+内蒙古自治区	通辽市	通辽	tongliao	科尔沁左翼中旗	科尔沁左翼中旗	keerqinzuoyizhongqi	44.12442	123.30594
+内蒙古自治区	通辽市	通辽	tongliao	科尔沁左翼后旗	科尔沁左翼后旗	keerqinzuoyihouqi	42.93265	122.35114
+内蒙古自治区	通辽市	通辽	tongliao	开鲁县	开鲁	kailu	43.59902	121.31334
+内蒙古自治区	通辽市	通辽	tongliao	库伦旗	库伦旗	kulunqi	42.73337	121.80511
+内蒙古自治区	通辽市	通辽	tongliao	奈曼旗	奈曼旗	naimanqi	42.86531	120.65239
+内蒙古自治区	通辽市	通辽	tongliao	扎鲁特旗	扎鲁特旗	zhaluteqi	44.56539	120.91236
+内蒙古自治区	通辽市	通辽	tongliao	霍林郭勒市	霍林郭勒	huolinguole	45.53174	119.67460
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi				39.60772	109.77675
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	东胜区	东胜	dongsheng	39.82212	109.95779
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	康巴什区	康巴什	kangbashi	39.60703	109.85303
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	达拉特旗	达拉特旗	dalateqi	40.41154	110.02820
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	准格尔旗	准格尔旗	zhungeerqi	40.09140	111.26755
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	鄂托克前旗	鄂托克前旗	etuokeqianqi	38.18183	107.47210
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	鄂托克旗	鄂托克旗	etuokeqi	39.08887	107.97089
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	杭锦旗	杭锦旗	hangjinqi	39.83221	108.73079
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	乌审旗	乌审旗	wushenqi	38.60406	108.81442
+内蒙古自治区	鄂尔多斯市	鄂尔多斯	eerduosi	伊金霍洛旗	伊金霍洛旗	yijinhuoluoqi	39.56404	109.74171
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier				49.16460	119.77113
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	海拉尔区	海拉尔	hailaer	49.23284	119.81735
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	扎赉诺尔区	扎赉诺尔区	zhalainuoerqu	49.50949	117.66208
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	阿荣旗	阿荣旗	arongqi	48.12432	123.45181
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	莫力达瓦达斡尔族自治旗	莫力达瓦	molidawa	48.47572	124.51217
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	鄂伦春自治旗	鄂伦春自治旗	elunchunzizhiqi	50.59017	123.71819
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	鄂温克族自治旗	鄂温克族自治旗	ewenkezuzizhiqi	49.14475	119.74790
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	陈巴尔虎旗	陈巴尔虎旗	chenbaerhuqi	49.32681	119.41613
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	新巴尔虎左旗	新巴尔虎左旗	xinbaerhuzuoqi	48.21635	118.26230
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	新巴尔虎右旗	新巴尔虎右旗	xinbaerhuyouqi	48.67014	116.81633
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	满洲里市	满洲里	manzhouli	49.59666	117.37085
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	牙克石市	牙克石	yakeshi	49.28401	120.70509
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	扎兰屯市	扎兰屯	zhalantun	48.02632	122.70221
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	额尔古纳市	额尔古纳	eerguna	50.24154	120.17326
+内蒙古自治区	呼伦贝尔市	呼伦贝尔	hulunbeier	根河市	根河	genhe	50.77843	121.51323
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer				40.74155	107.38218
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	临河区	临河	linhe	40.74955	107.35800
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	五原县	五原	wuyuan	41.08687	108.26218
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	磴口县	磴口	dengkou	40.32948	107.00323
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	乌拉特前旗	乌拉特前旗	wulateqianqi	40.73587	108.64701
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	乌拉特中旗	乌拉特中旗	wulatezhongqi	41.58629	108.50835
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	乌拉特后旗	乌拉特后旗	wulatehouqi	41.08242	107.06935
+内蒙古自治区	巴彦淖尔市	巴彦淖尔	bayannaoer	杭锦后旗	杭锦后旗	hangjinhouqi	40.88508	107.14589
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu				40.99275	113.12495
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	集宁区	集宁	jining	40.99902	113.16176
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	卓资县	卓资	zhuozi	40.89328	112.57108
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	化德县	化德	huade	41.90208	114.00341
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	商都县	商都	shangdu	41.56036	113.57088
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	兴和县	兴和	xinghe	40.87087	113.82743
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	凉城县	凉城	liangcheng	40.53110	112.49744
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	察哈尔右翼前旗	察哈尔右翼前旗	chahaeryouyiqianqi	40.78208	113.20532
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	察哈尔右翼中旗	察哈尔右翼中旗	chahaeryouyizhongqi	41.27580	112.62865
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	察哈尔右翼后旗	察哈尔右翼后旗	chahaeryouyihouqi	41.43394	113.18428
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	四子王旗	四子王旗	siziwangqi	41.53166	111.69971
+内蒙古自治区	乌兰察布市	乌兰察布	wulanchabu	丰镇市	丰镇	fengzhen	40.43561	113.10267
+内蒙古自治区	兴安盟	兴安	xingan				46.08042	122.03169
+内蒙古自治区	兴安盟	兴安	xingan	乌兰浩特市	乌兰浩特	wulanhaote	46.07018	122.08710
+内蒙古自治区	兴安盟	兴安	xingan	阿尔山市	阿尔山	aershan	47.17556	119.93701
+内蒙古自治区	兴安盟	兴安	xingan	科尔沁右翼前旗	科尔沁右翼前旗	keerqinyouyiqianqi	46.07794	121.94683
+内蒙古自治区	兴安盟	兴安	xingan	科尔沁右翼中旗	科尔沁右翼中旗	keerqinyouyizhongqi	45.05869	121.47023
+内蒙古自治区	兴安盟	兴安	xingan	扎赉特旗	扎赉特旗	zhalaiteqi	46.72144	122.89364
+内蒙古自治区	兴安盟	兴安	xingan	突泉县	突泉	tuquan	45.38010	121.58819
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole				43.93104	116.04057
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	二连浩特市	二连浩特	erlianhaote	43.64090	111.94249
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	锡林浩特市	锡林浩特	xilinhaote	43.93118	116.07893
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	阿巴嘎旗	阿巴嘎旗	abagaqi	44.02100	114.94357
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	苏尼特左旗	苏尼特左旗	sunitezuoqi	43.85780	113.65991
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	苏尼特右旗	苏尼特右旗	suniteyouqi	42.74056	112.63489
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	东乌珠穆沁旗	东乌珠穆沁旗	dongwuzhumuqinqi	45.49554	116.96837
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	西乌珠穆沁旗	西乌珠穆沁旗	xiwuzhumuqinqi	44.58613	117.60179
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	太仆寺旗	太仆寺旗	taipusiqi	41.87481	115.27658
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	镶黄旗	镶黄旗	xianghuangqi	42.23049	113.84039
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	正镶白旗	正镶白旗	zhengxiangbaiqi	42.28541	115.02308
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	正蓝旗	正蓝旗	zhenglanqi	42.23981	115.98526
+内蒙古自治区	锡林郭勒盟	锡林郭勒	xilinguole	多伦县	多伦	duolun	42.20133	116.47916
+内蒙古自治区	阿拉善盟	阿拉善	alashan				38.85099	105.72487
+内蒙古自治区	阿拉善盟	阿拉善	alashan	阿拉善左旗	阿拉善左旗	alashanzuoqi	38.83314	105.66211
+内蒙古自治区	阿拉善盟	阿拉善	alashan	阿拉善右旗	阿拉善右旗	alashanyouqi	39.21559	101.66496
+内蒙古自治区	阿拉善盟	阿拉善	alashan	额济纳旗	额济纳旗	ejinaqi	41.95211	101.05365
+辽宁省	沈阳市	沈阳	shenyang				41.67521	123.45861
+辽宁省	沈阳市	沈阳	shenyang	和平区	和平	heping	41.78732	123.41425
+辽宁省	沈阳市	沈阳	shenyang	沈河区	沈河	shenhe	41.79330	123.45275
+辽宁省	沈阳市	沈阳	shenyang	大东区	大东	dadong	41.80293	123.46376
+辽宁省	沈阳市	沈阳	shenyang	皇姑区	皇姑	huanggu	41.82215	123.43534
+辽宁省	沈阳市	沈阳	shenyang	铁西区	铁西	tiexi	41.81937	123.32879
+辽宁省	沈阳市	沈阳	shenyang	苏家屯区	苏家屯	sujiatun	41.66280	123.33794
+辽宁省	沈阳市	沈阳	shenyang	浑南区	浑南	hunnan	41.71233	123.44349
+辽宁省	沈阳市	沈阳	shenyang	沈北新区	沈北新区	shenbeixinqu	41.91098	123.57847
+辽宁省	沈阳市	沈阳	shenyang	于洪区	于洪	yuhong	41.79162	123.30215
+辽宁省	沈阳市	沈阳	shenyang	辽中区	辽中	liaozhong	41.51526	122.76077
+辽宁省	沈阳市	沈阳	shenyang	康平县	康平	kangping	42.72486	123.33755
+辽宁省	沈阳市	沈阳	shenyang	法库县	法库	faku	42.49869	123.43406
+辽宁省	沈阳市	沈阳	shenyang	新民市	新民	xinmin	41.98362	122.83059
+辽宁省	大连市	大连	dalian				38.91319	121.60985
+辽宁省	大连市	大连	dalian	中山区	中山	zhongshan	38.91755	121.64002
+辽宁省	大连市	大连	dalian	西岗区	西岗	xigang	38.91398	121.60752
+辽宁省	大连市	大连	dalian	沙河口区	沙河口	shahekou	38.90401	121.58926
+辽宁省	大连市	大连	dalian	甘井子区	甘井子	ganjingzi	38.95208	121.52035
+辽宁省	大连市	大连	dalian	旅顺口区	旅顺口	lvshunkou	38.85083	121.25680
+辽宁省	大连市	大连	dalian	金州区	金州	jinzhou	39.04918	121.77739
+辽宁省	大连市	大连	dalian	普兰店区	普兰店	pulandian	39.39049	121.93339
+辽宁省	大连市	大连	dalian	长海县	长海	changhai	39.27177	122.58369
+辽宁省	大连市	大连	dalian	瓦房店市	瓦房店	wafangdian	39.62577	121.97443
+辽宁省	大连市	大连	dalian	庄河市	庄河	zhuanghe	39.67959	122.96071
+辽宁省	鞍山市	鞍山	anshan				41.10634	122.98871
+辽宁省	鞍山市	鞍山	anshan	铁东区	铁东	tiedong	41.08770	122.98543
+辽宁省	鞍山市	鞍山	anshan	铁西区	铁西	tiexi	41.11788	122.96417
+辽宁省	鞍山市	鞍山	anshan	立山区	立山	lishan	41.14836	123.02345
+辽宁省	鞍山市	鞍山	anshan	千山区	千山	qianshan	41.06715	122.93948
+辽宁省	鞍山市	鞍山	anshan	台安县	台安	taian	41.41056	122.43057
+辽宁省	鞍山市	鞍山	anshan	岫岩满族自治县	岫岩	xiuyan	40.28957	123.27529
+辽宁省	鞍山市	鞍山	anshan	海城市	海城	haicheng	40.88089	122.68001
+辽宁省	抚顺市	抚顺	fushun				41.87917	123.95129
+辽宁省	抚顺市	抚顺	fushun	新抚区	新抚	xinfu	41.85983	123.90723
+辽宁省	抚顺市	抚顺	fushun	东洲区	东洲	dongzhou	41.85063	124.03246
+辽宁省	抚顺市	抚顺	fushun	望花区	望花	wanghua	41.85123	123.77829
+辽宁省	抚顺市	抚顺	fushun	顺城区	顺城	shuncheng	41.88125	123.93931
+辽宁省	抚顺市	抚顺	fushun	抚顺县	抚顺县	fushunxian	41.72801	123.89424
+辽宁省	抚顺市	抚顺	fushun	新宾满族自治县	新宾	xinbin	41.73164	125.03387
+辽宁省	抚顺市	抚顺	fushun	清原满族自治县	清原	qingyuan	42.09870	124.91828
+辽宁省	本溪市	本溪	benxi				41.29203	123.76078
+辽宁省	本溪市	本溪	benxi	平山区	平山	pingshan	41.29756	123.76319
+辽宁省	本溪市	本溪	benxi	溪湖区	溪湖	xihu	41.32720	123.76192
+辽宁省	本溪市	本溪	benxi	明山区	明山	mingshan	41.34164	123.85605
+辽宁省	本溪市	本溪	benxi	南芬区	南芬	nanfen	41.09833	123.73896
+辽宁省	本溪市	本溪	benxi	本溪满族自治县	本溪满族自治县	benximanzuzizhixian	41.29927	124.11350
+辽宁省	本溪市	本溪	benxi	桓仁满族自治县	桓仁	huanren	41.26479	125.35486
+辽宁省	丹东市	丹东	dandong				39.99911	124.34866
+辽宁省	丹东市	丹东	dandong	元宝区	元宝	yuanbao	40.13495	124.38974
+辽宁省	丹东市	丹东	dandong	振兴区	振兴	zhenxing	40.12812	124.37756
+辽宁省	丹东市	丹东	dandong	振安区	振安	zhenan	40.20001	124.46426
+辽宁省	丹东市	丹东	dandong	宽甸满族自治县	宽甸	kuandian	40.72967	124.77795
+辽宁省	丹东市	丹东	dandong	东港市	东港	donggang	39.86166	124.14679
+辽宁省	丹东市	丹东	dandong	凤城市	凤城	fengcheng	40.45054	124.06096
+辽宁省	锦州市	锦州	jinzhou				41.09406	121.12121
+辽宁省	锦州市	锦州	jinzhou	古塔区	古塔	guta	41.11541	121.12276
+辽宁省	锦州市	锦州	jinzhou	凌河区	凌河	linghe	41.11302	121.14545
+辽宁省	锦州市	锦州	jinzhou	太和区	太和	taihe	41.10716	121.09778
+辽宁省	锦州市	锦州	jinzhou	黑山县	黑山	heishan	41.65116	122.12109
+辽宁省	锦州市	锦州	jinzhou	义县	义县	yixian	41.53139	121.23406
+辽宁省	锦州市	锦州	jinzhou	凌海市	凌海	linghai	41.15856	121.34935
+辽宁省	锦州市	锦州	jinzhou	北镇市	北镇	beizhen	41.58648	121.77207
+辽宁省	营口市	营口	yingkou				40.62347	122.21395
+辽宁省	营口市	营口	yingkou	站前区	站前	zhanqian	40.67150	122.25389
+辽宁省	营口市	营口	yingkou	西市区	西市	xishi	40.66511	122.20120
+辽宁省	营口市	营口	yingkou	鲅鱼圈区	鲅鱼圈	bayuquan	40.22516	122.11639
+辽宁省	营口市	营口	yingkou	老边区	老边	laobian	40.66967	122.30274
+辽宁省	营口市	营口	yingkou	盖州市	盖州	gaizhou	40.39871	122.34317
+辽宁省	营口市	营口	yingkou	大石桥市	大石桥	dashiqiao	40.66322	122.47714
+辽宁省	阜新市	阜新	fuxin				42.01993	121.66466
+辽宁省	阜新市	阜新	fuxin	海州区	海州	haizhou	42.01571	121.65721
+辽宁省	阜新市	阜新	fuxin	新邱区	新邱	xinqiu	42.08537	121.78659
+辽宁省	阜新市	阜新	fuxin	太平区	太平	taiping	42.00857	121.67322
+辽宁省	阜新市	阜新	fuxin	清河门区	清河门	qinghemen	41.78070	121.41032
+辽宁省	阜新市	阜新	fuxin	细河区	细河	xihe	42.02329	121.67474
+辽宁省	阜新市	阜新	fuxin	阜新蒙古族自治县	阜新蒙古族自治县	fuxinmengguzuzizhixian	42.06297	121.75238
+辽宁省	阜新市	阜新	fuxin	彰武县	彰武	zhangwu	42.38416	122.53330
+辽宁省	辽阳市	辽阳	liaoyang				41.26533	123.23393
+辽宁省	辽阳市	辽阳	liaoyang	白塔区	白塔	baita	41.26823	123.16853
+辽宁省	辽阳市	辽阳	liaoyang	文圣区	文圣	wensheng	41.28029	123.22552
+辽宁省	辽阳市	辽阳	liaoyang	宏伟区	宏伟	hongwei	41.21577	123.19096
+辽宁省	辽阳市	辽阳	liaoyang	弓长岭区	弓长岭	gongchangling	41.14963	123.41351
+辽宁省	辽阳市	辽阳	liaoyang	太子河区	太子河	taizihe	41.29286	123.17563
+辽宁省	辽阳市	辽阳	liaoyang	辽阳县	辽阳县	liaoyangxian	41.20405	123.10056
+辽宁省	辽阳市	辽阳	liaoyang	灯塔市	灯塔	dengta	41.42427	123.33345
+辽宁省	盘锦市	盘锦	panjin				40.71786	122.16540
+辽宁省	盘锦市	盘锦	panjin	双台子区	双台子	shuangtaizi	41.21024	122.07047
+辽宁省	盘锦市	盘锦	panjin	兴隆台区	兴隆台	xinglongtai	41.11818	122.06520
+辽宁省	盘锦市	盘锦	panjin	大洼区	大洼	dawa	41.00068	122.07674
+辽宁省	盘锦市	盘锦	panjin	盘山县	盘山	panshan	41.24138	121.99113
+辽宁省	铁岭市	铁岭	tieling				42.22149	123.72001
+辽宁省	铁岭市	铁岭	tieling	银州区	银州	yinzhou	42.28445	123.83660
+辽宁省	铁岭市	铁岭	tieling	清河区	清河	qinghe	42.54475	124.15309
+辽宁省	铁岭市	铁岭	tieling	铁岭县	铁岭县	tielingxian	42.22117	123.72293
+辽宁省	铁岭市	铁岭	tieling	西丰县	西丰	xifeng	42.73588	124.72151
+辽宁省	铁岭市	铁岭	tieling	昌图县	昌图	changtu	42.77684	124.08036
+辽宁省	铁岭市	铁岭	tieling	调兵山市	调兵山	diaobingshan	42.46593	123.56120
+辽宁省	铁岭市	铁岭	tieling	开原市	开原	kaiyuan	42.57526	124.04571
+辽宁省	朝阳市	朝阳	chaoyang				41.59964	120.48324
+辽宁省	朝阳市	朝阳	chaoyang	双塔区	双塔	shuangta	41.56353	120.44803
+辽宁省	朝阳市	朝阳	chaoyang	龙城区	龙城	longcheng	41.57441	120.40760
+辽宁省	朝阳市	朝阳	chaoyang	朝阳县	朝阳县	chaoyangxian	41.49562	120.38423
+辽宁省	朝阳市	朝阳	chaoyang	建平县	建平	jianping	41.40098	119.63731
+辽宁省	朝阳市	朝阳	chaoyang	喀喇沁左翼蒙古族自治县	喀喇沁左翼	kalaqinzuoyi	41.12628	119.73516
+辽宁省	朝阳市	朝阳	chaoyang	北票市	北票	beipiao	41.79892	120.76594
+辽宁省	朝阳市	朝阳	chaoyang	凌源市	凌源	lingyuan	41.24331	119.39505
+辽宁省	葫芦岛市	葫芦岛	huludao				40.70952	120.83160
+辽宁省	葫芦岛市	葫芦岛	huludao	连山区	连山	lianshan	40.77333	120.86403
+辽宁省	葫芦岛市	葫芦岛	huludao	龙港区	龙港	longgang	40.73432	120.88896
+辽宁省	葫芦岛市	葫芦岛	huludao	南票区	南票	nanpiao	41.10533	120.74434
+辽宁省	葫芦岛市	葫芦岛	huludao	绥中县	绥中	suizhong	40.32411	120.33875
+辽宁省	葫芦岛市	葫芦岛	huludao	建昌县	建昌	jianchang	40.82296	119.83086
+辽宁省	葫芦岛市	葫芦岛	huludao	兴城市	兴城	xingcheng	40.60850	120.75136
+吉林省	长春市	长春	changchun				43.81456	125.31715
+吉林省	长春市	长春	changchun	南关区	南关	nanguan	43.79624	125.30079
+吉林省	长春市	长春	changchun	宽城区	宽城	kuancheng	43.94115	125.32010
+吉林省	长春市	长春	changchun	朝阳区	朝阳	chaoyang	43.83147	125.28176
+吉林省	长春市	长春	changchun	二道区	二道	erdao	43.86341	125.36757
+吉林省	长春市	长春	changchun	绿园区	绿园	lvyuan	43.87872	125.24983
+吉林省	长春市	长春	changchun	双阳区	双阳	shuangyang	43.52300	125.65846
+吉林省	长春市	长春	changchun	九台区	九台	jiutai	44.14959	125.83340
+吉林省	长春市	长春	changchun	农安县	农安	nongan	44.43071	125.17835
+吉林省	长春市	长春	changchun	榆树市	榆树	yushu	44.83830	126.52721
+吉林省	长春市	长春	changchun	德惠市	德惠	dehui	44.51978	125.72215
+吉林省	长春市	长春	changchun	公主岭市	公主岭	gongzhuling	43.49267	124.78769
+吉林省	吉林市	吉林市	jilinshi				43.83587	126.54401
+吉林省	吉林市	吉林市	jilinshi	昌邑区	昌邑	changyi	43.87970	126.56876
+吉林省	吉林市	吉林市	jilinshi	龙潭区	龙潭	longtan	43.90854	126.55645
+吉林省	吉林市	吉林市	jilinshi	船营区	船营	chuanying	43.83152	126.53517
+吉林省	吉林市	吉林市	jilinshi	丰满区	丰满	fengman	43.81894	126.55568
+吉林省	吉林市	吉林市	jilinshi	永吉县	永吉	yongji	43.66971	126.49201
+吉林省	吉林市	吉林市	jilinshi	蛟河市	蛟河	jiaohe	43.72124	127.33845
+吉林省	吉林市	吉林市	jilinshi	桦甸市	桦甸	huadian	42.96983	126.74048
+吉林省	吉林市	吉林市	jilinshi	舒兰市	舒兰	shulan	44.40394	126.95959
+吉林省	吉林市	吉林市	jilinshi	磐石市	磐石	panshi	42.94405	126.05418
+吉林省	四平市	四平	siping				43.16420	124.34441
+吉林省	四平市	四平	siping	铁西区	铁西	tiexi	43.14374	124.33982
+吉林省	四平市	四平	siping	铁东区	铁东	tiedong	43.16004	124.40358
+吉林省	四平市	四平	siping	梨树县	梨树	lishu	43.30450	124.32921
+吉林省	四平市	四平	siping	伊通满族自治县	伊通	yitong	43.34322	125.29902
+吉林省	四平市	四平	siping	双辽市	双辽	shuangliao	43.51586	123.49620
+吉林省	辽源市	辽源	liaoyuan				42.88543	125.13827
+吉林省	辽源市	辽源	liaoyuan	龙山区	龙山	longshan	42.89965	125.13061
+吉林省	辽源市	辽源	liaoyuan	西安区	西安	xian	42.92472	125.14308
+吉林省	辽源市	辽源	liaoyuan	东丰县	东丰	dongfeng	42.67501	125.52485
+吉林省	辽源市	辽源	liaoyuan	东辽县	东辽	dongliao	42.92330	124.98497
+吉林省	通化市	通化	tonghua				41.72616	125.93407
+吉林省	通化市	通化	tonghua	东昌区	东昌	dongchang	41.70073	125.92155
+吉林省	通化市	通化	tonghua	二道江区	二道江	erdaojiang	41.77156	126.03661
+吉林省	通化市	通化	tonghua	通化县	通化县	tonghuaxian	41.67783	125.75295
+吉林省	通化市	通化	tonghua	辉南县	辉南	huinan	42.68226	126.03993
+吉林省	通化市	通化	tonghua	柳河县	柳河	liuhe	42.28231	125.73859
+吉林省	通化市	通化	tonghua	梅河口市	梅河口	meihekou	42.53692	125.70506
+吉林省	通化市	通化	tonghua	集安市	集安	jian	41.12372	126.18747
+吉林省	白山市	白山	baishan				41.94162	126.40840
+吉林省	白山市	白山	baishan	浑江区	浑江	hunjiang	41.94289	126.41022
+吉林省	白山市	白山	baishan	江源区	江源	jiangyuan	42.05460	126.58580
+吉林省	白山市	白山	baishan	抚松县	抚松	fusong	42.21856	127.44322
+吉林省	白山市	白山	baishan	靖宇县	靖宇	jingyu	42.38665	126.80763
+吉林省	白山市	白山	baishan	长白朝鲜族自治县	长白	changbai	41.41793	128.19476
+吉林省	白山市	白山	baishan	临江市	临江	linjiang	41.80981	126.91266
+吉林省	松原市	松原	songyuan				45.13993	124.81902
+吉林省	松原市	松原	songyuan	宁江区	宁江	ningjiang	45.20753	124.86975
+吉林省	松原市	松原	songyuan	前郭尔罗斯蒙古族自治县	前郭尔罗斯	qianguoerluosi	45.11608	124.81712
+吉林省	松原市	松原	songyuan	长岭县	长岭	changling	44.27434	123.96111
+吉林省	松原市	松原	songyuan	乾安县	乾安	qianan	45.00144	124.03413
+吉林省	松原市	松原	songyuan	扶余市	扶余	fuyu	44.98688	126.04309
+吉林省	白城市	白城	baicheng				45.61821	122.83222
+吉林省	白城市	白城	baicheng	洮北区	洮北	taobei	45.61965	122.84525
+吉林省	白城市	白城	baicheng	镇赉县	镇赉	zhenlai	45.84617	123.19322
+吉林省	白城市	白城	baicheng	通榆县	通榆	tongyu	44.81079	123.08172
+吉林省	白城市	白城	baicheng	洮南市	洮南	taonan	45.35485	122.79254
+吉林省	白城市	白城	baicheng	大安市	大安	daan	45.50491	124.28461
+吉林省	延边朝鲜族自治州	延边	yanbian				42.90683	129.46352
+吉林省	延边朝鲜族自治州	延边	yanbian	延吉市	延吉	yanji	42.88855	129.50069
+吉林省	延边朝鲜族自治州	延边	yanbian	图们市	图们	tumen	42.96563	129.83692
+吉林省	延边朝鲜族自治州	延边	yanbian	敦化市	敦化	dunhua	43.37009	128.22610
+吉林省	延边朝鲜族自治州	延边	yanbian	珲春市	珲春	hunchun	42.85991	130.35867
+吉林省	延边朝鲜族自治州	延边	yanbian	龙井市	龙井	longjing	42.76455	129.41939
+吉林省	延边朝鲜族自治州	延边	yanbian	和龙市	和龙	helong	42.54404	129.00442
+吉林省	延边朝鲜族自治州	延边	yanbian	汪清县	汪清	wangqing	43.31462	129.77806
+吉林省	延边朝鲜族自治州	延边	yanbian	安图县	安图	antu	43.10962	128.89353
+黑龙江省	哈尔滨市	哈尔滨	haerbin				45.80098	126.52899
+黑龙江省	哈尔滨市	哈尔滨	haerbin	道里区	道里	daoli	45.75391	126.61099
+黑龙江省	哈尔滨市	哈尔滨	haerbin	南岗区	南岗	nangang	45.75798	126.66280
+黑龙江省	哈尔滨市	哈尔滨	haerbin	道外区	道外	daowai	45.79041	126.64312
+黑龙江省	哈尔滨市	哈尔滨	haerbin	平房区	平房	pingfang	45.59556	126.63083
+黑龙江省	哈尔滨市	哈尔滨	haerbin	松北区	松北	songbei	45.79294	126.51046
+黑龙江省	哈尔滨市	哈尔滨	haerbin	香坊区	香坊	xiangfang	45.70588	126.65696
+黑龙江省	哈尔滨市	哈尔滨	haerbin	呼兰区	呼兰	hulan	45.88768	126.58176
+黑龙江省	哈尔滨市	哈尔滨	haerbin	阿城区	阿城	acheng	45.54665	126.95191
+黑龙江省	哈尔滨市	哈尔滨	haerbin	双城区	双城	shuangcheng	45.38069	126.30654
+黑龙江省	哈尔滨市	哈尔滨	haerbin	依兰县	依兰	yilan	46.32366	129.56039
+黑龙江省	哈尔滨市	哈尔滨	haerbin	方正县	方正	fangzheng	45.84963	128.82278
+黑龙江省	哈尔滨市	哈尔滨	haerbin	宾县	宾县	binxian	45.74408	127.45968
+黑龙江省	哈尔滨市	哈尔滨	haerbin	巴彦县	巴彦	bayan	46.08398	127.39668
+黑龙江省	哈尔滨市	哈尔滨	haerbin	木兰县	木兰	mulan	45.94847	128.03650
+黑龙江省	哈尔滨市	哈尔滨	haerbin	通河县	通河	tonghe	45.98813	128.73949
+黑龙江省	哈尔滨市	哈尔滨	haerbin	延寿县	延寿	yanshou	45.44372	128.30454
+黑龙江省	哈尔滨市	哈尔滨	haerbin	尚志市	尚志	shangzhi	45.20703	128.00278
+黑龙江省	哈尔滨市	哈尔滨	haerbin	五常市	五常	wuchang	44.92997	127.16107
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer				47.35286	123.91165
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	龙沙区	龙沙	longsha	47.31503	123.95184
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	建华区	建华	jianhua	47.35213	123.94895
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	铁锋区	铁锋	tiefeng	47.33859	123.97141
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	昂昂溪区	昂昂溪	angangxi	47.15274	123.81544
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	富拉尔基区	富拉尔基区	fulaerjiqu	47.20675	123.62236
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	碾子山区	碾子山	nianzishan	47.51457	122.88143
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	梅里斯达斡尔族区	梅里斯	meilisi	47.30756	123.74564
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	龙江县	龙江	longjiang	47.33627	123.19825
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	依安县	依安	yian	47.89116	125.29901
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	泰来县	泰来	tailai	46.39166	123.40976
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	甘南县	甘南	gannan	47.91952	123.50102
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	富裕县	富裕	fuyu	47.77170	124.46750
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	克山县	克山	keshan	48.03570	125.86841
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	克东县	克东	kedong	48.03934	126.24245
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	拜泉县	拜泉	baiquan	47.59336	126.09209
+黑龙江省	齐齐哈尔市	齐齐哈尔	qiqihaer	讷河市	讷河	nehe	48.46495	124.87616
+黑龙江省	鸡西市	鸡西	jixi				45.29294	130.96196
+黑龙江省	鸡西市	鸡西	jixi	鸡冠区	鸡冠	jiguan	45.30171	130.97386
+黑龙江省	鸡西市	鸡西	jixi	恒山区	恒山	hengshan	45.20914	130.89739
+黑龙江省	鸡西市	鸡西	jixi	滴道区	滴道	didao	45.34692	130.83682
+黑龙江省	鸡西市	鸡西	jixi	梨树区	梨树	lishu	45.08990	130.68966
+黑龙江省	鸡西市	鸡西	jixi	城子河区	城子河	chengzihe	45.33453	131.00385
+黑龙江省	鸡西市	鸡西	jixi	麻山区	麻山	mashan	45.20955	130.47019
+黑龙江省	鸡西市	鸡西	jixi	鸡东县	鸡东	jidong	45.25798	131.11619
+黑龙江省	鸡西市	鸡西	jixi	虎林市	虎林	hulin	45.76116	132.93002
+黑龙江省	鸡西市	鸡西	jixi	密山市	密山	mishan	45.52731	131.83941
+黑龙江省	鹤岗市	鹤岗	hegang				47.34823	130.28985
+黑龙江省	鹤岗市	鹤岗	hegang	向阳区	向阳	xiangyang	47.34005	130.28650
+黑龙江省	鹤岗市	鹤岗	hegang	工农区	工农	gongnong	47.31657	130.26692
+黑龙江省	鹤岗市	鹤岗	hegang	南山区	南山	nanshan	47.31272	130.27818
+黑龙江省	鹤岗市	鹤岗	hegang	兴安区	兴安	xingan	47.25043	130.23150
+黑龙江省	鹤岗市	鹤岗	hegang	东山区	东山	dongshan	47.33611	130.30927
+黑龙江省	鹤岗市	鹤岗	hegang	兴山区	兴山	xingshan	47.35526	130.29575
+黑龙江省	鹤岗市	鹤岗	hegang	萝北县	萝北	luobei	47.57659	130.81270
+黑龙江省	鹤岗市	鹤岗	hegang	绥滨县	绥滨	suibin	47.28722	131.84511
+黑龙江省	双鸭山市	双鸭山	shuangyashan				46.67388	131.13340
+黑龙江省	双鸭山市	双鸭山	shuangyashan	尖山区	尖山	jianshan	46.64384	131.15024
+黑龙江省	双鸭山市	双鸭山	shuangyashan	岭东区	岭东	lingdong	46.59045	131.15697
+黑龙江省	双鸭山市	双鸭山	shuangyashan	四方台区	四方台	sifangtai	46.59495	131.32952
+黑龙江省	双鸭山市	双鸭山	shuangyashan	宝山区	宝山	baoshan	46.57489	131.39335
+黑龙江省	双鸭山市	双鸭山	shuangyashan	集贤县	集贤	jixian	46.72615	131.13328
+黑龙江省	双鸭山市	双鸭山	shuangyashan	友谊县	友谊	youyi	46.76517	131.80002
+黑龙江省	双鸭山市	双鸭山	shuangyashan	宝清县	宝清	baoqing	46.32517	132.18936
+黑龙江省	双鸭山市	双鸭山	shuangyashan	饶河县	饶河	raohe	46.79499	134.00669
+黑龙江省	大庆市	大庆	daqing				46.58739	125.09703
+黑龙江省	大庆市	大庆	daqing	萨尔图区	萨尔图	saertu	46.62719	125.12822
+黑龙江省	大庆市	大庆	daqing	龙凤区	龙凤	longfeng	46.56029	125.12806
+黑龙江省	大庆市	大庆	daqing	让胡路区	让胡路	ranghulu	46.64082	124.88342
+黑龙江省	大庆市	大庆	daqing	红岗区	红岗	honggang	46.39685	124.88465
+黑龙江省	大庆市	大庆	daqing	大同区	大同	datong	46.03807	124.80575
+黑龙江省	大庆市	大庆	daqing	肇州县	肇州	zhaozhou	45.69747	125.26176
+黑龙江省	大庆市	大庆	daqing	肇源县	肇源	zhaoyuan	45.51672	125.07148
+黑龙江省	大庆市	大庆	daqing	林甸县	林甸	lindian	47.16965	124.85707
+黑龙江省	大庆市	大庆	daqing	杜尔伯特蒙古族自治县	杜尔伯特	duerbote	46.86019	124.43599
+黑龙江省	伊春市	伊春	yichun				47.72605	128.83380
+黑龙江省	伊春市	伊春	yichun	伊美区	伊美	yimei	47.72605	128.90014
+黑龙江省	伊春市	伊春	yichun	乌翠区	乌翠	wucui	47.72703	128.67310
+黑龙江省	伊春市	伊春	yichun	友好区	友好	youhao	47.83854	128.82925
+黑龙江省	伊春市	伊春	yichun	嘉荫县	嘉荫	jiayin	48.88619	130.39400
+黑龙江省	伊春市	伊春	yichun	汤旺县	汤旺	tangwang	48.45459	129.55421
+黑龙江省	伊春市	伊春	yichun	丰林县	丰林	fenglin	48.28841	129.52577
+黑龙江省	伊春市	伊春	yichun	大箐山县	大箐山	daqingshan	47.02605	129.01318
+黑龙江省	伊春市	伊春	yichun	南岔县	南岔	nancha	47.13671	129.27598
+黑龙江省	伊春市	伊春	yichun	金林区	金林	jinlin	47.41045	129.42082
+黑龙江省	伊春市	伊春	yichun	铁力市	铁力	tieli	46.98436	128.02571
+黑龙江省	佳木斯市	佳木斯	jiamusi				46.79780	130.31114
+黑龙江省	佳木斯市	佳木斯	jiamusi	向阳区	向阳	xiangyang	46.80551	130.35737
+黑龙江省	佳木斯市	佳木斯	jiamusi	前进区	前进	qianjin	46.81174	130.36734
+黑龙江省	佳木斯市	佳木斯	jiamusi	东风区	东风	dongfeng	46.82027	130.39564
+黑龙江省	佳木斯市	佳木斯	jiamusi	郊区	郊区	jiaoqu	46.80737	130.31939
+黑龙江省	佳木斯市	佳木斯	jiamusi	桦南县	桦南	huanan	46.23737	130.54607
+黑龙江省	佳木斯市	佳木斯	jiamusi	桦川县	桦川	huachuan	47.02076	130.71132
+黑龙江省	佳木斯市	佳木斯	jiamusi	汤原县	汤原	tangyuan	46.72871	129.89728
+黑龙江省	佳木斯市	佳木斯	jiamusi	同江市	同江	tongjiang	47.63998	132.50257
+黑龙江省	佳木斯市	佳木斯	jiamusi	富锦市	富锦	fujin	47.24764	132.02976
+黑龙江省	佳木斯市	佳木斯	jiamusi	抚远市	抚远	fuyuan	48.36263	134.30016
+黑龙江省	七台河市	七台河	qitaihe				45.76898	130.99535
+黑龙江省	七台河市	七台河	qitaihe	新兴区	新兴	xinxing	45.81455	130.92485
+黑龙江省	七台河市	七台河	qitaihe	桃山区	桃山	taoshan	45.76348	131.01230
+黑龙江省	七台河市	七台河	qitaihe	茄子河区	茄子河	qiezihe	45.78339	131.05961
+黑龙江省	七台河市	七台河	qitaihe	勃利县	勃利	boli	45.75383	130.58476
+黑龙江省	牡丹江市	牡丹江	mudanjiang				44.54953	129.62587
+黑龙江省	牡丹江市	牡丹江	mudanjiang	东安区	东安	dongan	44.57930	129.61959
+黑龙江省	牡丹江市	牡丹江	mudanjiang	阳明区	阳明	yangming	44.59390	129.62876
+黑龙江省	牡丹江市	牡丹江	mudanjiang	爱民区	爱民	aimin	44.59396	129.58418
+黑龙江省	牡丹江市	牡丹江	mudanjiang	西安区	西安	xian	44.57567	129.60898
+黑龙江省	牡丹江市	牡丹江	mudanjiang	林口县	林口	linkou	45.27751	130.27488
+黑龙江省	牡丹江市	牡丹江	mudanjiang	绥芬河市	绥芬河	suifenhe	44.41014	131.14411
+黑龙江省	牡丹江市	牡丹江	mudanjiang	海林市	海林	hailin	44.59174	129.37334
+黑龙江省	牡丹江市	牡丹江	mudanjiang	宁安市	宁安	ningan	44.33836	129.47520
+黑龙江省	牡丹江市	牡丹江	mudanjiang	穆棱市	穆棱	muling	44.91673	130.51720
+黑龙江省	牡丹江市	牡丹江	mudanjiang	东宁市	东宁	dongning	44.08783	131.11717
+黑龙江省	黑河市	黑河	heihe				50.24324	127.52091
+黑龙江省	黑河市	黑河	heihe	爱辉区	爱辉	aihui	50.25064	127.49327
+黑龙江省	黑河市	黑河	heihe	逊克县	逊克	xunke	49.56205	128.47128
+黑龙江省	黑河市	黑河	heihe	孙吴县	孙吴	sunwu	49.42339	127.32884
+黑龙江省	黑河市	黑河	heihe	北安市	北安	beian	48.23897	126.48431
+黑龙江省	黑河市	黑河	heihe	五大连池市	五大连池	wudalianchi	48.51521	126.19859
+黑龙江省	黑河市	黑河	heihe	嫩江市	嫩江	nenjiang	49.18363	125.21384
+黑龙江省	绥化市	绥化	suihua				46.65226	126.96242
+黑龙江省	绥化市	绥化	suihua	北林区	北林	beilin	46.63619	126.97863
+黑龙江省	绥化市	绥化	suihua	望奎县	望奎	wangkui	46.83008	126.47989
+黑龙江省	绥化市	绥化	suihua	兰西县	兰西	lanxi	46.25100	126.28138
+黑龙江省	绥化市	绥化	suihua	青冈县	青冈	qinggang	46.70181	126.09252
+黑龙江省	绥化市	绥化	suihua	庆安县	庆安	qingan	46.86199	127.49912
+黑龙江省	绥化市	绥化	suihua	明水县	明水	mingshui	47.17163	125.89952
+黑龙江省	绥化市	绥化	suihua	绥棱县	绥棱	suiling	47.23336	127.10802
+黑龙江省	绥化市	绥化	suihua	安达市	安达	anda	46.44993	125.30074
+黑龙江省	绥化市	绥化	suihua	肇东市	肇东	zhaodong	46.04880	125.95608
+黑龙江省	绥化市	绥化	suihua	海伦市	海伦	hailun	47.44851	126.92388
+黑龙江省	大兴安岭地区	大兴安岭	daxinganling				50.40959	124.11023
+黑龙江省	大兴安岭地区	大兴安岭	daxinganling	漠河市	漠河	mohe	52.97094	122.53226
+黑龙江省	大兴安岭地区	大兴安岭	daxinganling	呼玛县	呼玛	huma	51.72445	126.64477
+黑龙江省	大兴安岭地区	大兴安岭	daxinganling	塔河县	塔河	tahe	52.33312	124.70204
+黑龙江省	大兴安岭地区	大兴安岭	daxinganling	加格达奇区	加格达奇区	jiagedaqiqu	50.40714	124.13215
+上海市	上海市	上海	shanghai				31.23363	121.46810
+上海市	上海市	上海	shanghai	黄浦区	黄浦	huangpu	31.23362	121.47992
+上海市	上海市	上海	shanghai	徐汇区	徐汇	xuhui	31.19021	121.43168
+上海市	上海市	上海	shanghai	长宁区	长宁	changning	31.22238	121.42011
+上海市	上海市	上海	shanghai	静安区	静安	jingan	31.22959	121.44274
+上海市	上海市	上海	shanghai	普陀区	普陀	putuo	31.25145	121.39082
+上海市	上海市	上海	shanghai	虹口区	虹口	hongkou	31.26692	121.50056
+上海市	上海市	上海	shanghai	杨浦区	杨浦	yangpu	31.26165	121.52105
+上海市	上海市	上海	shanghai	闵行区	闵行	minhang	31.11474	121.37623
+上海市	上海市	上海	shanghai	宝山区	宝山	baoshan	31.40715	121.48493
+上海市	上海市	上海	shanghai	嘉定区	嘉定	jiading	31.37753	121.26083
+上海市	上海市	上海	shanghai	浦东新区	浦东新区	pudongxinqu	31.22360	121.54005
+上海市	上海市	上海	shanghai	金山区	金山	jinshan	30.74495	121.33725
+上海市	上海市	上海	shanghai	松江区	松江	songjiang	31.03468	121.22326
+上海市	上海市	上海	shanghai	青浦区	青浦	qingpu	31.15287	121.11965
+上海市	上海市	上海	shanghai	奉贤区	奉贤	fengxian	30.92051	121.46944
+上海市	上海市	上海	shanghai	崇明区	崇明	chongming	31.62560	121.39298
+江苏省	南京市	南京	nanjing				32.06141	118.79143
+江苏省	南京市	南京	nanjing	玄武区	玄武	xuanwu	32.05071	118.79259
+江苏省	南京市	南京	nanjing	秦淮区	秦淮	qinhuai	32.04113	118.78960
+江苏省	南京市	南京	nanjing	建邺区	建邺	jianye	32.00538	118.72643
+江苏省	南京市	南京	nanjing	鼓楼区	鼓楼	gulou	32.06886	118.76472
+江苏省	南京市	南京	nanjing	浦口区	浦口	pukou	32.06201	118.62214
+江苏省	南京市	南京	nanjing	栖霞区	栖霞	qixia	32.09865	118.90409
+江苏省	南京市	南京	nanjing	雨花台区	雨花台	yuhuatai	31.99332	118.77388
+江苏省	南京市	南京	nanjing	江宁区	江宁	jiangning	31.95531	118.83441
+江苏省	南京市	南京	nanjing	六合区	六合	luhe	32.32538	118.81707
+江苏省	南京市	南京	nanjing	溧水区	溧水	lishui	31.65300	119.02312
+江苏省	南京市	南京	nanjing	高淳区	高淳	gaochun	31.33087	118.88711
+江苏省	无锡市	无锡	wuxi				31.49296	120.30729
+江苏省	无锡市	无锡	wuxi	锡山区	锡山	xishan	31.59129	120.35305
+江苏省	无锡市	无锡	wuxi	惠山区	惠山	huishan	31.68219	120.29383
+江苏省	无锡市	无锡	wuxi	滨湖区	滨湖	binhu	31.52978	120.27980
+江苏省	无锡市	无锡	wuxi	梁溪区	梁溪	liangxi	31.56813	120.29895
+江苏省	无锡市	无锡	wuxi	新吴区	新吴	xinwu	31.49265	120.35962
+江苏省	无锡市	无锡	wuxi	江阴市	江阴	jiangyin	31.92361	120.28018
+江苏省	无锡市	无锡	wuxi	宜兴市	宜兴	yixing	31.34050	119.81702
+江苏省	徐州市	徐州	xuzhou				34.20552	117.27801
+江苏省	徐州市	徐州	xuzhou	鼓楼区	鼓楼	gulou	34.28994	117.17986
+江苏省	徐州市	徐州	xuzhou	云龙区	云龙	yunlong	34.25493	117.24580
+江苏省	徐州市	徐州	xuzhou	贾汪区	贾汪	jiawang	34.43758	117.45920
+江苏省	徐州市	徐州	xuzhou	泉山区	泉山	quanshan	34.22779	117.18864
+江苏省	徐州市	徐州	xuzhou	铜山区	铜山	tongshan	34.18237	117.16390
+江苏省	徐州市	徐州	xuzhou	丰县	丰县	fengxian	34.69837	116.65281
+江苏省	徐州市	徐州	xuzhou	沛县	沛县	peixian	34.76187	116.93096
+江苏省	徐州市	徐州	xuzhou	睢宁县	睢宁	suining	33.91526	117.93591
+江苏省	徐州市	徐州	xuzhou	新沂市	新沂	xinyi	34.37067	118.34908
+江苏省	徐州市	徐州	xuzhou	邳州市	邳州	pizhou	34.34043	118.00683
+江苏省	常州市	常州	changzhou				31.81337	119.96935
+江苏省	常州市	常州	changzhou	天宁区	天宁	tianning	31.79430	119.99464
+江苏省	常州市	常州	changzhou	钟楼区	钟楼	zhonglou	31.80476	119.89739
+江苏省	常州市	常州	changzhou	新北区	新北	xinbei	31.86565	119.95621
+江苏省	常州市	常州	changzhou	武进区	武进	wujin	31.70336	119.93776
+江苏省	常州市	常州	changzhou	金坛区	金坛	jintan	31.72452	119.58258
+江苏省	常州市	常州	changzhou	溧阳市	溧阳	liyang	31.41888	119.47894
+江苏省	苏州市	苏州	suzhou				31.30194	120.58111
+江苏省	苏州市	苏州	suzhou	虎丘区	虎丘	huqiu	31.33143	120.42959
+江苏省	苏州市	苏州	suzhou	吴中区	吴中	wuzhong	31.26579	120.62791
+江苏省	苏州市	苏州	suzhou	相城区	相城	xiangcheng	31.37132	120.63819
+江苏省	苏州市	苏州	suzhou	姑苏区	姑苏	gusu	31.33782	120.61319
+江苏省	苏州市	苏州	suzhou	吴江区	吴江	wujiang	31.14075	120.64154
+江苏省	苏州市	苏州	suzhou	常熟市	常熟	changshu	31.65795	120.74812
+江苏省	苏州市	苏州	suzhou	张家港市	张家港	zhangjiagang	31.87885	120.55169
+江苏省	苏州市	苏州	suzhou	昆山市	昆山	kunshan	31.38751	120.97648
+江苏省	苏州市	苏州	suzhou	太仓市	太仓	taicang	31.45982	121.12572
+江苏省	南通市	南通	nantong				31.98344	120.89030
+江苏省	南通市	南通	nantong	通州区	通州	tongzhou	32.06781	121.06908
+江苏省	南通市	南通	nantong	崇川区	崇川	chongchuan	32.01241	120.85299
+江苏省	南通市	南通	nantong	海门区	海门	haimen	31.87129	121.17745
+江苏省	南通市	南通	nantong	如东县	如东	rudong	32.33354	121.18035
+江苏省	南通市	南通	nantong	启东市	启东	qidong	31.79490	121.65093
+江苏省	南通市	南通	nantong	如皋市	如皋	rugao	32.37371	120.56974
+江苏省	南通市	南通	nantong	海安市	海安	haian	32.53477	120.46313
+江苏省	连云港市	连云港	lianyungang				34.59767	119.21595
+江苏省	连云港市	连云港	lianyungang	连云区	连云	lianyun	34.76111	119.33326
+江苏省	连云港市	连云港	lianyungang	海州区	海州	haizhou	34.57346	119.15784
+江苏省	连云港市	连云港	lianyungang	赣榆区	赣榆	ganyu	34.84205	119.16751
+江苏省	连云港市	连云港	lianyungang	东海县	东海	donghai	34.54330	118.74740
+江苏省	连云港市	连云港	lianyungang	灌云县	灌云	guanyun	34.28532	119.23394
+江苏省	连云港市	连云港	lianyungang	灌南县	灌南	guannan	34.08850	119.31006
+江苏省	淮安市	淮安	huaian				33.55277	119.10754
+江苏省	淮安市	淮安	huaian	淮安区	淮安区	huaianqu	33.53239	119.16227
+江苏省	淮安市	淮安	huaian	淮阴区	淮阴	huaiyin	33.63393	119.02939
+江苏省	淮安市	淮安	huaian	清江浦区	清江浦	qingjiangpu	33.55398	119.02119
+江苏省	淮安市	淮安	huaian	洪泽区	洪泽	hongze	33.29586	118.86797
+江苏省	淮安市	淮安	huaian	涟水县	涟水	lianshui	33.78303	119.25516
+江苏省	淮安市	淮安	huaian	盱眙县	盱眙	xuyi	33.01382	118.53935
+江苏省	淮安市	淮安	huaian	金湖县	金湖	jinhu	33.02640	119.01503
+江苏省	盐城市	盐城	yancheng				33.34960	120.15767
+江苏省	盐城市	盐城	yancheng	亭湖区	亭湖	tinghu	33.39288	120.19129
+江苏省	盐城市	盐城	yancheng	盐都区	盐都	yandu	33.33996	120.14858
+江苏省	盐城市	盐城	yancheng	大丰区	大丰	dafeng	33.20167	120.49616
+江苏省	盐城市	盐城	yancheng	响水县	响水	xiangshui	34.20062	119.57316
+江苏省	盐城市	盐城	yancheng	滨海县	滨海	binhai	33.99177	119.81562
+江苏省	盐城市	盐城	yancheng	阜宁县	阜宁	funing	33.76028	119.79714
+江苏省	盐城市	盐城	yancheng	射阳县	射阳	sheyang	33.76756	120.32151
+江苏省	盐城市	盐城	yancheng	建湖县	建湖	jianhu	33.44046	119.78361
+江苏省	盐城市	盐城	yancheng	东台市	东台	dongtai	32.86964	120.31557
+江苏省	扬州市	扬州	yangzhou				32.39628	119.40735
+江苏省	扬州市	扬州	yangzhou	广陵区	广陵	guangling	32.39754	119.42632
+江苏省	扬州市	扬州	yangzhou	邗江区	邗江	hanjiang	32.37929	119.39245
+江苏省	扬州市	扬州	yangzhou	江都区	江都	jiangdu	32.43793	119.56467
+江苏省	扬州市	扬州	yangzhou	宝应县	宝应	baoying	33.24261	119.35286
+江苏省	扬州市	扬州	yangzhou	仪征市	仪征	yizheng	32.27482	119.17909
+江苏省	扬州市	扬州	yangzhou	高邮市	高邮	gaoyou	32.78341	119.45348
+江苏省	镇江市	镇江	zhenjiang				32.19001	119.41899
+江苏省	镇江市	镇江	zhenjiang	京口区	京口	jingkou	32.20024	119.46484
+江苏省	镇江市	镇江	zhenjiang	润州区	润州	runzhou	32.19701	119.40592
+江苏省	镇江市	镇江	zhenjiang	丹徒区	丹徒	dantu	32.13399	119.42842
+江苏省	镇江市	镇江	zhenjiang	丹阳市	丹阳	danyang	32.01223	119.60114
+江苏省	镇江市	镇江	zhenjiang	扬中市	扬中	yangzhong	32.23856	119.79182
+江苏省	镇江市	镇江	zhenjiang	句容市	句容	jurong	31.94763	119.16331
+江苏省	泰州市	泰州	taizhou				32.45892	119.91815
+江苏省	泰州市	泰州	taizhou	海陵区	海陵	hailing	32.49470	119.91909
+江苏省	泰州市	泰州	taizhou	高港区	高港	gaogang	32.32146	119.87677
+江苏省	泰州市	泰州	taizhou	姜堰区	姜堰	jiangyan	32.51215	120.12310
+江苏省	泰州市	泰州	taizhou	兴化市	兴化	xinghua	32.91393	119.84765
+江苏省	泰州市	泰州	taizhou	靖江市	靖江	jingjiang	31.98524	120.27251
+江苏省	泰州市	泰州	taizhou	泰兴市	泰兴	taixing	32.17498	120.04652
+江苏省	宿迁市	宿迁	suqian				33.96454	118.26973
+江苏省	宿迁市	宿迁	suqian	宿城区	宿城	sucheng	33.96525	118.23654
+江苏省	宿迁市	宿迁	suqian	宿豫区	宿豫	suyu	33.94940	118.32485
+江苏省	宿迁市	宿迁	suqian	沭阳县	沭阳	shuyang	34.11200	118.79894
+江苏省	宿迁市	宿迁	suqian	泗阳县	泗阳	siyang	33.72503	118.69831
+江苏省	宿迁市	宿迁	suqian	泗洪县	泗洪	sihong	33.47807	118.21845
+浙江省	杭州市	杭州	hangzhou				30.24899	120.20535
+浙江省	杭州市	杭州	hangzhou	上城区	上城	shangcheng	30.22894	120.19274
+浙江省	杭州市	杭州	hangzhou	拱墅区	拱墅	gongshu	30.32142	120.13676
+浙江省	杭州市	杭州	hangzhou	西湖区	西湖	xihu	30.26153	120.12563
+浙江省	杭州市	杭州	hangzhou	滨江区	滨江	binjiang	30.21076	120.20744
+浙江省	杭州市	杭州	hangzhou	萧山区	萧山	xiaoshan	30.18658	120.25980
+浙江省	杭州市	杭州	hangzhou	余杭区	余杭	yuhang	30.27624	119.97412
+浙江省	杭州市	杭州	hangzhou	富阳区	富阳	fuyang	30.05139	119.95566
+浙江省	杭州市	杭州	hangzhou	临安区	临安	linan	30.23686	119.71957
+浙江省	杭州市	杭州	hangzhou	临平区	临平	linping	30.42155	120.29473
+浙江省	杭州市	杭州	hangzhou	钱塘区	钱塘	qiantang	30.32545	120.48956
+浙江省	杭州市	杭州	hangzhou	桐庐县	桐庐	tonglu	29.79673	119.68693
+浙江省	杭州市	杭州	hangzhou	淳安县	淳安	chunan	29.61210	119.03686
+浙江省	杭州市	杭州	hangzhou	建德市	建德	jiande	29.47753	119.27615
+浙江省	宁波市	宁波	ningbo				29.86288	121.62044
+浙江省	宁波市	宁波	ningbo	海曙区	海曙	haishu	29.87628	121.54632
+浙江省	宁波市	宁波	ningbo	江北区	江北	jiangbei	29.88931	121.55091
+浙江省	宁波市	宁波	ningbo	北仑区	北仑	beilun	29.90211	121.84050
+浙江省	宁波市	宁波	ningbo	镇海区	镇海	zhenhai	29.96784	121.59259
+浙江省	宁波市	宁波	ningbo	鄞州区	鄞州	yinzhou	29.81987	121.54244
+浙江省	宁波市	宁波	ningbo	奉化区	奉化	fenghua	29.65759	121.40163
+浙江省	宁波市	宁波	ningbo	象山县	象山	xiangshan	29.47952	121.86524
+浙江省	宁波市	宁波	ningbo	宁海县	宁海	ninghai	29.29041	121.42526
+浙江省	宁波市	宁波	ningbo	余姚市	余姚	yuyao	30.04028	121.15011
+浙江省	宁波市	宁波	ningbo	慈溪市	慈溪	cixi	30.17314	121.26218
+浙江省	温州市	温州	wenzhou				27.99714	120.69523
+浙江省	温州市	温州	wenzhou	鹿城区	鹿城	lucheng	28.01915	120.65123
+浙江省	温州市	温州	wenzhou	龙湾区	龙湾	longwan	27.93655	120.80830
+浙江省	温州市	温州	wenzhou	瓯海区	瓯海	ouhai	27.97086	120.61123
+浙江省	温州市	温州	wenzhou	洞头区	洞头	dongtou	27.83949	121.15312
+浙江省	温州市	温州	wenzhou	永嘉县	永嘉	yongjia	28.15724	120.68731
+浙江省	温州市	温州	wenzhou	平阳县	平阳	pingyang	27.66574	120.56123
+浙江省	温州市	温州	wenzhou	苍南县	苍南	cangnan	27.52165	120.42160
+浙江省	温州市	温州	wenzhou	文成县	文成	wencheng	27.78989	120.08631
+浙江省	温州市	温州	wenzhou	泰顺县	泰顺	taishun	27.55980	119.71297
+浙江省	温州市	温州	wenzhou	瑞安市	瑞安	ruian	27.78230	120.65129
+浙江省	温州市	温州	wenzhou	乐清市	乐清	yueqing	28.11582	120.98222
+浙江省	温州市	温州	wenzhou	龙港市	龙港	longgang	27.58170	120.54899
+浙江省	嘉兴市	嘉兴	jiaxing				30.74911	120.75130
+浙江省	嘉兴市	嘉兴	jiaxing	南湖区	南湖	nanhu	30.75005	120.77865
+浙江省	嘉兴市	嘉兴	jiaxing	秀洲区	秀洲	xiuzhou	30.76714	120.70476
+浙江省	嘉兴市	嘉兴	jiaxing	嘉善县	嘉善	jiashan	30.83328	120.92190
+浙江省	嘉兴市	嘉兴	jiaxing	海盐县	海盐	haiyan	30.52918	120.94214
+浙江省	嘉兴市	嘉兴	jiaxing	海宁市	海宁	haining	30.51402	120.67602
+浙江省	嘉兴市	嘉兴	jiaxing	平湖市	平湖	pinghu	30.68010	121.01124
+浙江省	嘉兴市	嘉兴	jiaxing	桐乡市	桐乡	tongxiang	30.63289	120.56097
+浙江省	湖州市	湖州	huzhou				30.89622	120.08201
+浙江省	湖州市	湖州	huzhou	吴兴区	吴兴	wuxing	30.85935	120.18094
+浙江省	湖州市	湖州	huzhou	南浔区	南浔	nanxun	30.85290	120.41361
+浙江省	湖州市	湖州	huzhou	德清县	德清	deqing	30.54499	119.97276
+浙江省	湖州市	湖州	huzhou	长兴县	长兴	changxing	31.02930	119.90660
+浙江省	湖州市	湖州	huzhou	安吉县	安吉	anji	30.64126	119.67539
+浙江省	绍兴市	绍兴	shaoxing				30.05418	120.57880
+浙江省	绍兴市	绍兴	shaoxing	越城区	越城	yuecheng	29.99173	120.57826
+浙江省	绍兴市	绍兴	shaoxing	柯桥区	柯桥	keqiao	30.08547	120.49118
+浙江省	绍兴市	绍兴	shaoxing	上虞区	上虞	shangyu	30.03647	120.86449
+浙江省	绍兴市	绍兴	shaoxing	新昌县	新昌	xinchang	29.50325	120.89990
+浙江省	绍兴市	绍兴	shaoxing	诸暨市	诸暨	zhuji	29.71188	120.24216
+浙江省	绍兴市	绍兴	shaoxing	嵊州市	嵊州	shengzhou	29.56413	120.82638
+浙江省	金华市	金华	jinhua				29.08218	119.64257
+浙江省	金华市	金华	jinhua	婺城区	婺城	wucheng	29.09030	119.56685
+浙江省	金华市	金华	jinhua	金东区	金东	jindong	29.10270	119.68805
+浙江省	金华市	金华	jinhua	武义县	武义	wuyi	28.89561	119.81168
+浙江省	金华市	金华	jinhua	浦江县	浦江	pujiang	29.45612	119.88808
+浙江省	金华市	金华	jinhua	磐安县	磐安	panan	29.05719	120.44551
+浙江省	金华市	金华	jinhua	兰溪市	兰溪	lanxi	29.21167	119.45530
+浙江省	金华市	金华	jinhua	义乌市	义乌	yiwu	29.30879	120.07094
+浙江省	金华市	金华	jinhua	东阳市	东阳	dongyang	29.29282	120.23738
+浙江省	金华市	金华	jinhua	永康市	永康	yongkang	28.89185	120.04269
+浙江省	衢州市	衢州	quzhou				28.97330	118.85450
+浙江省	衢州市	衢州	quzhou	柯城区	柯城	kecheng	28.94006	118.86936
+浙江省	衢州市	衢州	quzhou	衢江区	衢江	qujiang	28.98340	118.95430
+浙江省	衢州市	衢州	quzhou	常山县	常山	changshan	28.90546	118.50628
+浙江省	衢州市	衢州	quzhou	开化县	开化	kaihua	29.12053	118.40163
+浙江省	衢州市	衢州	quzhou	龙游县	龙游	longyou	29.03099	119.16718
+浙江省	衢州市	衢州	quzhou	江山市	江山	jiangshan	28.74124	118.62249
+浙江省	舟山市	舟山	zhoushan				29.98797	122.20323
+浙江省	舟山市	舟山	zhoushan	定海区	定海	dinghai	30.02205	122.10248
+浙江省	舟山市	舟山	zhoushan	普陀区	普陀	putuo	29.97293	122.31911
+浙江省	舟山市	舟山	zhoushan	岱山县	岱山	daishan	30.26694	122.22156
+浙江省	舟山市	舟山	zhoushan	嵊泗县	嵊泗	shengsi	30.72782	122.44699
+浙江省	台州市	台州	taizhou				28.65866	121.41636
+浙江省	台州市	台州	taizhou	椒江区	椒江	jiaojiang	28.67629	121.43845
+浙江省	台州市	台州	taizhou	黄岩区	黄岩	huangyan	28.65256	121.25758
+浙江省	台州市	台州	taizhou	路桥区	路桥	luqiao	28.58131	121.33354
+浙江省	台州市	台州	taizhou	三门县	三门	sanmen	29.10750	121.39114
+浙江省	台州市	台州	taizhou	天台县	天台	tiantai	29.14735	121.00243
+浙江省	台州市	台州	taizhou	仙居县	仙居	xianju	28.84987	120.72458
+浙江省	台州市	台州	taizhou	温岭市	温岭	wenling	28.37587	121.38103
+浙江省	台州市	台州	taizhou	临海市	临海	linhai	28.86188	121.14024
+浙江省	台州市	台州	taizhou	玉环市	玉环	yuhuan	28.13994	121.22773
+浙江省	丽水市	丽水	lishui				28.47110	119.91884
+浙江省	丽水市	丽水	lishui	莲都区	莲都	liandu	28.44952	119.90786
+浙江省	丽水市	丽水	lishui	青田县	青田	qingtian	28.14284	120.28538
+浙江省	丽水市	丽水	lishui	缙云县	缙云	jinyun	28.66225	120.08700
+浙江省	丽水市	丽水	lishui	遂昌县	遂昌	suichang	28.59557	119.27090
+浙江省	丽水市	丽水	lishui	松阳县	松阳	songyang	28.45205	119.47643
+浙江省	丽水市	丽水	lishui	云和县	云和	yunhe	28.11946	119.56881
+浙江省	丽水市	丽水	lishui	庆元县	庆元	qingyuan	27.62227	119.05753
+浙江省	丽水市	丽水	lishui	景宁畲族自治县	景宁	jingning	27.97700	119.63109
+浙江省	丽水市	丽水	lishui	龙泉市	龙泉	longquan	28.07803	119.13617
+安徽省	合肥市	合肥	hefei				31.82256	117.22178
+安徽省	合肥市	合肥	hefei	瑶海区	瑶海	yaohai	31.86008	117.30388
+安徽省	合肥市	合肥	hefei	庐阳区	庐阳	luyang	31.88074	117.25960
+安徽省	合肥市	合肥	hefei	蜀山区	蜀山	shushan	31.85323	117.25504
+安徽省	合肥市	合肥	hefei	包河区	包河	baohe	31.79575	117.30457
+安徽省	合肥市	合肥	hefei	长丰县	长丰	changfeng	32.48032	117.16200
+安徽省	合肥市	合肥	hefei	肥东县	肥东	feidong	31.88054	117.47226
+安徽省	合肥市	合肥	hefei	肥西县	肥西	feixi	31.70887	117.15284
+安徽省	合肥市	合肥	hefei	庐江县	庐江	lujiang	31.25903	117.28270
+安徽省	合肥市	合肥	hefei	巢湖市	巢湖	chaohu	31.62662	117.88500
+安徽省	芜湖市	芜湖	wuhu				31.35446	118.42767
+安徽省	芜湖市	芜湖	wuhu	镜湖区	镜湖	jinghu	31.34240	118.37972
+安徽省	芜湖市	芜湖	wuhu	鸠江区	鸠江	jiujiang	31.37158	118.38692
+安徽省	芜湖市	芜湖	wuhu	弋江区	弋江	yijiang	31.31329	118.36727
+安徽省	芜湖市	芜湖	wuhu	湾沚区	湾沚	wanzhi	31.13709	118.57118
+安徽省	芜湖市	芜湖	wuhu	繁昌区	繁昌	fanchang	31.10384	118.19322
+安徽省	芜湖市	芜湖	wuhu	南陵县	南陵	nanling	30.91676	118.32879
+安徽省	芜湖市	芜湖	wuhu	无为市	无为	wuwei	31.30669	117.89707
+安徽省	蚌埠市	蚌埠	bengbu				32.91853	117.38272
+安徽省	蚌埠市	蚌埠	bengbu	龙子湖区	龙子湖	longzihu	32.91038	117.44874
+安徽省	蚌埠市	蚌埠	bengbu	蚌山区	蚌山	bengshan	32.91812	117.36753
+安徽省	蚌埠市	蚌埠	bengbu	禹会区	禹会	yuhui	32.93148	117.33611
+安徽省	蚌埠市	蚌埠	bengbu	淮上区	淮上	huaishang	32.96728	117.35356
+安徽省	蚌埠市	蚌埠	bengbu	怀远县	怀远	huaiyuan	32.97335	117.19946
+安徽省	蚌埠市	蚌埠	bengbu	五河县	五河	wuhe	33.12843	117.87592
+安徽省	蚌埠市	蚌埠	bengbu	固镇县	固镇	guzhen	33.31992	117.31086
+安徽省	淮南市	淮南	huainan				32.58741	117.01313
+安徽省	淮南市	淮南	huainan	大通区	大通	datong	32.63344	117.04771
+安徽省	淮南市	淮南	huainan	田家庵区	田家庵	tianjiaan	32.64946	117.01179
+安徽省	淮南市	淮南	huainan	谢家集区	谢家集	xiejiaji	32.60138	116.85485
+安徽省	淮南市	淮南	huainan	八公山区	八公山	bagongshan	32.63306	116.82776
+安徽省	淮南市	淮南	huainan	潘集区	潘集	panji	32.77416	116.82948
+安徽省	淮南市	淮南	huainan	凤台县	凤台	fengtai	32.71259	116.70570
+安徽省	淮南市	淮南	huainan	寿县	寿县	shouxian	32.54714	116.79293
+安徽省	马鞍山市	马鞍山	maanshan				31.67074	118.50165
+安徽省	马鞍山市	马鞍山	maanshan	花山区	花山	huashan	31.70212	118.50618
+安徽省	马鞍山市	马鞍山	maanshan	雨山区	雨山	yushan	31.68433	118.49344
+安徽省	马鞍山市	马鞍山	maanshan	博望区	博望	bowang	31.55320	118.81317
+安徽省	马鞍山市	马鞍山	maanshan	当涂县	当涂	dangtu	31.57281	118.49265
+安徽省	马鞍山市	马鞍山	maanshan	含山县	含山	hanshan	31.73736	118.09587
+安徽省	马鞍山市	马鞍山	maanshan	和县	和县	hexian	31.74433	118.34826
+安徽省	淮北市	淮北	huaibei				33.95768	116.79296
+安徽省	淮北市	淮北	huaibei	杜集区	杜集	duji	33.99287	116.82259
+安徽省	淮北市	淮北	huaibei	相山区	相山	xiangshan	33.96134	116.78983
+安徽省	淮北市	淮北	huaibei	烈山区	烈山	lieshan	33.89686	116.80784
+安徽省	淮北市	淮北	huaibei	濉溪县	濉溪	suixi	33.91701	116.76074
+安徽省	铜陵市	铜陵	tongling				30.94750	117.80594
+安徽省	铜陵市	铜陵	tongling	铜官区	铜官	tongguan	30.93914	117.85130
+安徽省	铜陵市	铜陵	tongling	义安区	义安	yian	30.95301	117.93223
+安徽省	铜陵市	铜陵	tongling	郊区	郊区	jiaoqu	30.82400	117.76250
+安徽省	铜陵市	铜陵	tongling	枞阳县	枞阳	zongyang	30.70784	117.24481
+安徽省	安庆市	安庆	anqing				30.53409	117.10984
+安徽省	安庆市	安庆	anqing	迎江区	迎江	yingjiang	30.51504	117.08539
+安徽省	安庆市	安庆	anqing	大观区	大观	daguan	30.55611	117.00820
+安徽省	安庆市	安庆	anqing	宜秀区	宜秀	yixiu	30.61566	116.98230
+安徽省	安庆市	安庆	anqing	怀宁县	怀宁	huaining	30.73729	116.82455
+安徽省	安庆市	安庆	anqing	太湖县	太湖	taihu	30.45663	116.30370
+安徽省	安庆市	安庆	anqing	宿松县	宿松	susong	30.17401	116.12922
+安徽省	安庆市	安庆	anqing	望江县	望江	wangjiang	30.13096	116.70140
+安徽省	安庆市	安庆	anqing	岳西县	岳西	yuexi	30.85188	116.35449
+安徽省	安庆市	安庆	anqing	桐城市	桐城	tongcheng	31.03783	116.93154
+安徽省	安庆市	安庆	anqing	潜山市	潜山	qianshan	30.63361	116.57636
+安徽省	黄山市	黄山	huangshan				29.71729	118.33245
+安徽省	黄山市	黄山	huangshan	屯溪区	屯溪	tunxi	29.69900	118.30986
+安徽省	黄山市	黄山	huangshan	黄山区	黄山区	huangshanqu	30.27532	118.13624
+安徽省	黄山市	黄山	huangshan	徽州区	徽州	huizhou	29.82968	118.33160
+安徽省	黄山市	黄山	huangshan	歙县	歙县	shexian	29.86366	118.40998
+安徽省	黄山市	黄山	huangshan	休宁县	休宁	xiuning	29.78697	118.18832
+安徽省	黄山市	黄山	huangshan	黟县	黟县	yixian	29.92743	117.93305
+安徽省	黄山市	黄山	huangshan	祁门县	祁门	qimen	29.85671	117.71213
+安徽省	滁州市	滁州	chuzhou				32.25789	118.32802
+安徽省	滁州市	滁州	chuzhou	琅琊区	琅琊	langya	32.33649	118.31575
+安徽省	滁州市	滁州	chuzhou	南谯区	南谯	nanqiao	32.20197	118.41123
+安徽省	滁州市	滁州	chuzhou	来安县	来安	laian	32.42498	118.42709
+安徽省	滁州市	滁州	chuzhou	全椒县	全椒	quanjiao	32.08797	118.26883
+安徽省	滁州市	滁州	chuzhou	定远县	定远	dingyuan	32.53287	117.69300
+安徽省	滁州市	滁州	chuzhou	凤阳县	凤阳	fengyang	32.87770	117.52623
+安徽省	滁州市	滁州	chuzhou	天长市	天长	tianchang	32.66941	118.99953
+安徽省	滁州市	滁州	chuzhou	明光市	明光	mingguang	32.78385	118.01265
+安徽省	阜阳市	阜阳	fuyang				32.89302	115.80887
+安徽省	阜阳市	阜阳	fuyang	颍州区	颍州	yingzhou	32.88530	115.80151
+安徽省	阜阳市	阜阳	fuyang	颍东区	颍东	yingdong	32.91378	115.85145
+安徽省	阜阳市	阜阳	fuyang	颍泉区	颍泉	yingquan	32.92741	115.80201
+安徽省	阜阳市	阜阳	fuyang	临泉县	临泉	linquan	33.04072	115.25756
+安徽省	阜阳市	阜阳	fuyang	太和县	太和	taihe	33.16225	115.61661
+安徽省	阜阳市	阜阳	fuyang	阜南县	阜南	funan	32.66192	115.59072
+安徽省	阜阳市	阜阳	fuyang	颍上县	颍上	yingshang	32.65526	116.25152
+安徽省	阜阳市	阜阳	fuyang	界首市	界首	jieshou	33.25932	115.36891
+安徽省	宿州市	宿州	suzhou				33.64930	116.95883
+安徽省	宿州市	宿州	suzhou	埇桥区	埇桥	yongqiao	33.64175	116.97163
+安徽省	宿州市	宿州	suzhou	砀山县	砀山	dangshan	34.44320	116.36067
+安徽省	宿州市	宿州	suzhou	萧县	萧县	xiaoxian	34.19031	116.94192
+安徽省	宿州市	宿州	suzhou	灵璧县	灵璧	lingbi	33.55607	117.54375
+安徽省	宿州市	宿州	suzhou	泗县	泗县	sixian	33.48538	117.90488
+安徽省	六安市	六安	luan				31.73794	116.51463
+安徽省	六安市	六安	luan	金安区	金安	jinan	31.75225	116.53442
+安徽省	六安市	六安	luan	裕安区	裕安	yuan	31.74072	116.47427
+安徽省	六安市	六安	luan	叶集区	叶集	yeji	31.86591	115.92017
+安徽省	六安市	六安	luan	霍邱县	霍邱	huoqiu	32.35547	116.27273
+安徽省	六安市	六安	luan	舒城县	舒城	shucheng	31.46419	116.94351
+安徽省	六安市	六安	luan	金寨县	金寨	jinzhai	31.72948	115.92916
+安徽省	六安市	六安	luan	霍山县	霍山	huoshan	31.41158	116.34301
+安徽省	亳州市	亳州	bozhou				33.84772	115.77304
+安徽省	亳州市	亳州	bozhou	谯城区	谯城	qiaocheng	33.87787	115.77353
+安徽省	亳州市	亳州	bozhou	涡阳县	涡阳	guoyang	33.49564	116.21127
+安徽省	亳州市	亳州	bozhou	蒙城县	蒙城	mengcheng	33.26748	116.55922
+安徽省	亳州市	亳州	bozhou	利辛县	利辛	lixin	33.16012	116.20103
+安徽省	池州市	池州	chizhou				30.67662	117.49019
+安徽省	池州市	池州	chizhou	贵池区	贵池	guichi	30.69077	117.56283
+安徽省	池州市	池州	chizhou	东至县	东至	dongzhi	30.11362	117.02224
+安徽省	池州市	池州	chizhou	石台县	石台	shitai	30.21266	117.48075
+安徽省	池州市	池州	chizhou	青阳县	青阳	qingyang	30.64152	117.84213
+安徽省	宣城市	宣城	xuancheng				30.94150	118.75400
+安徽省	宣城市	宣城	xuancheng	宣州区	宣州	xuanzhou	30.94659	118.78099
+安徽省	宣城市	宣城	xuancheng	郎溪县	郎溪	langxi	31.14501	119.17905
+安徽省	宣城市	宣城	xuancheng	泾县	泾县	jingxian	30.69097	118.41420
+安徽省	宣城市	宣城	xuancheng	绩溪县	绩溪	jixi	30.07019	118.57366
+安徽省	宣城市	宣城	xuancheng	旌德县	旌德	jingde	30.30089	118.54511
+安徽省	宣城市	宣城	xuancheng	宁国市	宁国	ningguo	30.63647	118.97804
+安徽省	宣城市	宣城	xuancheng	广德市	广德	guangde	30.87967	119.41546
+福建省	福州市	福州	fuzhou				26.07740	119.29162
+福建省	福州市	福州	fuzhou	鼓楼区	鼓楼	gulou	26.08577	119.29970
+福建省	福州市	福州	fuzhou	台江区	台江	taijiang	26.05589	119.30937
+福建省	福州市	福州	fuzhou	仓山区	仓山	cangshan	26.05015	119.26845
+福建省	福州市	福州	fuzhou	马尾区	马尾	mawei	26.00159	119.43436
+福建省	福州市	福州	fuzhou	晋安区	晋安	jinan	26.08502	119.32374
+福建省	福州市	福州	fuzhou	长乐区	长乐	changle	25.89147	119.58913
+福建省	福州市	福州	fuzhou	闽侯县	闽侯	minhou	26.15345	119.12640
+福建省	福州市	福州	fuzhou	连江县	连江	lianjiang	26.20105	119.53495
+福建省	福州市	福州	fuzhou	罗源县	罗源	luoyuan	26.49368	119.54455
+福建省	福州市	福州	fuzhou	闽清县	闽清	minqing	26.22449	118.85875
+福建省	福州市	福州	fuzhou	永泰县	永泰	yongtai	25.87037	118.92820
+福建省	福州市	福州	fuzhou	平潭县	平潭	pingtan	25.50160	119.78543
+福建省	福州市	福州	fuzhou	福清市	福清	fuqing	25.72282	119.37948
+福建省	厦门市	厦门	xiamen				24.48228	118.08393
+福建省	厦门市	厦门	xiamen	思明区	思明	siming	24.44832	118.07777
+福建省	厦门市	厦门	xiamen	海沧区	海沧	haicang	24.48744	118.02799
+福建省	厦门市	厦门	xiamen	湖里区	湖里	huli	24.51554	118.14191
+福建省	厦门市	厦门	xiamen	集美区	集美	jimei	24.57863	118.09242
+福建省	厦门市	厦门	xiamen	同安区	同安	tongan	24.72600	118.14590
+福建省	厦门市	厦门	xiamen	翔安区	翔安	xiangan	24.62142	118.24319
+福建省	莆田市	莆田	putian				25.45700	119.00294
+福建省	莆田市	莆田	putian	城厢区	城厢	chengxiang	25.42189	118.98959
+福建省	莆田市	莆田	putian	涵江区	涵江	hanjiang	25.46168	119.11125
+福建省	莆田市	莆田	putian	荔城区	荔城	licheng	25.43504	119.01008
+福建省	莆田市	莆田	putian	秀屿区	秀屿	xiuyu	25.32125	119.10027
+福建省	莆田市	莆田	putian	仙游县	仙游	xianyou	25.37624	118.68514
+福建省	三明市	三明	sanming				26.26689	117.63403
+福建省	三明市	三明	sanming	三元区	三元	sanyuan	26.27508	117.64125
+福建省	三明市	三明	sanming	沙县区	沙县	shaxian	26.40020	117.78754
+福建省	三明市	三明	sanming	明溪县	明溪	mingxi	26.35921	117.19706
+福建省	三明市	三明	sanming	清流县	清流	qingliu	26.18096	116.81205
+福建省	三明市	三明	sanming	宁化县	宁化	ninghua	26.26572	116.64978
+福建省	三明市	三明	sanming	大田县	大田	datian	25.69557	117.84199
+福建省	三明市	三明	sanming	尤溪县	尤溪	youxi	26.17186	118.18484
+福建省	三明市	三明	sanming	将乐县	将乐	jiangle	26.73220	117.46591
+福建省	三明市	三明	sanming	泰宁县	泰宁	taining	26.90351	117.17031
+福建省	三明市	三明	sanming	建宁县	建宁	jianning	26.83707	116.84377
+福建省	三明市	三明	sanming	永安市	永安	yongan	25.94459	117.35985
+福建省	泉州市	泉州	quanzhou				24.87737	118.67119
+福建省	泉州市	泉州	quanzhou	鲤城区	鲤城	licheng	24.91113	118.58207
+福建省	泉州市	泉州	quanzhou	丰泽区	丰泽	fengze	24.89338	118.60856
+福建省	泉州市	泉州	quanzhou	洛江区	洛江	luojiang	24.94224	118.66664
+福建省	泉州市	泉州	quanzhou	泉港区	泉港	quangang	25.12337	118.91133
+福建省	泉州市	泉州	quanzhou	惠安县	惠安	huian	25.01526	118.77640
+福建省	泉州市	泉州	quanzhou	安溪县	安溪	anxi	25.05879	118.18144
+福建省	泉州市	泉州	quanzhou	永春县	永春	yongchun	25.32461	118.28938
+福建省	泉州市	泉州	quanzhou	德化县	德化	dehua	25.49492	118.23632
+福建省	泉州市	泉州	quanzhou	金门县	金门	jinmen	24.43711	118.31915
+福建省	泉州市	泉州	quanzhou	石狮市	石狮	shishi	24.73495	118.64347
+福建省	泉州市	泉州	quanzhou	晋江市	晋江	jinjiang	24.78460	118.54715
+福建省	泉州市	泉州	quanzhou	南安市	南安	nanan	24.96269	118.38104
+福建省	漳州市	漳州	zhangzhou				24.51828	117.64252
+福建省	漳州市	漳州	zhangzhou	芗城区	芗城	xiangcheng	24.51391	117.64894
+福建省	漳州市	漳州	zhangzhou	龙文区	龙文	longwen	24.50640	117.70630
+福建省	漳州市	漳州	zhangzhou	龙海区	龙海	longhai	24.44973	117.81367
+福建省	漳州市	漳州	zhangzhou	长泰区	长泰	changtai	24.62884	117.75420
+福建省	漳州市	漳州	zhangzhou	云霄县	云霄	yunxiao	23.93799	117.32937
+福建省	漳州市	漳州	zhangzhou	漳浦县	漳浦	zhangpu	24.12032	117.60907
+福建省	漳州市	漳州	zhangzhou	诏安县	诏安	zhaoan	23.71416	117.17041
+福建省	漳州市	漳州	zhangzhou	东山县	东山	dongshan	23.70444	117.42443
+福建省	漳州市	漳州	zhangzhou	南靖县	南靖	nanjing	24.51780	117.35199
+福建省	漳州市	漳州	zhangzhou	平和县	平和	pinghe	24.36658	117.30983
+福建省	漳州市	漳州	zhangzhou	华安县	华安	huaan	25.00735	117.52922
+福建省	南平市	南平	nanping				27.38589	118.07613
+福建省	南平市	南平	nanping	延平区	延平	yanping	26.64080	118.17682
+福建省	南平市	南平	nanping	建阳区	建阳	jianyang	27.33506	118.11521
+福建省	南平市	南平	nanping	顺昌县	顺昌	shunchang	26.79688	117.80442
+福建省	南平市	南平	nanping	浦城县	浦城	pucheng	27.92116	118.53631
+福建省	南平市	南平	nanping	光泽县	光泽	guangze	27.54419	117.32856
+福建省	南平市	南平	nanping	松溪县	松溪	songxi	27.52926	118.78061
+福建省	南平市	南平	nanping	政和县	政和	zhenghe	27.36949	118.85302
+福建省	南平市	南平	nanping	邵武市	邵武	shaowu	27.34388	117.48758
+福建省	南平市	南平	nanping	武夷山市	武夷山	wuyishan	27.75957	118.03017
+福建省	南平市	南平	nanping	建瓯市	建瓯	jianou	27.02651	118.29979
+福建省	龙岩市	龙岩	longyan				25.07866	117.01250
+福建省	龙岩市	龙岩	longyan	新罗区	新罗	xinluo	25.10166	117.03189
+福建省	龙岩市	龙岩	longyan	永定区	永定	yongding	24.72701	116.72757
+福建省	龙岩市	龙岩	longyan	长汀县	长汀	changting	25.83640	116.35274
+福建省	龙岩市	龙岩	longyan	上杭县	上杭	shanghang	25.05250	116.41462
+福建省	龙岩市	龙岩	longyan	武平县	武平	wuping	25.09877	116.09531
+福建省	龙岩市	龙岩	longyan	连城县	连城	liancheng	25.71347	116.74974
+福建省	龙岩市	龙岩	longyan	漳平市	漳平	zhangping	25.29310	117.41463
+福建省	宁德市	宁德	ningde				26.66971	119.54313
+福建省	宁德市	宁德	ningde	蕉城区	蕉城	jiaocheng	26.66409	119.52162
+福建省	宁德市	宁德	ningde	霞浦县	霞浦	xiapu	26.88930	120.00085
+福建省	宁德市	宁德	ningde	古田县	古田	gutian	26.58150	118.74126
+福建省	宁德市	宁德	ningde	屏南县	屏南	pingnan	26.91165	118.98101
+福建省	宁德市	宁德	ningde	寿宁县	寿宁	shouning	27.45791	119.50982
+福建省	宁德市	宁德	ningde	周宁县	周宁	zhouning	27.10797	119.33405
+福建省	宁德市	宁德	ningde	柘荣县	柘荣	zherong	27.23764	119.89627
+福建省	宁德市	宁德	ningde	福安市	福安	fuan	27.09171	119.64333
+福建省	宁德市	宁德	ningde	福鼎市	福鼎	fuding	27.32799	120.21226
+江西省	南昌市	南昌	nanchang				28.68630	115.85306
+江西省	南昌市	南昌	nanchang	东湖区	东湖	donghu	28.70214	115.89873
+江西省	南昌市	南昌	nanchang	西湖区	西湖	xihu	28.66037	115.87213
+江西省	南昌市	南昌	nanchang	青云谱区	青云谱	qingyunpu	28.62521	115.92087
+江西省	南昌市	南昌	nanchang	青山湖区	青山湖	qingshanhu	28.68617	115.95725
+江西省	南昌市	南昌	nanchang	新建区	新建	xinjian	28.69643	115.81022
+江西省	南昌市	南昌	nanchang	红谷滩区	红谷滩	honggutan	28.70150	115.85321
+江西省	南昌市	南昌	nanchang	南昌县	南昌县	nanchangxian	28.56133	115.92865
+江西省	南昌市	南昌	nanchang	安义县	安义	anyi	28.84878	115.54412
+江西省	南昌市	南昌	nanchang	进贤县	进贤	jinxian	28.38092	116.23757
+江西省	景德镇市	景德镇	jingdezhen				29.27704	117.17958
+江西省	景德镇市	景德镇	jingdezhen	昌江区	昌江	changjiang	29.27632	117.17733
+江西省	景德镇市	景德镇	jingdezhen	珠山区	珠山	zhushan	29.30788	117.26609
+江西省	景德镇市	景德镇	jingdezhen	浮梁县	浮梁	fuliang	29.35513	117.20971
+江西省	景德镇市	景德镇	jingdezhen	乐平市	乐平	leping	28.98133	117.14616
+江西省	萍乡市	萍乡	pingxiang				27.66217	113.88190
+江西省	萍乡市	萍乡	pingxiang	安源区	安源	anyuan	27.61843	113.86545
+江西省	萍乡市	萍乡	pingxiang	湘东区	湘东	xiangdong	27.64336	113.72751
+江西省	萍乡市	萍乡	pingxiang	莲花县	莲花	lianhua	27.13196	113.95638
+江西省	萍乡市	萍乡	pingxiang	上栗县	上栗	shangli	27.88355	113.78980
+江西省	萍乡市	萍乡	pingxiang	芦溪县	芦溪	luxi	27.63447	114.02393
+江西省	九江市	九江	jiujiang				29.66385	115.94861
+江西省	九江市	九江	jiujiang	濂溪区	濂溪	lianxi	29.67060	115.98769
+江西省	九江市	九江	jiujiang	浔阳区	浔阳	xunyang	29.70802	115.99660
+江西省	九江市	九江	jiujiang	柴桑区	柴桑	chaisang	29.61153	115.90609
+江西省	九江市	九江	jiujiang	武宁县	武宁	wuning	29.24937	115.08725
+江西省	九江市	九江	jiujiang	修水县	修水	xiushui	29.02923	114.54151
+江西省	九江市	九江	jiujiang	永修县	永修	yongxiu	29.01442	115.82707
+江西省	九江市	九江	jiujiang	德安县	德安	dean	29.30132	115.76196
+江西省	九江市	九江	jiujiang	都昌县	都昌	duchang	29.27649	116.19897
+江西省	九江市	九江	jiujiang	湖口县	湖口	hukou	29.73373	116.24720
+江西省	九江市	九江	jiujiang	彭泽县	彭泽	pengze	29.88007	116.55904
+江西省	九江市	九江	jiujiang	瑞昌市	瑞昌	ruichang	29.67867	115.67610
+江西省	九江市	九江	jiujiang	共青城市	共青城	gongqingcheng	29.23786	115.77914
+江西省	九江市	九江	jiujiang	庐山市	庐山	lushan	29.45074	116.03994
+江西省	新余市	新余	xinyu				27.82201	114.91182
+江西省	新余市	新余	xinyu	渝水区	渝水	yushui	27.80295	114.93962
+江西省	新余市	新余	xinyu	分宜县	分宜	fenyi	27.81807	114.68768
+江西省	鹰潭市	鹰潭	yingtan				28.27529	117.03435
+江西省	鹰潭市	鹰潭	yingtan	月湖区	月湖	yuehu	28.27011	117.09716
+江西省	鹰潭市	鹰潭	yingtan	余江区	余江	yujiang	28.20310	116.84976
+江西省	鹰潭市	鹰潭	yingtan	贵溪市	贵溪	guixi	28.29569	117.24001
+江西省	赣州市	赣州	ganzhou				25.83433	114.92878
+江西省	赣州市	赣州	ganzhou	章贡区	章贡	zhanggong	25.82144	114.91572
+江西省	赣州市	赣州	ganzhou	南康区	南康	nankang	25.66430	114.76017
+江西省	赣州市	赣州	ganzhou	赣县区	赣县	ganxian	25.85749	115.01622
+江西省	赣州市	赣州	ganzhou	信丰县	信丰	xinfeng	25.38977	114.91781
+江西省	赣州市	赣州	ganzhou	大余县	大余	dayu	25.40466	114.35719
+江西省	赣州市	赣州	ganzhou	上犹县	上犹	shangyou	25.78788	114.54700
+江西省	赣州市	赣州	ganzhou	崇义县	崇义	chongyi	25.68517	114.30308
+江西省	赣州市	赣州	ganzhou	安远县	安远	anyuan	25.13949	115.38888
+江西省	赣州市	赣州	ganzhou	定南县	定南	dingnan	24.78617	115.02299
+江西省	赣州市	赣州	ganzhou	全南县	全南	quannan	24.74530	114.52539
+江西省	赣州市	赣州	ganzhou	宁都县	宁都	ningdu	26.47423	116.00432
+江西省	赣州市	赣州	ganzhou	于都县	于都	yudu	25.95548	115.40997
+江西省	赣州市	赣州	ganzhou	兴国县	兴国	xingguo	26.34132	115.35831
+江西省	赣州市	赣州	ganzhou	会昌县	会昌	huichang	25.59027	115.80447
+江西省	赣州市	赣州	ganzhou	寻乌县	寻乌	xunwu	24.97251	115.63384
+江西省	赣州市	赣州	ganzhou	石城县	石城	shicheng	26.31810	116.34276
+江西省	赣州市	赣州	ganzhou	瑞金市	瑞金	ruijin	25.88921	116.02225
+江西省	赣州市	赣州	ganzhou	龙南市	龙南	longnan	24.90411	114.79969
+江西省	吉安市	吉安	jian				27.09469	114.96193
+江西省	吉安市	吉安	jian	吉州区	吉州	jizhou	27.14756	114.99001
+江西省	吉安市	吉安	jian	青原区	青原	qingyuan	27.08532	115.00979
+江西省	吉安市	吉安	jian	吉安县	吉安县	jianxian	27.04340	114.90355
+江西省	吉安市	吉安	jian	吉水县	吉水	jishui	27.23283	115.13074
+江西省	吉安市	吉安	jian	峡江县	峡江	xiajiang	27.58609	115.31140
+江西省	吉安市	吉安	jian	新干县	新干	xingan	27.74345	115.38155
+江西省	吉安市	吉安	jian	永丰县	永丰	yongfeng	27.32039	115.41632
+江西省	吉安市	吉安	jian	泰和县	泰和	taihe	26.80527	114.91821
+江西省	吉安市	吉安	jian	遂川县	遂川	suichuan	26.31679	114.51592
+江西省	吉安市	吉安	jian	万安县	万安	wanan	26.46021	114.75481
+江西省	吉安市	吉安	jian	安福县	安福	anfu	27.39674	114.61501
+江西省	吉安市	吉安	jian	永新县	永新	yongxin	26.94854	114.23729
+江西省	吉安市	吉安	jian	井冈山市	井冈山	jinggangshan	26.75153	114.28445
+江西省	宜春市	宜春	yichun				27.81935	114.41152
+江西省	宜春市	宜春	yichun	袁州区	袁州	yuanzhou	27.79945	114.42264
+江西省	宜春市	宜春	yichun	奉新县	奉新	fengxin	28.69125	115.39523
+江西省	宜春市	宜春	yichun	万载县	万载	wanzai	28.10938	114.44019
+江西省	宜春市	宜春	yichun	上高县	上高	shanggao	28.24207	114.94313
+江西省	宜春市	宜春	yichun	宜丰县	宜丰	yifeng	28.39782	114.79800
+江西省	宜春市	宜春	yichun	靖安县	靖安	jingan	28.86421	115.35727
+江西省	宜春市	宜春	yichun	铜鼓县	铜鼓	tonggu	28.51644	114.34928
+江西省	宜春市	宜春	yichun	丰城市	丰城	fengcheng	28.16337	115.76607
+江西省	宜春市	宜春	yichun	樟树市	樟树	zhangshu	28.05806	115.54118
+江西省	宜春市	宜春	yichun	高安市	高安	gaoan	28.45119	115.36153
+江西省	抚州市	抚州	fuzhou				27.95212	116.35306
+江西省	抚州市	抚州	fuzhou	临川区	临川	linchuan	27.93832	116.30702
+江西省	抚州市	抚州	fuzhou	东乡区	东乡	dongxiang	28.25255	116.59849
+江西省	抚州市	抚州	fuzhou	南城县	南城	nancheng	27.57343	116.63258
+江西省	抚州市	抚州	fuzhou	黎川县	黎川	lichuan	27.28618	116.90273
+江西省	抚州市	抚州	fuzhou	南丰县	南丰	nanfeng	27.22180	116.52118
+江西省	抚州市	抚州	fuzhou	崇仁县	崇仁	chongren	27.75750	116.07127
+江西省	抚州市	抚州	fuzhou	乐安县	乐安	lean	27.43202	115.82611
+江西省	抚州市	抚州	fuzhou	宜黄县	宜黄	yihuang	27.55798	116.23133
+江西省	抚州市	抚州	fuzhou	金溪县	金溪	jinxi	27.92300	116.75012
+江西省	抚州市	抚州	fuzhou	资溪县	资溪	zixi	27.70918	117.05513
+江西省	抚州市	抚州	fuzhou	广昌县	广昌	guangchang	26.84726	116.33168
+江西省	上饶市	上饶	shangrao				28.45854	117.93809
+江西省	上饶市	上饶	shangrao	信州区	信州	xinzhou	28.43407	117.96098
+江西省	上饶市	上饶	shangrao	广丰区	广丰	guangfeng	28.46688	118.18461
+江西省	上饶市	上饶	shangrao	广信区	广信	guangxin	28.45234	117.90250
+江西省	上饶市	上饶	shangrao	玉山县	玉山	yushan	28.68508	118.23971
+江西省	上饶市	上饶	shangrao	铅山县	铅山	yanshan	28.30171	117.72954
+江西省	上饶市	上饶	shangrao	横峰县	横峰	hengfeng	28.41057	117.59140
+江西省	上饶市	上饶	shangrao	弋阳县	弋阳	yiyang	28.38117	117.44394
+江西省	上饶市	上饶	shangrao	余干县	余干	yugan	28.70605	116.69092
+江西省	上饶市	上饶	shangrao	鄱阳县	鄱阳	poyang	29.00865	116.69882
+江西省	上饶市	上饶	shangrao	万年县	万年	wannian	28.69760	117.05317
+江西省	上饶市	上饶	shangrao	婺源县	婺源	wuyuan	29.25137	117.85645
+江西省	上饶市	上饶	shangrao	德兴市	德兴	dexing	28.93372	117.58947
+山东省	济南市	济南	jinan				36.65163	117.11400
+山东省	济南市	济南	jinan	历下区	历下	lixia	36.66596	117.07023
+山东省	济南市	济南	jinan	市中区	市中	shizhong	36.65089	116.99167
+山东省	济南市	济南	jinan	槐荫区	槐荫	huaiyin	36.65220	116.89551
+山东省	济南市	济南	jinan	天桥区	天桥	tianqiao	36.67845	116.98134
+山东省	济南市	济南	jinan	历城区	历城	licheng	36.68031	117.05917
+山东省	济南市	济南	jinan	长清区	长清	changqing	36.55406	116.74641
+山东省	济南市	济南	jinan	章丘区	章丘	zhangqiu	36.68104	117.52025
+山东省	济南市	济南	jinan	济阳区	济阳	jiyang	36.97772	117.16762
+山东省	济南市	济南	jinan	莱芜区	莱芜	laiwu	36.21491	117.66996
+山东省	济南市	济南	jinan	钢城区	钢城	gangcheng	36.05940	117.80574
+山东省	济南市	济南	jinan	平阴县	平阴	pingyin	36.28960	116.45011
+山东省	济南市	济南	jinan	商河县	商河	shanghe	37.30888	117.15100
+山东省	青岛市	青岛	qingdao				36.06667	120.37753
+山东省	青岛市	青岛	qingdao	市南区	市南	shinan	36.07558	120.40687
+山东省	青岛市	青岛	qingdao	市北区	市北	shibei	36.08738	120.36955
+山东省	青岛市	青岛	qingdao	黄岛区	黄岛	huangdao	35.96056	120.19266
+山东省	青岛市	青岛	qingdao	崂山区	崂山	laoshan	36.10686	120.46428
+山东省	青岛市	青岛	qingdao	李沧区	李沧	licang	36.14570	120.42754
+山东省	青岛市	青岛	qingdao	城阳区	城阳	chengyang	36.30728	120.39110
+山东省	青岛市	青岛	qingdao	即墨区	即墨	jimo	36.38988	120.44259
+山东省	青岛市	青岛	qingdao	胶州市	胶州	jiaozhou	36.26446	120.02806
+山东省	青岛市	青岛	qingdao	平度市	平度	pingdu	36.75362	119.96498
+山东省	青岛市	青岛	qingdao	莱西市	莱西	laixi	36.88872	120.51269
+山东省	淄博市	淄博	zibo				36.81327	118.04892
+山东省	淄博市	淄博	zibo	淄川区	淄川	zichuan	36.64405	117.96118
+山东省	淄博市	淄博	zibo	张店区	张店	zhangdian	36.80660	118.01191
+山东省	淄博市	淄博	zibo	博山区	博山	boshan	36.49497	117.85692
+山东省	淄博市	淄博	zibo	临淄区	临淄	linzi	36.82644	118.30355
+山东省	淄博市	淄博	zibo	周村区	周村	zhoucun	36.80288	117.86389
+山东省	淄博市	淄博	zibo	桓台县	桓台	huantai	36.95913	118.09180
+山东省	淄博市	淄博	zibo	高青县	高青	gaoqing	37.17050	117.82079
+山东省	淄博市	淄博	zibo	沂源县	沂源	yiyuan	36.18521	118.16495
+山东省	枣庄市	枣庄	zaozhuang				34.81166	117.31787
+山东省	枣庄市	枣庄	zaozhuang	市中区	市中	shizhong	34.86475	117.55044
+山东省	枣庄市	枣庄	zaozhuang	薛城区	薛城	xuecheng	34.78417	117.28056
+山东省	枣庄市	枣庄	zaozhuang	峄城区	峄城	yicheng	34.77403	117.58512
+山东省	枣庄市	枣庄	zaozhuang	台儿庄区	台儿庄	taierzhuang	34.56421	117.72850
+山东省	枣庄市	枣庄	zaozhuang	山亭区	山亭	shanting	35.10008	117.45585
+山东省	枣庄市	枣庄	zaozhuang	滕州市	滕州	tengzhou	35.11455	117.15997
+山东省	东营市	东营	dongying				37.43332	118.66898
+山东省	东营市	东营	dongying	东营区	东营区	dongyingqu	37.44844	118.57662
+山东省	东营市	东营	dongying	河口区	河口	hekou	37.88550	118.51975
+山东省	东营市	东营	dongying	垦利区	垦利	kenli	37.57278	118.56964
+山东省	东营市	东营	dongying	利津县	利津	lijin	37.49015	118.24920
+山东省	东营市	东营	dongying	广饶县	广饶	guangrao	37.05318	118.41344
+山东省	烟台市	烟台	yantai				37.46357	121.44254
+山东省	烟台市	烟台	yantai	芝罘区	芝罘	zhifu	37.54028	121.39503
+山东省	烟台市	烟台	yantai	福山区	福山	fushan	37.49749	121.26261
+山东省	烟台市	烟台	yantai	牟平区	牟平	muping	37.38683	121.59624
+山东省	烟台市	烟台	yantai	莱山区	莱山	laishan	37.51032	121.43972
+山东省	烟台市	烟台	yantai	蓬莱区	蓬莱	penglai	37.79494	120.82427
+山东省	烟台市	烟台	yantai	龙口市	龙口	longkou	37.64436	120.47100
+山东省	烟台市	烟台	yantai	莱阳市	莱阳	laiyang	36.97924	120.70670
+山东省	烟台市	烟台	yantai	莱州市	莱州	laizhou	37.17767	119.93685
+山东省	烟台市	烟台	yantai	招远市	招远	zhaoyuan	37.35358	120.42867
+山东省	烟台市	烟台	yantai	栖霞市	栖霞	qixia	37.33534	120.84481
+山东省	烟台市	烟台	yantai	海阳市	海阳	haiyang	36.68786	121.16846
+山东省	潍坊市	潍坊	weifang				36.70721	119.15583
+山东省	潍坊市	潍坊	weifang	潍城区	潍城	weicheng	36.72768	119.01911
+山东省	潍坊市	潍坊	weifang	寒亭区	寒亭	hanting	36.75553	119.20546
+山东省	潍坊市	潍坊	weifang	坊子区	坊子	fangzi	36.65326	119.16046
+山东省	潍坊市	潍坊	weifang	奎文区	奎文	kuiwen	36.70696	119.12634
+山东省	潍坊市	潍坊	weifang	临朐县	临朐	linqu	36.51236	118.53772
+山东省	潍坊市	潍坊	weifang	昌乐县	昌乐	changle	36.68783	118.83546
+山东省	潍坊市	潍坊	weifang	青州市	青州	qingzhou	36.68480	118.47383
+山东省	潍坊市	潍坊	weifang	诸城市	诸城	zhucheng	36.00902	119.40713
+山东省	潍坊市	潍坊	weifang	寿光市	寿光	shouguang	36.85673	118.78537
+山东省	潍坊市	潍坊	weifang	安丘市	安丘	anqiu	36.47941	119.21317
+山东省	潍坊市	潍坊	weifang	高密市	高密	gaomi	36.36553	119.80046
+山东省	潍坊市	潍坊	weifang	昌邑市	昌邑	changyi	36.84264	119.39723
+山东省	济宁市	济宁	jining				35.41556	116.58182
+山东省	济宁市	济宁	jining	任城区	任城	rencheng	35.44465	116.60047
+山东省	济宁市	济宁	jining	兖州区	兖州	yanzhou	35.55212	116.77807
+山东省	济宁市	济宁	jining	微山县	微山	weishan	34.80737	117.12327
+山东省	济宁市	济宁	jining	鱼台县	鱼台	yutai	35.01352	116.64521
+山东省	济宁市	济宁	jining	金乡县	金乡	jinxiang	35.07393	116.33168
+山东省	济宁市	济宁	jining	嘉祥县	嘉祥	jiaxiang	35.40810	116.33667
+山东省	济宁市	济宁	jining	汶上县	汶上	wenshang	35.71195	116.49172
+山东省	济宁市	济宁	jining	泗水县	泗水	sishui	35.66481	117.24496
+山东省	济宁市	济宁	jining	梁山县	梁山	liangshan	35.76586	116.12597
+山东省	济宁市	济宁	jining	曲阜市	曲阜	qufu	35.58213	116.98057
+山东省	济宁市	济宁	jining	邹城市	邹城	zoucheng	35.40280	117.00169
+山东省	泰安市	泰安	taian				36.20154	117.08090
+山东省	泰安市	泰安	taian	泰山区	泰山	taishan	36.19472	117.12275
+山东省	泰安市	泰安	taian	岱岳区	岱岳	daiyue	36.18792	117.03571
+山东省	泰安市	泰安	taian	宁阳县	宁阳	ningyang	35.75902	116.80000
+山东省	泰安市	泰安	taian	东平县	东平	dongping	35.93696	116.46454
+山东省	泰安市	泰安	taian	新泰市	新泰	xintai	35.90952	117.76214
+山东省	泰安市	泰安	taian	肥城市	肥城	feicheng	36.18192	116.76344
+山东省	威海市	威海	weihai				37.51228	122.11545
+山东省	威海市	威海	weihai	环翠区	环翠	huancui	37.50070	122.11806
+山东省	威海市	威海	weihai	文登区	文登	wendeng	37.19513	122.08328
+山东省	威海市	威海	weihai	荣成市	荣成	rongcheng	37.16493	122.48220
+山东省	威海市	威海	weihai	乳山市	乳山	rushan	36.91990	121.53471
+山东省	日照市	日照	rizhao				35.41718	119.52140
+山东省	日照市	日照	rizhao	东港区	东港	donggang	35.42612	119.45658
+山东省	日照市	日照	rizhao	岚山区	岚山	lanshan	35.12242	119.31317
+山东省	日照市	日照	rizhao	五莲县	五莲	wulian	35.76013	119.20800
+山东省	日照市	日照	rizhao	莒县	莒县	juxian	35.59151	118.86366
+山东省	临沂市	临沂	linyi				35.10417	118.35072
+山东省	临沂市	临沂	linyi	兰山区	兰山	lanshan	35.05327	118.34161
+山东省	临沂市	临沂	linyi	罗庄区	罗庄	luozhuang	34.99770	118.27908
+山东省	临沂市	临沂	linyi	河东区	河东	hedong	35.08930	118.39728
+山东省	临沂市	临沂	linyi	沂南县	沂南	yinan	35.55010	118.45953
+山东省	临沂市	临沂	linyi	郯城县	郯城	tancheng	34.62015	118.38497
+山东省	临沂市	临沂	linyi	沂水县	沂水	yishui	35.79110	118.62276
+山东省	临沂市	临沂	linyi	兰陵县	兰陵	lanling	34.85889	118.06503
+山东省	临沂市	临沂	linyi	费县	费县	feixian	35.26631	117.97193
+山东省	临沂市	临沂	linyi	平邑县	平邑	pingyi	35.51720	117.60951
+山东省	临沂市	临沂	linyi	莒南县	莒南	junan	35.20677	118.82974
+山东省	临沂市	临沂	linyi	蒙阴县	蒙阴	mengyin	35.72032	117.94770
+山东省	临沂市	临沂	linyi	临沭县	临沭	linshu	34.92105	118.64550
+山东省	德州市	德州	dezhou				37.43563	116.35335
+山东省	德州市	德州	dezhou	德城区	德城	decheng	37.45029	116.29379
+山东省	德州市	德州	dezhou	陵城区	陵城	lingcheng	37.33593	116.57064
+山东省	德州市	德州	dezhou	宁津县	宁津	ningjin	37.65173	116.79449
+山东省	德州市	德州	dezhou	庆云县	庆云	qingyun	37.77343	117.37779
+山东省	德州市	德州	dezhou	临邑县	临邑	linyi	37.18968	116.86094
+山东省	德州市	德州	dezhou	齐河县	齐河	qihe	36.78383	116.75705
+山东省	德州市	德州	dezhou	平原县	平原	pingyuan	37.16469	116.42812
+山东省	德州市	德州	dezhou	夏津县	夏津	xiajin	36.94759	115.99603
+山东省	德州市	德州	dezhou	武城县	武城	wucheng	37.21263	116.06333
+山东省	德州市	德州	dezhou	乐陵市	乐陵	laoling	37.72899	117.22598
+山东省	德州市	德州	dezhou	禹城市	禹城	yucheng	36.93392	116.63307
+山东省	聊城市	聊城	liaocheng				36.45579	115.97958
+山东省	聊城市	聊城	liaocheng	东昌府区	东昌府	dongchangfu	36.41262	116.00067
+山东省	聊城市	聊城	liaocheng	茌平区	茌平	chiping	36.58062	116.24922
+山东省	聊城市	聊城	liaocheng	阳谷县	阳谷	yanggu	36.11439	115.78606
+山东省	聊城市	聊城	liaocheng	莘县	莘县	shenxian	36.23377	115.66413
+山东省	聊城市	聊城	liaocheng	东阿县	东阿	donge	36.33511	116.24203
+山东省	聊城市	聊城	liaocheng	冠县	冠县	guanxian	36.48372	115.43557
+山东省	聊城市	聊城	liaocheng	高唐县	高唐	gaotang	36.84677	116.22443
+山东省	聊城市	聊城	liaocheng	临清市	临清	linqing	36.83797	115.69914
+山东省	滨州市	滨州	binzhou				37.38205	117.96484
+山东省	滨州市	滨州	binzhou	滨城区	滨城	bincheng	37.43120	118.01352
+山东省	滨州市	滨州	binzhou	沾化区	沾化	zhanhua	37.69798	118.09274
+山东省	滨州市	滨州	binzhou	惠民县	惠民	huimin	37.47471	117.58783
+山东省	滨州市	滨州	binzhou	阳信县	阳信	yangxin	37.63218	117.59748
+山东省	滨州市	滨州	binzhou	无棣县	无棣	wudi	37.76998	117.61989
+山东省	滨州市	滨州	binzhou	博兴县	博兴	boxing	37.15373	118.10457
+山东省	滨州市	滨州	binzhou	邹平市	邹平	zouping	36.86299	117.73709
+山东省	菏泽市	菏泽	heze				35.23468	115.47377
+山东省	菏泽市	菏泽	heze	牡丹区	牡丹	mudan	35.25216	115.41101
+山东省	菏泽市	菏泽	heze	定陶区	定陶	dingtao	35.10650	115.57764
+山东省	菏泽市	菏泽	heze	曹县	曹县	caoxian	34.85975	115.55083
+山东省	菏泽市	菏泽	heze	单县	单县	shanxian	34.78003	116.10066
+山东省	菏泽市	菏泽	heze	成武县	成武	chengwu	34.95371	115.88437
+山东省	菏泽市	菏泽	heze	巨野县	巨野	juye	35.38869	116.05682
+山东省	菏泽市	菏泽	heze	郓城县	郓城	yuncheng	35.57560	115.93347
+山东省	菏泽市	菏泽	heze	鄄城县	鄄城	juancheng	35.53439	115.53884
+山东省	菏泽市	菏泽	heze	东明县	东明	dongming	35.27590	115.10143
+河南省	郑州市	郑州	zhengzhou				34.74749	113.61931
+河南省	郑州市	郑州	zhengzhou	中原区	中原	zhongyuan	34.74947	113.60693
+河南省	郑州市	郑州	zhengzhou	二七区	二七	erqi	34.72533	113.63412
+河南省	郑州市	郑州	zhengzhou	管城回族区	管城	guancheng	34.75553	113.67133
+河南省	郑州市	郑州	zhengzhou	金水区	金水	jinshui	34.80150	113.65421
+河南省	郑州市	郑州	zhengzhou	上街区	上街	shangjie	34.80443	113.30280
+河南省	郑州市	郑州	zhengzhou	惠济区	惠济	huiji	34.86906	113.61100
+河南省	郑州市	郑州	zhengzhou	中牟县	中牟	zhongmu	34.72165	113.96988
+河南省	郑州市	郑州	zhengzhou	巩义市	巩义	gongyi	34.74918	113.01604
+河南省	郑州市	郑州	zhengzhou	荥阳市	荥阳	xingyang	34.78740	113.37685
+河南省	郑州市	郑州	zhengzhou	新密市	新密	xinmi	34.54124	113.38442
+河南省	郑州市	郑州	zhengzhou	新郑市	新郑	xinzheng	34.39777	113.73409
+河南省	郑州市	郑州	zhengzhou	登封市	登封	dengfeng	34.45602	113.04418
+河南省	开封市	开封	kaifeng				34.79897	114.30843
+河南省	开封市	开封	kaifeng	龙亭区	龙亭	longting	34.81631	114.34946
+河南省	开封市	开封	kaifeng	顺河回族区	顺河	shunhe	34.79674	114.35490
+河南省	开封市	开封	kaifeng	鼓楼区	鼓楼	gulou	34.78931	114.34245
+河南省	开封市	开封	kaifeng	禹王台区	禹王台	yuwangtai	34.77790	114.34221
+河南省	开封市	开封	kaifeng	祥符区	祥符	xiangfu	34.75837	114.43551
+河南省	开封市	开封	kaifeng	杞县	杞县	qixian	34.55091	114.77702
+河南省	开封市	开封	kaifeng	通许县	通许	tongxu	34.50317	114.46737
+河南省	开封市	开封	kaifeng	尉氏县	尉氏	weishi	34.41264	114.18715
+河南省	开封市	开封	kaifeng	兰考县	兰考	lankao	34.85731	114.81265
+河南省	洛阳市	洛阳	luoyang				34.62071	112.44763
+河南省	洛阳市	洛阳	luoyang	老城区	老城	laocheng	34.68463	112.46284
+河南省	洛阳市	洛阳	luoyang	西工区	西工	xigong	34.66090	112.42187
+河南省	洛阳市	洛阳	luoyang	瀍河回族区	瀍河	chanhe	34.68085	112.49400
+河南省	洛阳市	洛阳	luoyang	涧西区	涧西	jianxi	34.65911	112.38944
+河南省	洛阳市	洛阳	luoyang	偃师区	偃师	yanshi	34.72822	112.78323
+河南省	洛阳市	洛阳	luoyang	孟津区	孟津	mengjin	34.82639	112.43894
+河南省	洛阳市	洛阳	luoyang	洛龙区	洛龙	luolong	34.62074	112.45759
+河南省	洛阳市	洛阳	luoyang	新安县	新安	xinan	34.72980	112.12611
+河南省	洛阳市	洛阳	luoyang	栾川县	栾川	luanchuan	33.78740	111.60987
+河南省	洛阳市	洛阳	luoyang	嵩县	嵩县	songxian	34.13589	112.07913
+河南省	洛阳市	洛阳	luoyang	汝阳县	汝阳	ruyang	34.15560	112.46685
+河南省	洛阳市	洛阳	luoyang	宜阳县	宜阳	yiyang	34.51577	112.17296
+河南省	洛阳市	洛阳	luoyang	洛宁县	洛宁	luoning	34.39084	111.64698
+河南省	洛阳市	洛阳	luoyang	伊川县	伊川	yichuan	34.42286	112.41946
+河南省	平顶山市	平顶山	pingdingshan				33.76798	113.18631
+河南省	平顶山市	平顶山	pingdingshan	新华区	新华	xinhua	33.73795	113.29071
+河南省	平顶山市	平顶山	pingdingshan	卫东区	卫东	weidong	33.73679	113.32899
+河南省	平顶山市	平顶山	pingdingshan	石龙区	石龙	shilong	33.90090	112.89294
+河南省	平顶山市	平顶山	pingdingshan	湛河区	湛河	zhanhe	33.72711	113.31458
+河南省	平顶山市	平顶山	pingdingshan	宝丰县	宝丰	baofeng	33.87050	113.04821
+河南省	平顶山市	平顶山	pingdingshan	叶县	叶县	yexian	33.62883	113.35111
+河南省	平顶山市	平顶山	pingdingshan	鲁山县	鲁山	lushan	33.74012	112.90216
+河南省	平顶山市	平顶山	pingdingshan	郏县	郏县	jiaxian	33.97320	113.20634
+河南省	平顶山市	平顶山	pingdingshan	舞钢市	舞钢	wugang	33.31586	113.51032
+河南省	平顶山市	平顶山	pingdingshan	汝州市	汝州	ruzhou	34.16868	112.83870
+河南省	安阳市	安阳	anyang				36.09861	114.38639
+河南省	安阳市	安阳	anyang	文峰区	文峰	wenfeng	36.09047	114.35091
+河南省	安阳市	安阳	anyang	北关区	北关	beiguan	36.10753	114.34969
+河南省	安阳市	安阳	anyang	殷都区	殷都	yindu	36.10991	114.29748
+河南省	安阳市	安阳	anyang	龙安区	龙安	longan	36.07692	114.29508
+河南省	安阳市	安阳	anyang	安阳县	安阳县	anyangxian	36.09200	114.45697
+河南省	安阳市	安阳	anyang	汤阴县	汤阴	tangyin	35.92507	114.35165
+河南省	安阳市	安阳	anyang	滑县	滑县	huaxian	35.57636	114.51226
+河南省	安阳市	安阳	anyang	内黄县	内黄	neihuang	35.97223	114.89590
+河南省	安阳市	安阳	anyang	林州市	林州	linzhou	36.08422	113.81307
+河南省	鹤壁市	鹤壁	hebi				35.74841	114.29138
+河南省	鹤壁市	鹤壁	hebi	鹤山区	鹤山	heshan	35.95457	114.15698
+河南省	鹤壁市	鹤壁	hebi	山城区	山城	shancheng	35.89784	114.17831
+河南省	鹤壁市	鹤壁	hebi	淇滨区	淇滨	qibin	35.74184	114.29282
+河南省	鹤壁市	鹤壁	hebi	浚县	浚县	xunxian	35.67751	114.54500
+河南省	鹤壁市	鹤壁	hebi	淇县	淇县	qixian	35.62270	114.20287
+河南省	新乡市	新乡	xinxiang				35.30418	113.92089
+河南省	新乡市	新乡	xinxiang	红旗区	红旗	hongqi	35.30666	113.97736
+河南省	新乡市	新乡	xinxiang	卫滨区	卫滨	weibin	35.30236	113.85968
+河南省	新乡市	新乡	xinxiang	凤泉区	凤泉	fengquan	35.38495	113.91027
+河南省	新乡市	新乡	xinxiang	牧野区	牧野	muye	35.31620	113.90265
+河南省	新乡市	新乡	xinxiang	新乡县	新乡县	xinxiangxian	35.17067	113.80776
+河南省	新乡市	新乡	xinxiang	获嘉县	获嘉	huojia	35.26075	113.65142
+河南省	新乡市	新乡	xinxiang	原阳县	原阳	yuanyang	35.06770	113.93394
+河南省	新乡市	新乡	xinxiang	延津县	延津	yanjin	35.16638	114.19968
+河南省	新乡市	新乡	xinxiang	封丘县	封丘	fengqiu	35.04173	114.41294
+河南省	新乡市	新乡	xinxiang	卫辉市	卫辉	weihui	35.39853	114.05838
+河南省	新乡市	新乡	xinxiang	辉县市	辉县	huixian	35.46329	113.79955
+河南省	新乡市	新乡	xinxiang	长垣市	长垣	changyuan	35.20224	114.66329
+河南省	焦作市	焦作	jiaozuo				35.21623	113.23553
+河南省	焦作市	焦作	jiaozuo	解放区	解放	jiefang	35.24088	113.22418
+河南省	焦作市	焦作	jiaozuo	中站区	中站	zhongzhan	35.23763	113.17639
+河南省	焦作市	焦作	jiaozuo	马村区	马村	macun	35.25748	113.31566
+河南省	焦作市	焦作	jiaozuo	山阳区	山阳	shanyang	35.21557	113.24822
+河南省	焦作市	焦作	jiaozuo	修武县	修武	xiuwu	35.22321	113.44132
+河南省	焦作市	焦作	jiaozuo	博爱县	博爱	boai	35.17075	113.05820
+河南省	焦作市	焦作	jiaozuo	武陟县	武陟	wuzhi	35.09991	113.39527
+河南省	焦作市	焦作	jiaozuo	温县	温县	wenxian	34.94025	113.07417
+河南省	焦作市	焦作	jiaozuo	沁阳市	沁阳	qinyang	35.08837	112.94478
+河南省	焦作市	焦作	jiaozuo	孟州市	孟州	mengzhou	34.90811	112.78521
+河南省	濮阳市	濮阳	puyang				35.76275	115.02338
+河南省	濮阳市	濮阳	puyang	华龙区	华龙	hualong	35.77820	115.06845
+河南省	濮阳市	濮阳	puyang	清丰县	清丰	qingfeng	35.88655	115.09856
+河南省	濮阳市	濮阳	puyang	南乐县	南乐	nanle	36.07018	115.19997
+河南省	濮阳市	濮阳	puyang	范县	范县	fanxian	35.85306	115.49823
+河南省	濮阳市	濮阳	puyang	台前县	台前	taiqian	35.97046	115.86613
+河南省	濮阳市	濮阳	puyang	濮阳县	濮阳县	puyangxian	35.71315	115.02330
+河南省	许昌市	许昌	xuchang				34.03887	113.84611
+河南省	许昌市	许昌	xuchang	魏都区	魏都	weidu	34.04869	113.82487
+河南省	许昌市	许昌	xuchang	建安区	建安	jianan	34.12620	113.81688
+河南省	许昌市	许昌	xuchang	鄢陵县	鄢陵	yanling	34.10429	114.17142
+河南省	许昌市	许昌	xuchang	襄城县	襄城	xiangcheng	33.85308	113.50070
+河南省	许昌市	许昌	xuchang	禹州市	禹州	yuzhou	34.14379	113.48241
+河南省	许昌市	许昌	xuchang	长葛市	长葛	changge	34.19689	113.80795
+河南省	漯河市	漯河	luohe				33.58189	114.01069
+河南省	漯河市	漯河	luohe	源汇区	源汇	yuanhui	33.57392	113.97834
+河南省	漯河市	漯河	luohe	郾城区	郾城	yancheng	33.58923	114.00071
+河南省	漯河市	漯河	luohe	召陵区	召陵	shaoling	33.58786	114.08785
+河南省	漯河市	漯河	luohe	舞阳县	舞阳	wuyang	33.44005	113.60342
+河南省	漯河市	漯河	luohe	临颍县	临颍	linying	33.82973	113.92537
+河南省	三门峡市	三门峡	sanmenxia				34.77417	111.19448
+河南省	三门峡市	三门峡	sanmenxia	湖滨区	湖滨	hubin	34.77225	111.18254
+河南省	三门峡市	三门峡	sanmenxia	陕州区	陕州	shanzhou	34.72156	111.09718
+河南省	三门峡市	三门峡	sanmenxia	渑池县	渑池	mianchi	34.76896	111.75556
+河南省	三门峡市	三门峡	sanmenxia	卢氏县	卢氏	lushi	34.05322	111.03936
+河南省	三门峡市	三门峡	sanmenxia	义马市	义马	yima	34.74877	111.86873
+河南省	三门峡市	三门峡	sanmenxia	灵宝市	灵宝	lingbao	34.51918	110.88882
+河南省	南阳市	南阳	nanyang				33.01818	112.57901
+河南省	南阳市	南阳	nanyang	宛城区	宛城	wancheng	33.00557	112.53368
+河南省	南阳市	南阳	nanyang	卧龙区	卧龙	wolong	32.99230	112.52266
+河南省	南阳市	南阳	nanyang	南召县	南召	nanzhao	33.49123	112.42308
+河南省	南阳市	南阳	nanyang	方城县	方城	fangcheng	33.25709	113.00672
+河南省	南阳市	南阳	nanyang	西峡县	西峡	xixia	33.30890	111.46755
+河南省	南阳市	南阳	nanyang	镇平县	镇平	zhenping	33.03571	112.22861
+河南省	南阳市	南阳	nanyang	内乡县	内乡	neixiang	33.04671	111.84348
+河南省	南阳市	南阳	nanyang	淅川县	淅川	xichuan	33.13962	111.48488
+河南省	南阳市	南阳	nanyang	社旗县	社旗	sheqi	33.05824	112.94230
+河南省	南阳市	南阳	nanyang	唐河县	唐河	tanghe	32.68461	112.80237
+河南省	南阳市	南阳	nanyang	新野县	新野	xinye	32.52330	112.35404
+河南省	南阳市	南阳	nanyang	桐柏县	桐柏	tongbai	32.38115	113.42242
+河南省	南阳市	南阳	nanyang	邓州市	邓州	dengzhou	32.68966	112.08129
+河南省	商丘市	商丘	shangqiu				34.41654	115.65086
+河南省	商丘市	商丘	shangqiu	梁园区	梁园	liangyuan	34.44593	115.60816
+河南省	商丘市	商丘	shangqiu	睢阳区	睢阳	suiyang	34.39044	115.64777
+河南省	商丘市	商丘	shangqiu	民权县	民权	minquan	34.64936	115.16920
+河南省	商丘市	商丘	shangqiu	睢县	睢县	suixian	34.44764	115.06610
+河南省	商丘市	商丘	shangqiu	宁陵县	宁陵	ningling	34.46239	115.30845
+河南省	商丘市	商丘	shangqiu	柘城县	柘城	zhecheng	34.09335	115.29947
+河南省	商丘市	商丘	shangqiu	虞城县	虞城	yucheng	34.40220	115.82303
+河南省	商丘市	商丘	shangqiu	夏邑县	夏邑	xiayi	34.23895	116.12577
+河南省	商丘市	商丘	shangqiu	永城市	永城	yongcheng	33.93118	116.44434
+河南省	信阳市	信阳	xinyang				32.15057	114.08517
+河南省	信阳市	信阳	xinyang	浉河区	浉河	shihe	32.11887	114.05281
+河南省	信阳市	信阳	xinyang	平桥区	平桥	pingqiao	32.10295	114.11975
+河南省	信阳市	信阳	xinyang	罗山县	罗山	luoshan	32.20651	114.50743
+河南省	信阳市	信阳	xinyang	光山县	光山	guangshan	32.01301	114.91416
+河南省	信阳市	信阳	xinyang	新县	新县	xinxian	31.64611	114.87415
+河南省	信阳市	信阳	xinyang	商城县	商城	shangcheng	31.80017	115.40123
+河南省	信阳市	信阳	xinyang	固始县	固始	gushi	32.17148	115.64878
+河南省	信阳市	信阳	xinyang	潢川县	潢川	huangchuan	32.13341	115.04610
+河南省	信阳市	信阳	xinyang	淮滨县	淮滨	huaibin	32.47671	115.41438
+河南省	信阳市	信阳	xinyang	息县	息县	xixian	32.34526	114.73499
+河南省	周口市	周口	zhoukou				33.63621	114.69575
+河南省	周口市	周口	zhoukou	川汇区	川汇	chuanhui	33.64932	114.64518
+河南省	周口市	周口	zhoukou	淮阳区	淮阳	huaiyang	33.73315	114.84721
+河南省	周口市	周口	zhoukou	扶沟县	扶沟	fugou	34.06128	114.38879
+河南省	周口市	周口	zhoukou	西华县	西华	xihua	33.76982	114.52422
+河南省	周口市	周口	zhoukou	商水县	商水	shangshui	33.56379	114.60282
+河南省	周口市	周口	zhoukou	沈丘县	沈丘	shenqiu	33.41122	115.09276
+河南省	周口市	周口	zhoukou	郸城县	郸城	dancheng	33.64741	115.17143
+河南省	周口市	周口	zhoukou	太康县	太康	taikang	34.06601	114.83249
+河南省	周口市	周口	zhoukou	鹿邑县	鹿邑	luyi	33.86206	115.47881
+河南省	周口市	周口	zhoukou	项城市	项城	xiangcheng	33.46735	114.86980
+河南省	驻马店市	驻马店	zhumadian				33.01586	114.01612
+河南省	驻马店市	驻马店	zhumadian	驿城区	驿城	yicheng	32.97649	113.98797
+河南省	驻马店市	驻马店	zhumadian	西平县	西平	xiping	33.38924	114.01559
+河南省	驻马店市	驻马店	zhumadian	上蔡县	上蔡	shangcai	33.26414	114.25872
+河南省	驻马店市	驻马店	zhumadian	平舆县	平舆	pingyu	32.96552	114.61327
+河南省	驻马店市	驻马店	zhumadian	正阳县	正阳	zhengyang	32.60762	114.38704
+河南省	驻马店市	驻马店	zhumadian	确山县	确山	queshan	32.82331	114.01098
+河南省	驻马店市	驻马店	zhumadian	泌阳县	泌阳	biyang	32.72596	113.32094
+河南省	驻马店市	驻马店	zhumadian	汝南县	汝南	runan	33.00854	114.35673
+河南省	驻马店市	驻马店	zhumadian	遂平县	遂平	suiping	33.14808	114.00747
+河南省	驻马店市	驻马店	zhumadian	新蔡县	新蔡	xincai	32.74702	114.96018
+河南省	济源市	济源	jiyuan				35.06992	112.59641
+湖北省	武汉市	武汉	wuhan				30.59577	114.29913
+湖北省	武汉市	武汉	wuhan	江岸区	江岸	jiangan	30.63552	114.27757
+湖北省	武汉市	武汉	wuhan	江汉区	江汉	jianghan	30.60358	114.26535
+湖北省	武汉市	武汉	wuhan	硚口区	硚口	qiaokou	30.58500	114.20927
+湖北省	武汉市	武汉	wuhan	汉阳区	汉阳	hanyang	30.55674	114.21312
+湖北省	武汉市	武汉	wuhan	武昌区	武昌	wuchang	30.55659	114.31101
+湖北省	武汉市	武汉	wuhan	青山区	青山	qingshan	30.64211	114.37987
+湖北省	武汉市	武汉	wuhan	洪山区	洪山	hongshan	30.50302	114.33718
+湖北省	武汉市	武汉	wuhan	东西湖区	东西湖	dongxihu	30.62237	114.13060
+湖北省	武汉市	武汉	wuhan	汉南区	汉南	hannan	30.31114	114.07886
+湖北省	武汉市	武汉	wuhan	蔡甸区	蔡甸	caidian	30.53870	114.08154
+湖北省	武汉市	武汉	wuhan	江夏区	江夏	jiangxia	30.37803	114.31544
+湖北省	武汉市	武汉	wuhan	黄陂区	黄陂	huangpi	30.88446	114.37013
+湖北省	武汉市	武汉	wuhan	新洲区	新洲	xinzhou	30.84367	114.79605
+湖北省	黄石市	黄石	huangshi				30.20352	115.03363
+湖北省	黄石市	黄石	huangshi	黄石港区	黄石港	huangshigang	30.22557	115.06021
+湖北省	黄石市	黄石	huangshi	西塞山区	西塞山	xisaishan	30.20746	115.10458
+湖北省	黄石市	黄石	huangshi	下陆区	下陆	xialu	30.17680	114.95581
+湖北省	黄石市	黄石	huangshi	铁山区	铁山	tieshan	30.20587	114.88657
+湖北省	黄石市	黄石	huangshi	阳新县	阳新	yangxin	29.83275	115.20991
+湖北省	黄石市	黄石	huangshi	大冶市	大冶	daye	30.09887	114.97530
+湖北省	十堰市	十堰	shiyan				32.63124	110.79360
+湖北省	十堰市	十堰	shiyan	茅箭区	茅箭	maojian	32.59407	110.80817
+湖北省	十堰市	十堰	shiyan	张湾区	张湾	zhangwan	32.65444	110.76380
+湖北省	十堰市	十堰	shiyan	郧阳区	郧阳	yunyang	32.83695	110.80677
+湖北省	十堰市	十堰	shiyan	郧西县	郧西	yunxi	32.99487	110.42064
+湖北省	十堰市	十堰	shiyan	竹山县	竹山	zhushan	32.22723	110.22464
+湖北省	十堰市	十堰	shiyan	竹溪县	竹溪	zhuxi	32.32050	109.71032
+湖北省	十堰市	十堰	shiyan	房县	房县	fangxian	32.04235	110.72152
+湖北省	十堰市	十堰	shiyan	丹江口市	丹江口	danjiangkou	32.54247	111.50742
+湖北省	宜昌市	宜昌	yichang				30.69461	111.28131
+湖北省	宜昌市	宜昌	yichang	西陵区	西陵	xiling	30.71320	111.28005
+湖北省	宜昌市	宜昌	yichang	伍家岗区	伍家岗	wujiagang	30.64639	111.35504
+湖北省	宜昌市	宜昌	yichang	点军区	点军	dianjun	30.69589	111.26272
+湖北省	宜昌市	宜昌	yichang	猇亭区	猇亭	xiaoting	30.53349	111.42848
+湖北省	宜昌市	宜昌	yichang	夷陵区	夷陵	yiling	30.77222	111.32062
+湖北省	宜昌市	宜昌	yichang	远安县	远安	yuanan	31.06331	111.63469
+湖北省	宜昌市	宜昌	yichang	兴山县	兴山	xingshan	31.35020	110.74162
+湖北省	宜昌市	宜昌	yichang	秭归县	秭归	zigui	30.82836	110.97265
+湖北省	宜昌市	宜昌	yichang	长阳土家族自治县	长阳	changyang	30.47554	111.20137
+湖北省	宜昌市	宜昌	yichang	五峰土家族自治县	五峰	wufeng	30.15916	111.06814
+湖北省	宜昌市	宜昌	yichang	宜都市	宜都	yidu	30.38086	111.44426
+湖北省	宜昌市	宜昌	yichang	当阳市	当阳	dangyang	30.82330	111.78256
+湖北省	宜昌市	宜昌	yichang	枝江市	枝江	zhijiang	30.42831	111.75483
+湖北省	襄阳市	襄阳	xiangyang				32.01211	112.11565
+湖北省	襄阳市	襄阳	xiangyang	襄城区	襄城	xiangcheng	32.01190	112.12795
+湖北省	襄阳市	襄阳	xiangyang	樊城区	樊城	fancheng	32.04704	112.12917
+湖北省	襄阳市	襄阳	xiangyang	襄州区	襄州	xiangzhou	32.09076	112.20545
+湖北省	襄阳市	襄阳	xiangyang	南漳县	南漳	nanzhang	31.77684	111.83322
+湖北省	襄阳市	襄阳	xiangyang	谷城县	谷城	gucheng	32.26571	111.64730
+湖北省	襄阳市	襄阳	xiangyang	保康县	保康	baokang	31.88042	111.25559
+湖北省	襄阳市	襄阳	xiangyang	老河口市	老河口	laohekou	32.36134	111.67801
+湖北省	襄阳市	襄阳	xiangyang	枣阳市	枣阳	zaoyang	32.13112	112.76682
+湖北省	襄阳市	襄阳	xiangyang	宜城市	宜城	yicheng	31.72235	112.25066
+湖北省	鄂州市	鄂州	ezhou				30.39416	114.88987
+湖北省	鄂州市	鄂州	ezhou	梁子湖区	梁子湖	liangzihu	30.10276	114.67968
+湖北省	鄂州市	鄂州	ezhou	华容区	华容	huarong	30.53764	114.72471
+湖北省	鄂州市	鄂州	ezhou	鄂城区	鄂城	echeng	30.40322	114.88652
+湖北省	荆门市	荆门	jingmen				31.03765	112.19317
+湖北省	荆门市	荆门	jingmen	东宝区	东宝	dongbao	31.05407	112.19582
+湖北省	荆门市	荆门	jingmen	掇刀区	掇刀	duodao	30.97565	112.20208
+湖北省	荆门市	荆门	jingmen	沙洋县	沙洋	shayang	30.71178	112.58315
+湖北省	荆门市	荆门	jingmen	钟祥市	钟祥	zhongxiang	31.16937	112.58323
+湖北省	荆门市	荆门	jingmen	京山市	京山	jingshan	31.02049	113.11343
+湖北省	孝感市	孝感	xiaogan				30.92074	113.95145
+湖北省	孝感市	孝感	xiaogan	孝南区	孝南	xiaonan	30.91944	113.90528
+湖北省	孝感市	孝感	xiaogan	孝昌县	孝昌	xiaochang	31.26037	113.99216
+湖北省	孝感市	孝感	xiaogan	大悟县	大悟	dawu	31.56304	114.12132
+湖北省	孝感市	孝感	xiaogan	云梦县	云梦	yunmeng	31.02398	113.74714
+湖北省	孝感市	孝感	xiaogan	应城市	应城	yingcheng	30.93105	113.56615
+湖北省	孝感市	孝感	xiaogan	安陆市	安陆	anlu	31.25785	113.68316
+湖北省	孝感市	孝感	xiaogan	汉川市	汉川	hanchuan	30.67576	113.83246
+湖北省	荆州市	荆州	jingzhou				30.33884	112.23572
+湖北省	荆州市	荆州	jingzhou	沙市区	沙市	shashi	30.32925	112.24627
+湖北省	荆州市	荆州	jingzhou	荆州区	荆州区	jingzhouqu	30.35547	112.18448
+湖北省	荆州市	荆州	jingzhou	公安县	公安	gongan	30.06108	112.22404
+湖北省	荆州市	荆州	jingzhou	江陵县	江陵	jiangling	30.04462	112.41871
+湖北省	荆州市	荆州	jingzhou	石首市	石首	shishou	29.72335	112.41953
+湖北省	荆州市	荆州	jingzhou	洪湖市	洪湖	honghu	29.82973	113.47006
+湖北省	荆州市	荆州	jingzhou	松滋市	松滋	songzi	30.17730	111.75069
+湖北省	荆州市	荆州	jingzhou	监利市	监利	jianli	29.84298	112.89910
+湖北省	黄冈市	黄冈	huanggang				30.45638	114.86736
+湖北省	黄冈市	黄冈	huanggang	黄州区	黄州	huangzhou	30.43703	114.87505
+湖北省	黄冈市	黄冈	huanggang	团风县	团风	tuanfeng	30.64582	114.86728
+湖北省	黄冈市	黄冈	huanggang	红安县	红安	hongan	31.29044	114.61302
+湖北省	黄冈市	黄冈	huanggang	罗田县	罗田	luotian	30.78522	115.39358
+湖北省	黄冈市	黄冈	huanggang	英山县	英山	yingshan	30.73745	115.67575
+湖北省	黄冈市	黄冈	huanggang	浠水县	浠水	xishui	30.45470	115.25983
+湖北省	黄冈市	黄冈	huanggang	蕲春县	蕲春	qichun	30.22850	115.43092
+湖北省	黄冈市	黄冈	huanggang	黄梅县	黄梅	huangmei	30.07313	115.93925
+湖北省	黄冈市	黄冈	huanggang	麻城市	麻城	macheng	31.17505	115.00266
+湖北省	黄冈市	黄冈	huanggang	武穴市	武穴	wuxue	29.87232	115.59041
+湖北省	咸宁市	咸宁	xianning				29.84382	114.31720
+湖北省	咸宁市	咸宁	xianning	咸安区	咸安	xianan	29.85524	114.29363
+湖北省	咸宁市	咸宁	xianning	嘉鱼县	嘉鱼	jiayu	29.97329	113.93384
+湖北省	咸宁市	咸宁	xianning	通城县	通城	tongcheng	29.24825	113.81126
+湖北省	咸宁市	咸宁	xianning	崇阳县	崇阳	chongyang	29.55938	114.03389
+湖北省	咸宁市	咸宁	xianning	通山县	通山	tongshan	29.60899	114.47754
+湖北省	咸宁市	咸宁	xianning	赤壁市	赤壁	chibi	29.72787	113.89499
+湖北省	随州市	随州	suizhou				31.69216	113.37611
+湖北省	随州市	随州	suizhou	曾都区	曾都	zengdu	31.71832	113.36485
+湖北省	随州市	随州	suizhou	随县	随县	suixian	31.88529	113.28491
+湖北省	随州市	随州	suizhou	广水市	广水	guangshui	31.61914	113.82024
+湖北省	恩施土家族苗族自治州	恩施	enshi				30.27466	109.48319
+湖北省	恩施土家族苗族自治州	恩施	enshi	恩施市	恩施市	enshishi	30.29768	109.47466
+湖北省	恩施土家族苗族自治州	恩施	enshi	利川市	利川	lichuan	30.29375	108.93212
+湖北省	恩施土家族苗族自治州	恩施	enshi	建始县	建始	jianshi	30.60474	109.71746
+湖北省	恩施土家族苗族自治州	恩施	enshi	巴东县	巴东	badong	31.04503	110.33583
+湖北省	恩施土家族苗族自治州	恩施	enshi	宣恩县	宣恩	xuanen	29.98942	109.48506
+湖北省	恩施土家族苗族自治州	恩施	enshi	咸丰县	咸丰	xianfeng	29.66770	109.13537
+湖北省	恩施土家族苗族自治州	恩施	enshi	来凤县	来凤	laifeng	29.49599	109.40274
+湖北省	恩施土家族苗族自治州	恩施	enshi	鹤峰县	鹤峰	hefeng	29.89259	110.02906
+湖北省	仙桃市	仙桃	xiantao				30.33079	113.43691
+湖北省	潜江市	潜江	qianjiang				30.40467	112.89470
+湖北省	天门市	天门	tianmen				30.66604	113.16051
+湖北省	神农架林区	神农架	shennongjia				31.74730	110.67080
+湖南省	长沙市	长沙	changsha				28.23182	112.93344
+湖南省	长沙市	长沙	changsha	芙蓉区	芙蓉	furong	28.18862	113.02687
+湖南省	长沙市	长沙	changsha	天心区	天心	tianxin	28.11794	112.98420
+湖南省	长沙市	长沙	changsha	岳麓区	岳麓	yuelu	28.23773	112.92469
+湖南省	长沙市	长沙	changsha	开福区	开福	kaifu	28.26070	112.97971
+湖南省	长沙市	长沙	changsha	雨花区	雨花	yuhua	28.13905	113.03278
+湖南省	长沙市	长沙	changsha	望城区	望城	wangcheng	28.35665	112.82575
+湖南省	长沙市	长沙	changsha	长沙县	长沙县	changshaxian	28.25000	113.07469
+湖南省	长沙市	长沙	changsha	浏阳市	浏阳	liuyang	28.16736	113.63782
+湖南省	长沙市	长沙	changsha	宁乡市	宁乡	ningxiang	28.28119	112.54650
+湖南省	株洲市	株洲	zhuzhou				27.83199	113.12695
+湖南省	株洲市	株洲	zhuzhou	荷塘区	荷塘	hetang	27.85952	113.16739
+湖南省	株洲市	株洲	zhuzhou	芦淞区	芦淞	lusong	27.78835	113.14765
+湖南省	株洲市	株洲	zhuzhou	石峰区	石峰	shifeng	27.87864	113.11191
+湖南省	株洲市	株洲	zhuzhou	天元区	天元	tianyuan	27.82987	113.07639
+湖南省	株洲市	株洲	zhuzhou	渌口区	渌口	lukou	27.70249	113.13802
+湖南省	株洲市	株洲	zhuzhou	攸县	攸县	youxian	27.01835	113.39134
+湖南省	株洲市	株洲	zhuzhou	茶陵县	茶陵	chaling	26.78147	113.53245
+湖南省	株洲市	株洲	zhuzhou	炎陵县	炎陵	yanling	26.49326	113.76724
+湖南省	株洲市	株洲	zhuzhou	醴陵市	醴陵	liling	27.64895	113.49145
+湖南省	湘潭市	湘潭	xiangtan				27.83482	112.94002
+湖南省	湘潭市	湘潭	xiangtan	雨湖区	雨湖	yuhu	27.85961	112.90196
+湖南省	湘潭市	湘潭	xiangtan	岳塘区	岳塘	yuetang	27.87542	112.96395
+湖南省	湘潭市	湘潭	xiangtan	湘潭县	湘潭县	xiangtanxian	27.78311	112.94534
+湖南省	湘潭市	湘潭	xiangtan	湘乡市	湘乡	xiangxiang	27.72207	112.54492
+湖南省	湘潭市	湘潭	xiangtan	韶山市	韶山	shaoshan	27.91818	112.51993
+湖南省	衡阳市	衡阳	hengyang				26.89779	112.56677
+湖南省	衡阳市	衡阳	hengyang	珠晖区	珠晖	zhuhui	26.89839	112.61542
+湖南省	衡阳市	衡阳	hengyang	雁峰区	雁峰	yanfeng	26.84394	112.60869
+湖南省	衡阳市	衡阳	hengyang	石鼓区	石鼓	shigu	26.94784	112.59271
+湖南省	衡阳市	衡阳	hengyang	蒸湘区	蒸湘	zhengxiang	26.91595	112.56208
+湖南省	衡阳市	衡阳	hengyang	南岳区	南岳	nanyue	27.23518	112.73220
+湖南省	衡阳市	衡阳	hengyang	衡阳县	衡阳县	hengyangxian	26.97350	112.36505
+湖南省	衡阳市	衡阳	hengyang	衡南县	衡南	hengnan	26.74320	112.67224
+湖南省	衡阳市	衡阳	hengyang	衡山县	衡山	hengshan	27.23370	112.86301
+湖南省	衡阳市	衡阳	hengyang	衡东县	衡东	hengdong	27.08459	112.94773
+湖南省	衡阳市	衡阳	hengyang	祁东县	祁东	qidong	26.80254	112.08467
+湖南省	衡阳市	衡阳	hengyang	耒阳市	耒阳	leiyang	26.42569	112.85451
+湖南省	衡阳市	衡阳	hengyang	常宁市	常宁	changning	26.42493	112.39431
+湖南省	邵阳市	邵阳	shaoyang				27.24276	111.46228
+湖南省	邵阳市	邵阳	shaoyang	双清区	双清	shuangqing	27.23560	111.49145
+湖南省	邵阳市	邵阳	shaoyang	大祥区	大祥	daxiang	27.22526	111.43327
+湖南省	邵阳市	邵阳	shaoyang	北塔区	北塔	beita	27.24944	111.44638
+湖南省	邵阳市	邵阳	shaoyang	新邵县	新邵	xinshao	27.32411	111.45305
+湖南省	邵阳市	邵阳	shaoyang	邵阳县	邵阳县	shaoyangxian	26.99418	111.26854
+湖南省	邵阳市	邵阳	shaoyang	隆回县	隆回	longhui	27.11727	111.02721
+湖南省	邵阳市	邵阳	shaoyang	洞口县	洞口	dongkou	27.06384	110.57138
+湖南省	邵阳市	邵阳	shaoyang	绥宁县	绥宁	suining	26.58536	110.15076
+湖南省	邵阳市	邵阳	shaoyang	新宁县	新宁	xinning	26.43647	110.85251
+湖南省	邵阳市	邵阳	shaoyang	城步苗族自治县	城步	chengbu	26.39393	110.31753
+湖南省	邵阳市	邵阳	shaoyang	武冈市	武冈	wugang	26.73104	110.62769
+湖南省	邵阳市	邵阳	shaoyang	邵东市	邵东	shaodong	27.26314	111.73875
+湖南省	岳阳市	岳阳	yueyang				29.35903	113.12295
+湖南省	岳阳市	岳阳	yueyang	岳阳楼区	岳阳楼	yueyanglou	29.37390	113.12339
+湖南省	岳阳市	岳阳	yueyang	云溪区	云溪	yunxi	29.47540	113.26650
+湖南省	岳阳市	岳阳	yueyang	君山区	君山	junshan	29.46368	113.00068
+湖南省	岳阳市	岳阳	yueyang	岳阳县	岳阳县	yueyangxian	29.14737	113.11019
+湖南省	岳阳市	岳阳	yueyang	华容县	华容	huarong	29.53352	112.53493
+湖南省	岳阳市	岳阳	yueyang	湘阴县	湘阴	xiangyin	28.69352	112.90381
+湖南省	岳阳市	岳阳	yueyang	平江县	平江	pingjiang	28.70539	113.57579
+湖南省	岳阳市	岳阳	yueyang	汨罗市	汨罗	miluo	28.80992	113.06121
+湖南省	岳阳市	岳阳	yueyang	临湘市	临湘	linxiang	29.47919	113.44449
+湖南省	常德市	常德	changde				29.03448	111.69345
+湖南省	常德市	常德	changde	武陵区	武陵	wuling	29.05837	111.67748
+湖南省	常德市	常德	changde	鼎城区	鼎城	dingcheng	29.02067	111.67434
+湖南省	常德市	常德	changde	安乡县	安乡	anxiang	29.41391	112.16534
+湖南省	常德市	常德	changde	汉寿县	汉寿	hanshou	28.90923	111.96520
+湖南省	常德市	常德	changde	澧县	澧县	lixian	29.63576	111.75309
+湖南省	常德市	常德	changde	临澧县	临澧	linli	29.44365	111.64203
+湖南省	常德市	常德	changde	桃源县	桃源	taoyuan	28.90535	111.48333
+湖南省	常德市	常德	changde	石门县	石门	shimen	29.58681	111.37427
+湖南省	常德市	常德	changde	津市市	津市	jinshi	29.60930	111.87244
+湖南省	张家界市	张家界	zhangjiajie				29.12019	110.47393
+湖南省	张家界市	张家界	zhangjiajie	永定区	永定	yongding	29.12268	110.53259
+湖南省	张家界市	张家界	zhangjiajie	武陵源区	武陵源	wulingyuan	29.34861	110.54553
+湖南省	张家界市	张家界	zhangjiajie	慈利县	慈利	cili	29.43298	111.13384
+湖南省	张家界市	张家界	zhangjiajie	桑植县	桑植	sangzhi	29.41680	110.19993
+湖南省	益阳市	益阳	yiyang				28.55801	112.35029
+湖南省	益阳市	益阳	yiyang	资阳区	资阳	ziyang	28.59469	112.31865
+湖南省	益阳市	益阳	yiyang	赫山区	赫山	heshan	28.58323	112.36816
+湖南省	益阳市	益阳	yiyang	南县	南县	nanxian	29.36494	112.39050
+湖南省	益阳市	益阳	yiyang	桃江县	桃江	taojiang	28.52139	112.15071
+湖南省	益阳市	益阳	yiyang	安化县	安化	anhua	28.37755	111.20788
+湖南省	益阳市	益阳	yiyang	沅江市	沅江	yuanjiang	28.84874	112.34894
+湖南省	郴州市	郴州	chenzhou				25.77309	113.01003
+湖南省	郴州市	郴州	chenzhou	北湖区	北湖	beihu	25.78763	113.00513
+湖南省	郴州市	郴州	chenzhou	苏仙区	苏仙	suxian	25.80254	113.03678
+湖南省	郴州市	郴州	chenzhou	桂阳县	桂阳	guiyang	25.75683	112.72844
+湖南省	郴州市	郴州	chenzhou	宜章县	宜章	yizhang	25.40359	112.94356
+湖南省	郴州市	郴州	chenzhou	永兴县	永兴	yongxing	26.13021	113.11087
+湖南省	郴州市	郴州	chenzhou	嘉禾县	嘉禾	jiahe	25.61879	112.37371
+湖南省	郴州市	郴州	chenzhou	临武县	临武	linwu	25.27945	112.55869
+湖南省	郴州市	郴州	chenzhou	汝城县	汝城	rucheng	25.53599	113.67987
+湖南省	郴州市	郴州	chenzhou	桂东县	桂东	guidong	26.08096	113.93968
+湖南省	郴州市	郴州	chenzhou	安仁县	安仁	anren	26.71200	113.26412
+湖南省	郴州市	郴州	chenzhou	资兴市	资兴	zixing	25.98036	113.23031
+湖南省	永州市	永州	yongzhou				26.42345	111.60824
+湖南省	永州市	永州	yongzhou	零陵区	零陵	lingling	26.22576	111.62456
+湖南省	永州市	永州	yongzhou	冷水滩区	冷水滩	lengshuitan	26.46492	111.58713
+湖南省	永州市	永州	yongzhou	东安县	东安	dongan	26.39551	111.31051
+湖南省	永州市	永州	yongzhou	双牌县	双牌	shuangpai	25.96518	111.65469
+湖南省	永州市	永州	yongzhou	道县	道县	daoxian	25.52937	111.59569
+湖南省	永州市	永州	yongzhou	江永县	江永	jiangyong	25.27720	111.33817
+湖南省	永州市	永州	yongzhou	宁远县	宁远	ningyuan	25.57388	111.94071
+湖南省	永州市	永州	yongzhou	蓝山县	蓝山	lanshan	25.37237	112.19045
+湖南省	永州市	永州	yongzhou	新田县	新田	xintian	25.90702	112.19798
+湖南省	永州市	永州	yongzhou	江华瑶族自治县	江华	jianghua	25.18828	111.57435
+湖南省	永州市	永州	yongzhou	祁阳市	祁阳	qiyang	26.58384	111.83490
+湖南省	怀化市	怀化	huaihua				27.57314	109.99692
+湖南省	怀化市	怀化	huaihua	鹤城区	鹤城	hecheng	27.58179	110.03530
+湖南省	怀化市	怀化	huaihua	中方县	中方	zhongfang	27.44403	109.94093
+湖南省	怀化市	怀化	huaihua	沅陵县	沅陵	yuanling	28.45527	110.38879
+湖南省	怀化市	怀化	huaihua	辰溪县	辰溪	chenxi	28.00952	110.17835
+湖南省	怀化市	怀化	huaihua	溆浦县	溆浦	xupu	27.91240	110.58978
+湖南省	怀化市	怀化	huaihua	会同县	会同	huitong	26.89061	109.73009
+湖南省	怀化市	怀化	huaihua	麻阳苗族自治县	麻阳	mayang	27.86108	109.81307
+湖南省	怀化市	怀化	huaihua	新晃侗族自治县	新晃	xinhuang	27.35534	109.17022
+湖南省	怀化市	怀化	huaihua	芷江侗族自治县	芷江	zhijiang	27.44683	109.68011
+湖南省	怀化市	怀化	huaihua	靖州苗族侗族自治县	靖州	jingzhou	26.57863	109.69170
+湖南省	怀化市	怀化	huaihua	通道侗族自治县	通道	tongdao	26.16134	109.77983
+湖南省	怀化市	怀化	huaihua	洪江市	洪江	hongjiang	27.21285	109.83192
+湖南省	娄底市	娄底	loudi				27.70317	111.98897
+湖南省	娄底市	娄底	loudi	娄星区	娄星	louxing	27.73352	111.99640
+湖南省	娄底市	娄底	loudi	双峰县	双峰	shuangfeng	27.46119	112.16867
+湖南省	娄底市	娄底	loudi	新化县	新化	xinhua	27.72864	111.32216
+湖南省	娄底市	娄底	loudi	冷水江市	冷水江	lengshuijiang	27.65919	111.45357
+湖南省	娄底市	娄底	loudi	涟源市	涟源	lianyuan	27.69723	111.65842
+湖南省	湘西土家族苗族自治州	湘西	xiangxi				28.21948	109.66874
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	吉首市	吉首	jishou	28.26539	109.69368
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	泸溪县	泸溪	luxi	28.21947	110.21486
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	凤凰县	凤凰	fenghuang	27.96098	109.57632
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	花垣县	花垣	huayuan	28.57516	109.47760
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	保靖县	保靖	baojing	28.70331	109.65582
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	古丈县	古丈	guzhang	28.62040	109.94612
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	永顺县	永顺	yongshun	28.98300	109.85251
+湖南省	湘西土家族苗族自治州	湘西	xiangxi	龙山县	龙山	longshan	29.46018	109.43905
+广东省	广州市	广州	guangzhou				23.13274	113.25917
+广东省	广州市	广州	guangzhou	荔湾区	荔湾	liwan	23.10979	113.21365
+广东省	广州市	广州	guangzhou	越秀区	越秀	yuexiu	23.13135	113.26174
+广东省	广州市	广州	guangzhou	海珠区	海珠	haizhu	23.08664	113.31202
+广东省	广州市	广州	guangzhou	天河区	天河	tianhe	23.12735	113.35611
+广东省	广州市	广州	guangzhou	白云区	白云	baiyun	23.15982	113.26787
+广东省	广州市	广州	guangzhou	黄埔区	黄埔	huangpu	23.18394	113.47522
+广东省	广州市	广州	guangzhou	番禺区	番禺	panyu	22.94015	113.37842
+广东省	广州市	广州	guangzhou	花都区	花都	huadu	23.40690	113.21476
+广东省	广州市	广州	guangzhou	南沙区	南沙	nansha	22.80431	113.51996
+广东省	广州市	广州	guangzhou	从化区	从化	conghua	23.55192	113.58121
+广东省	广州市	广州	guangzhou	增城区	增城	zengcheng	23.26413	113.80562
+广东省	韶关市	韶关	shaoguan				24.81404	113.59213
+广东省	韶关市	韶关	shaoguan	武江区	武江	wujiang	24.79596	113.58272
+广东省	韶关市	韶关	shaoguan	浈江区	浈江	zhenjiang	24.80796	113.60589
+广东省	韶关市	韶关	shaoguan	曲江区	曲江	qujiang	24.68590	113.59941
+广东省	韶关市	韶关	shaoguan	始兴县	始兴	shixing	24.95661	114.05672
+广东省	韶关市	韶关	shaoguan	仁化县	仁化	renhua	25.08860	113.74384
+广东省	韶关市	韶关	shaoguan	翁源县	翁源	wengyuan	24.35325	114.12477
+广东省	韶关市	韶关	shaoguan	乳源瑶族自治县	乳源	ruyuan	24.77873	113.27043
+广东省	韶关市	韶关	shaoguan	新丰县	新丰	xinfeng	24.06260	114.20164
+广东省	韶关市	韶关	shaoguan	乐昌市	乐昌	lechang	25.13261	113.34207
+广东省	韶关市	韶关	shaoguan	南雄市	南雄	nanxiong	25.12043	114.30682
+广东省	深圳市	深圳	shenzhen				22.54625	114.05283
+广东省	深圳市	深圳	shenzhen	罗湖区	罗湖	luohu	22.55101	114.12653
+广东省	深圳市	深圳	shenzhen	福田区	福田	futian	22.52366	114.05010
+广东省	深圳市	深圳	shenzhen	南山区	南山	nanshan	22.53623	113.92562
+广东省	深圳市	深圳	shenzhen	宝安区	宝安	baoan	22.55803	113.87894
+广东省	深圳市	深圳	shenzhen	龙岗区	龙岗	longgang	22.72372	114.24204
+广东省	深圳市	深圳	shenzhen	盐田区	盐田	yantian	22.55986	114.23190
+广东省	深圳市	深圳	shenzhen	龙华区	龙华	longhua	22.69946	114.03981
+广东省	深圳市	深圳	shenzhen	坪山区	坪山	pingshan	22.71149	114.34593
+广东省	深圳市	深圳	shenzhen	光明区	光明	guangming	22.74711	113.94244
+广东省	珠海市	珠海	zhuhai				22.27466	113.57184
+广东省	珠海市	珠海	zhuhai	香洲区	香洲	xiangzhou	22.26858	113.53825
+广东省	珠海市	珠海	zhuhai	斗门区	斗门	doumen	22.21193	113.29093
+广东省	珠海市	珠海	zhuhai	金湾区	金湾	jinwan	22.14937	113.35780
+广东省	汕头市	汕头	shantou				23.35682	116.67750
+广东省	汕头市	汕头	shantou	龙湖区	龙湖	longhu	23.37481	116.71193
+广东省	汕头市	汕头	shantou	金平区	金平	jinping	23.36834	116.69890
+广东省	汕头市	汕头	shantou	濠江区	濠江	haojiang	23.28922	116.72216
+广东省	汕头市	汕头	shantou	潮阳区	潮阳	chaoyang	23.26771	116.59736
+广东省	汕头市	汕头	shantou	潮南区	潮南	chaonan	23.24165	116.43443
+广东省	汕头市	汕头	shantou	澄海区	澄海	chenghai	23.46888	116.75136
+广东省	汕头市	汕头	shantou	南澳县	南澳	nanao	23.42417	117.01872
+广东省	佛山市	佛山	foshan				23.02390	113.11610
+广东省	佛山市	佛山	foshan	禅城区	禅城	chancheng	23.01203	113.11705
+广东省	佛山市	佛山	foshan	南海区	南海	nanhai	23.03144	113.13778
+广东省	佛山市	佛山	foshan	顺德区	顺德	shunde	22.80820	113.28786
+广东省	佛山市	佛山	foshan	三水区	三水	sanshui	23.15953	112.89223
+广东省	佛山市	佛山	foshan	高明区	高明	gaoming	22.90301	112.88755
+广东省	江门市	江门	jiangmen				22.58164	113.07610
+广东省	江门市	江门	jiangmen	蓬江区	蓬江	pengjiang	22.59798	113.07347
+广东省	江门市	江门	jiangmen	江海区	江海	jianghai	22.56399	113.10557
+广东省	江门市	江门	jiangmen	新会区	新会	xinhui	22.46131	113.02913
+广东省	江门市	江门	jiangmen	台山市	台山	taishan	22.25481	112.78869
+广东省	江门市	江门	jiangmen	开平市	开平	kaiping	22.38030	112.69304
+广东省	江门市	江门	jiangmen	鹤山市	鹤山	heshan	22.76886	112.95909
+广东省	江门市	江门	jiangmen	恩平市	恩平	enping	22.18652	112.29976
+广东省	湛江市	湛江	zhanjiang				21.27250	110.35305
+广东省	湛江市	湛江	zhanjiang	赤坎区	赤坎	chikan	21.26833	110.36109
+广东省	湛江市	湛江	zhanjiang	霞山区	霞山	xiashan	21.19481	110.39318
+广东省	湛江市	湛江	zhanjiang	坡头区	坡头	potou	21.24680	110.45069
+广东省	湛江市	湛江	zhanjiang	麻章区	麻章	mazhang	21.26681	110.32940
+广东省	湛江市	湛江	zhanjiang	遂溪县	遂溪	suixi	21.38091	110.24611
+广东省	湛江市	湛江	zhanjiang	徐闻县	徐闻	xuwen	20.32825	110.17159
+广东省	湛江市	湛江	zhanjiang	廉江市	廉江	lianjiang	21.61256	110.28175
+广东省	湛江市	湛江	zhanjiang	雷州市	雷州	leizhou	20.91691	110.09253
+广东省	湛江市	湛江	zhanjiang	吴川市	吴川	wuchuan	21.44332	110.77481
+广东省	茂名市	茂名	maoming				21.66551	110.92103
+广东省	茂名市	茂名	maoming	茂南区	茂南	maonan	21.64444	110.91407
+广东省	茂名市	茂名	maoming	电白区	电白	dianbai	21.51648	111.00858
+广东省	茂名市	茂名	maoming	高州市	高州	gaozhou	21.92250	110.84951
+广东省	茂名市	茂名	maoming	化州市	化州	huazhou	21.66725	110.63527
+广东省	茂名市	茂名	maoming	信宜市	信宜	xinyi	22.35792	110.94227
+广东省	肇庆市	肇庆	zhaoqing				23.05035	112.45998
+广东省	肇庆市	肇庆	zhaoqing	端州区	端州	duanzhou	23.05451	112.48037
+广东省	肇庆市	肇庆	zhaoqing	鼎湖区	鼎湖	dinghu	23.16189	112.56239
+广东省	肇庆市	肇庆	zhaoqing	高要区	高要	gaoyao	23.02734	112.45277
+广东省	肇庆市	肇庆	zhaoqing	广宁县	广宁	guangning	23.63725	112.43534
+广东省	肇庆市	肇庆	zhaoqing	怀集县	怀集	huaiji	23.92338	112.16155
+广东省	肇庆市	肇庆	zhaoqing	封开县	封开	fengkai	23.42656	111.50699
+广东省	肇庆市	肇庆	zhaoqing	德庆县	德庆	deqing	23.14774	111.78033
+广东省	肇庆市	肇庆	zhaoqing	四会市	四会	sihui	23.32962	112.72911
+广东省	惠州市	惠州	huizhou				23.11486	114.41061
+广东省	惠州市	惠州	huizhou	惠城区	惠城	huicheng	23.08717	114.37755
+广东省	惠州市	惠州	huizhou	惠阳区	惠阳	huiyang	22.79211	114.45123
+广东省	惠州市	惠州	huizhou	博罗县	博罗	boluo	23.17522	114.28474
+广东省	惠州市	惠州	huizhou	惠东县	惠东	huidong	22.98758	114.71546
+广东省	惠州市	惠州	huizhou	龙门县	龙门	longmen	23.73048	114.25000
+广东省	梅州市	梅州	meizhou				24.29146	116.11721
+广东省	梅州市	梅州	meizhou	梅江区	梅江	meijiang	24.31328	116.11185
+广东省	梅州市	梅州	meizhou	梅县区	梅县	meixian	24.26881	116.07655
+广东省	梅州市	梅州	meizhou	大埔县	大埔	dabu	24.34991	116.69027
+广东省	梅州市	梅州	meizhou	丰顺县	丰顺	fengshun	23.74187	116.17722
+广东省	梅州市	梅州	meizhou	五华县	五华	wuhua	23.93524	115.77100
+广东省	梅州市	梅州	meizhou	平远县	平远	pingyuan	24.56997	115.88668
+广东省	梅州市	梅州	meizhou	蕉岭县	蕉岭	jiaoling	24.66172	116.16672
+广东省	梅州市	梅州	meizhou	兴宁市	兴宁	xingning	24.14005	115.72636
+广东省	汕尾市	汕尾	shanwei				22.78984	115.37062
+广东省	汕尾市	汕尾	shanwei	城区	城区	chengqu	22.78186	115.36030
+广东省	汕尾市	汕尾	shanwei	海丰县	海丰	haifeng	22.96987	115.31812
+广东省	汕尾市	汕尾	shanwei	陆河县	陆河	luhe	23.30428	115.65536
+广东省	汕尾市	汕尾	shanwei	陆丰市	陆丰	lufeng	22.92163	115.64756
+广东省	河源市	河源	heyuan				23.74694	114.69552
+广东省	河源市	河源	heyuan	源城区	源城	yuancheng	23.73671	114.69861
+广东省	河源市	河源	heyuan	紫金县	紫金	zijin	23.63810	115.17893
+广东省	河源市	河源	heyuan	龙川县	龙川	longchuan	24.10333	115.25518
+广东省	河源市	河源	heyuan	连平县	连平	lianping	24.37234	114.48347
+广东省	河源市	河源	heyuan	和平县	和平	heping	24.47220	114.93101
+广东省	河源市	河源	heyuan	东源县	东源	dongyuan	23.79270	114.74185
+广东省	阳江市	阳江	yangjiang				21.85960	111.97837
+广东省	阳江市	阳江	yangjiang	江城区	江城	jiangcheng	21.86527	111.94987
+广东省	阳江市	阳江	yangjiang	阳东区	阳东	yangdong	21.87176	112.00046
+广东省	阳江市	阳江	yangjiang	阳西县	阳西	yangxi	21.75675	111.61276
+广东省	阳江市	阳江	yangjiang	阳春市	阳春	yangchun	22.17326	111.78644
+广东省	清远市	清远	qingyuan				23.68454	113.05063
+广东省	清远市	清远	qingyuan	清城区	清城	qingcheng	23.70035	113.05713
+广东省	清远市	清远	qingyuan	清新区	清新区	qingxinqu	23.73726	113.01239
+广东省	清远市	清远	qingyuan	佛冈县	佛冈	fogang	23.88219	113.52629
+广东省	清远市	清远	qingyuan	阳山县	阳山	yangshan	24.46827	112.63611
+广东省	清远市	清远	qingyuan	连山壮族瑶族自治县	连山	lianshan	24.57327	112.08824
+广东省	清远市	清远	qingyuan	连南瑶族自治县	连南	liannan	24.72883	112.28192
+广东省	清远市	清远	qingyuan	英德市	英德	yingde	24.20977	113.39623
+广东省	清远市	清远	qingyuan	连州市	连州	lianzhou	24.78360	112.37181
+广东省	东莞市	东莞	dongguan				23.02374	113.74669
+广东省	中山市	中山	zhongshan				22.51972	113.38704
+广东省	潮州市	潮州	chaozhou				23.66041	116.61754
+广东省	潮州市	潮州	chaozhou	湘桥区	湘桥	xiangqiao	23.67785	116.62397
+广东省	潮州市	潮州	chaozhou	潮安区	潮安	chaoan	23.46626	116.67252
+广东省	潮州市	潮州	chaozhou	饶平县	饶平	raoping	23.66587	116.99979
+广东省	揭阳市	揭阳	jieyang				23.55337	116.36803
+广东省	揭阳市	揭阳	jieyang	榕城区	榕城	rongcheng	23.52833	116.36245
+广东省	揭阳市	揭阳	jieyang	揭东区	揭东	jiedong	23.56963	116.40720
+广东省	揭阳市	揭阳	jieyang	揭西县	揭西	jiexi	23.43400	115.83717
+广东省	揭阳市	揭阳	jieyang	惠来县	惠来	huilai	23.03656	116.29050
+广东省	揭阳市	揭阳	jieyang	普宁市	普宁	puning	23.30023	116.16096
+广东省	云浮市	云浮	yunfu				22.91783	112.03922
+广东省	云浮市	云浮	yunfu	云城区	云城	yuncheng	22.93081	112.03864
+广东省	云浮市	云浮	yunfu	云安区	云安	yunan	23.07305	111.99775
+广东省	云浮市	云浮	yunfu	新兴县	新兴	xinxing	22.69875	112.22001
+广东省	云浮市	云浮	yunfu	郁南县	郁南	yunan	23.23730	111.53028
+广东省	云浮市	云浮	yunfu	罗定市	罗定	luoding	22.77134	111.56478
+广西壮族自治区	南宁市	南宁	nanning				22.82039	108.36234
+广西壮族自治区	南宁市	南宁	nanning	兴宁区	兴宁	xingning	22.85621	108.36400
+广西壮族自治区	南宁市	南宁	nanning	青秀区	青秀	qingxiu	22.78866	108.49128
+广西壮族自治区	南宁市	南宁	nanning	江南区	江南	jiangnan	22.78402	108.26929
+广西壮族自治区	南宁市	南宁	nanning	西乡塘区	西乡塘	xixiangtang	22.83663	108.30947
+广西壮族自治区	南宁市	南宁	nanning	良庆区	良庆	liangqing	22.75630	108.38980
+广西壮族自治区	南宁市	南宁	nanning	邕宁区	邕宁	yongning	22.76145	108.48349
+广西壮族自治区	南宁市	南宁	nanning	武鸣区	武鸣	wuming	23.16196	108.27093
+广西壮族自治区	南宁市	南宁	nanning	隆安县	隆安	longan	23.16912	107.69171
+广西壮族自治区	南宁市	南宁	nanning	马山县	马山	mashan	23.71101	108.17369
+广西壮族自治区	南宁市	南宁	nanning	上林县	上林	shanglin	23.43527	108.60134
+广西壮族自治区	南宁市	南宁	nanning	宾阳县	宾阳	binyang	23.22051	108.80637
+广西壮族自治区	南宁市	南宁	nanning	横州市	横州	hengzhou	22.68414	109.25820
+广西壮族自治区	柳州市	柳州	liuzhou				24.32914	109.42347
+广西壮族自治区	柳州市	柳州	liuzhou	城中区	城中	chengzhong	24.36967	109.42279
+广西壮族自治区	柳州市	柳州	liuzhou	鱼峰区	鱼峰	yufeng	24.32101	109.44821
+广西壮族自治区	柳州市	柳州	liuzhou	柳南区	柳南	liunan	24.33893	109.38092
+广西壮族自治区	柳州市	柳州	liuzhou	柳北区	柳北	liubei	24.36531	109.39740
+广西壮族自治区	柳州市	柳州	liuzhou	柳江区	柳江	liujiang	24.25841	109.32191
+广西壮族自治区	柳州市	柳州	liuzhou	柳城县	柳城	liucheng	24.65291	109.24022
+广西壮族自治区	柳州市	柳州	liuzhou	鹿寨县	鹿寨	luzhai	24.47580	109.74604
+广西壮族自治区	柳州市	柳州	liuzhou	融安县	融安	rongan	25.22724	109.39288
+广西壮族自治区	柳州市	柳州	liuzhou	融水苗族自治县	融水	rongshui	25.06951	109.25223
+广西壮族自治区	柳州市	柳州	liuzhou	三江侗族自治县	三江	sanjiang	25.78643	109.60333
+广西壮族自治区	桂林市	桂林	guilin				25.23839	110.17512
+广西壮族自治区	桂林市	桂林	guilin	秀峰区	秀峰	xiufeng	25.27682	110.25955
+广西壮族自治区	桂林市	桂林	guilin	叠彩区	叠彩	diecai	25.31699	110.29689
+广西壮族自治区	桂林市	桂林	guilin	象山区	象山	xiangshan	25.26444	110.27666
+广西壮族自治区	桂林市	桂林	guilin	七星区	七星	qixing	25.25589	110.31295
+广西壮族自治区	桂林市	桂林	guilin	雁山区	雁山	yanshan	25.10465	110.28205
+广西壮族自治区	桂林市	桂林	guilin	临桂区	临桂	lingui	25.24139	110.20785
+广西壮族自治区	桂林市	桂林	guilin	阳朔县	阳朔	yangshuo	24.78167	110.49169
+广西壮族自治区	桂林市	桂林	guilin	灵川县	灵川	lingchuan	25.39761	110.31519
+广西壮族自治区	桂林市	桂林	guilin	全州县	全州	quanzhou	25.95235	111.08179
+广西壮族自治区	桂林市	桂林	guilin	兴安县	兴安	xingan	25.61562	110.66739
+广西壮族自治区	桂林市	桂林	guilin	永福县	永福	yongfu	24.97735	109.98304
+广西壮族自治区	桂林市	桂林	guilin	灌阳县	灌阳	guanyang	25.49219	111.15549
+广西壮族自治区	桂林市	桂林	guilin	龙胜各族自治县	龙胜	longsheng	25.80106	110.00707
+广西壮族自治区	桂林市	桂林	guilin	资源县	资源	ziyuan	26.04580	110.64801
+广西壮族自治区	桂林市	桂林	guilin	平乐县	平乐	pingle	24.62589	110.62840
+广西壮族自治区	桂林市	桂林	guilin	恭城瑶族自治县	恭城	gongcheng	24.83456	110.82370
+广西壮族自治区	桂林市	桂林	guilin	荔浦市	荔浦	lipu	24.49115	110.39050
+广西壮族自治区	梧州市	梧州	wuzhou				23.47933	111.27392
+广西壮族自治区	梧州市	梧州	wuzhou	万秀区	万秀	wanxiu	23.47308	111.31288
+广西壮族自治区	梧州市	梧州	wuzhou	长洲区	长洲	changzhou	23.48888	111.26918
+广西壮族自治区	梧州市	梧州	wuzhou	龙圩区	龙圩	longxu	23.41748	111.24245
+广西壮族自治区	梧州市	梧州	wuzhou	苍梧县	苍梧	cangwu	23.87100	111.54212
+广西壮族自治区	梧州市	梧州	wuzhou	藤县	藤县	tengxian	23.37834	110.91002
+广西壮族自治区	梧州市	梧州	wuzhou	蒙山县	蒙山	mengshan	24.19644	110.52051
+广西壮族自治区	梧州市	梧州	wuzhou	岑溪市	岑溪	cenxi	22.92114	110.99016
+广西壮族自治区	北海市	北海	beihai				21.48369	109.11595
+广西壮族自治区	北海市	北海	beihai	海城区	海城	haicheng	21.47729	109.11296
+广西壮族自治区	北海市	北海	beihai	银海区	银海	yinhai	21.45213	109.13541
+广西壮族自治区	北海市	北海	beihai	铁山港区	铁山港	tieshangang	21.53227	109.41765
+广西壮族自治区	北海市	北海	beihai	合浦县	合浦	hepu	21.66389	109.20303
+广西壮族自治区	防城港市	防城港	fangchenggang				21.68923	108.35068
+广西壮族自治区	防城港市	防城港	fangchenggang	港口区	港口	gangkou	21.64587	108.37625
+广西壮族自治区	防城港市	防城港	fangchenggang	防城区	防城	fangcheng	21.77135	108.34999
+广西壮族自治区	防城港市	防城港	fangchenggang	上思县	上思	shangsi	22.15657	107.97974
+广西壮族自治区	防城港市	防城港	fangchenggang	东兴市	东兴	dongxing	21.55050	107.96800
+广西壮族自治区	钦州市	钦州	qinzhou				21.98379	108.65061
+广西壮族自治区	钦州市	钦州	qinzhou	钦南区	钦南	qinnan	21.94331	108.65367
+广西壮族自治区	钦州市	钦州	qinzhou	钦北区	钦北	qinbei	22.00533	108.63502
+广西壮族自治区	钦州市	钦州	qinzhou	灵山县	灵山	lingshan	22.41955	109.28643
+广西壮族自治区	钦州市	钦州	qinzhou	浦北县	浦北	pubei	22.27491	109.55205
+广西壮族自治区	贵港市	贵港	guigang				23.11472	109.59471
+广西壮族自治区	贵港市	贵港	guigang	港北区	港北	gangbei	23.11424	109.56802
+广西壮族自治区	贵港市	贵港	guigang	港南区	港南	gangnan	23.07873	109.59517
+广西壮族自治区	贵港市	贵港	guigang	覃塘区	覃塘	qintang	23.12998	109.44816
+广西壮族自治区	贵港市	贵港	guigang	平南县	平南	pingnan	23.54285	110.38782
+广西壮族自治区	贵港市	贵港	guigang	桂平市	桂平	guiping	23.39666	110.07470
+广西壮族自治区	玉林市	玉林	yulin				22.65680	110.17649
+广西壮族自治区	玉林市	玉林	yulin	玉州区	玉州	yuzhou	22.63122	110.14618
+广西壮族自治区	玉林市	玉林	yulin	福绵区	福绵	fumian	22.58806	110.05503
+广西壮族自治区	玉林市	玉林	yulin	容县	容县	rongxian	22.86140	110.55375
+广西壮族自治区	玉林市	玉林	yulin	陆川县	陆川	luchuan	22.32444	110.25974
+广西壮族自治区	玉林市	玉林	yulin	博白县	博白	bobai	22.27649	109.97158
+广西壮族自治区	玉林市	玉林	yulin	兴业县	兴业	xingye	22.73942	109.87101
+广西壮族自治区	玉林市	玉林	yulin	北流市	北流	beiliu	22.71115	110.34921
+广西壮族自治区	百色市	百色	baise				23.90598	106.61528
+广西壮族自治区	百色市	百色	baise	右江区	右江	youjiang	23.90371	106.61475
+广西壮族自治区	百色市	百色	baise	田阳区	田阳	tianyang	23.73848	106.91184
+广西壮族自治区	百色市	百色	baise	田东县	田东	tiandong	23.59918	107.12150
+广西壮族自治区	百色市	百色	baise	德保县	德保	debao	23.32693	106.61171
+广西壮族自治区	百色市	百色	baise	那坡县	那坡	napo	23.39076	105.82909
+广西壮族自治区	百色市	百色	baise	凌云县	凌云	lingyun	24.35050	106.55771
+广西壮族自治区	百色市	百色	baise	乐业县	乐业	leye	24.77990	106.55311
+广西壮族自治区	百色市	百色	baise	田林县	田林	tianlin	24.29751	106.22525
+广西壮族自治区	百色市	百色	baise	西林县	西林	xilin	24.51039	105.09417
+广西壮族自治区	百色市	百色	baise	隆林各族自治县	隆林	longlin	24.77349	105.34056
+广西壮族自治区	百色市	百色	baise	靖西市	靖西	jingxi	23.13692	106.41400
+广西壮族自治区	百色市	百色	baise	平果市	平果	pingguo	23.33266	107.58588
+广西壮族自治区	贺州市	贺州	hezhou				24.40721	111.56210
+广西壮族自治区	贺州市	贺州	hezhou	八步区	八步	babu	24.41483	111.54688
+广西壮族自治区	贺州市	贺州	hezhou	平桂区	平桂	pinggui	24.45590	111.47449
+广西壮族自治区	贺州市	贺州	hezhou	昭平县	昭平	zhaoping	24.17253	110.80647
+广西壮族自治区	贺州市	贺州	hezhou	钟山县	钟山	zhongshan	24.52890	111.29787
+广西壮族自治区	贺州市	贺州	hezhou	富川瑶族自治县	富川	fuchuan	24.81447	111.29079
+广西壮族自治区	河池市	河池	hechi				24.48831	108.63255
+广西壮族自治区	河池市	河池	hechi	金城江区	金城江	jinchengjiang	24.69562	108.08091
+广西壮族自治区	河池市	河池	hechi	宜州区	宜州	yizhou	24.50408	108.60749
+广西壮族自治区	河池市	河池	hechi	南丹县	南丹	nandan	24.97808	107.53653
+广西壮族自治区	河池市	河池	hechi	天峨县	天峨	tiane	25.00199	107.16815
+广西壮族自治区	河池市	河池	hechi	凤山县	凤山	fengshan	24.54974	107.03812
+广西壮族自治区	河池市	河池	hechi	东兰县	东兰	donglan	24.51346	107.36998
+广西壮族自治区	河池市	河池	hechi	罗城仫佬族自治县	罗城	luocheng	24.78061	108.90066
+广西壮族自治区	河池市	河池	hechi	环江毛南族自治县	环江	huanjiang	24.82885	108.25441
+广西壮族自治区	河池市	河池	hechi	巴马瑶族自治县	巴马	bama	24.14504	107.25464
+广西壮族自治区	河池市	河池	hechi	都安瑶族自治县	都安	duan	23.93525	108.10102
+广西壮族自治区	河池市	河池	hechi	大化瑶族自治县	大化	dahua	23.73838	107.99414
+广西壮族自治区	来宾市	来宾	laibin				23.75274	109.21694
+广西壮族自治区	来宾市	来宾	laibin	兴宾区	兴宾	xingbin	23.73021	109.17894
+广西壮族自治区	来宾市	来宾	laibin	忻城县	忻城	xincheng	24.06907	108.66176
+广西壮族自治区	来宾市	来宾	laibin	象州县	象州	xiangzhou	23.97661	109.70044
+广西壮族自治区	来宾市	来宾	laibin	武宣县	武宣	wuxuan	23.59719	109.65885
+广西壮族自治区	来宾市	来宾	laibin	金秀瑶族自治县	金秀	jinxiu	24.13323	110.18581
+广西壮族自治区	来宾市	来宾	laibin	合山市	合山	heshan	23.80988	108.88193
+广西壮族自治区	崇左市	崇左	chongzuo				22.37990	107.36083
+广西壮族自治区	崇左市	崇左	chongzuo	江州区	江州	jiangzhou	22.40887	107.34957
+广西壮族自治区	崇左市	崇左	chongzuo	扶绥县	扶绥	fusui	22.63863	107.90009
+广西壮族自治区	崇左市	崇左	chongzuo	宁明县	宁明	ningming	22.14291	107.07239
+广西壮族自治区	崇左市	崇左	chongzuo	龙州县	龙州	longzhou	22.34663	106.85047
+广西壮族自治区	崇左市	崇左	chongzuo	大新县	大新	daxin	22.83209	107.19667
+广西壮族自治区	崇左市	崇左	chongzuo	天等县	天等	tiandeng	23.08341	107.13947
+广西壮族自治区	崇左市	崇左	chongzuo	凭祥市	凭祥	pingxiang	22.09725	106.76311
+海南省	海口市	海口	haikou				20.04843	110.19586
+海南省	海口市	海口	haikou	秀英区	秀英	xiuying	20.00981	110.28928
+海南省	海口市	海口	haikou	龙华区	龙华	longhua	20.03290	110.32427
+海南省	海口市	海口	haikou	琼山区	琼山	qiongshan	19.98623	110.37986
+海南省	海口市	海口	haikou	美兰区	美兰	meilan	20.03098	110.36192
+海南省	三亚市	三亚	sanya				18.25456	109.50761
+海南省	三亚市	三亚	sanya	海棠区	海棠	haitang	18.38589	109.73152
+海南省	三亚市	三亚	sanya	吉阳区	吉阳	jiyang	18.28331	109.57428
+海南省	三亚市	三亚	sanya	天涯区	天涯	tianya	18.30052	109.44808
+海南省	三亚市	三亚	sanya	崖州区	崖州	yazhou	18.35917	109.16821
+海南省	三沙市	三沙	sansha				16.83264	112.33375
+海南省	三沙市	三沙	sansha	西沙区	西沙	xisha	16.83599	112.34204
+海南省	三沙市	三沙	sansha	南沙区	南沙	nansha	9.55053	112.89187
+海南省	儋州市	儋州	danzhou				19.52292	109.57680
+海南省	五指山市	五指山	wuzhishan				18.77661	109.51268
+海南省	琼海市	琼海	qionghai				19.26075	110.47016
+海南省	文昌市	文昌	wenchang				19.54607	110.79303
+海南省	万宁市	万宁	wanning				18.79526	110.38820
+海南省	东方市	东方	dongfang				19.09705	108.64822
+海南省	定安县	定安	dingan				19.68295	110.35360
+海南省	屯昌县	屯昌	tunchang				19.35322	110.09726
+海南省	澄迈县	澄迈	chengmai				19.74079	110.00326
+海南省	临高县	临高	lingao				19.91415	109.68635
+海南省	白沙黎族自治县	白沙	baisha				19.22321	109.43859
+海南省	昌江黎族自治县	昌江	changjiang				19.29973	109.05168
+海南省	乐东黎族自治县	乐东	ledong				18.75171	109.16928
+海南省	陵水黎族自治县	陵水	lingshui				18.50768	110.03329
+海南省	保亭黎族苗族自治县	保亭	baoting				18.64213	109.69616
+海南省	琼中黎族苗族自治县	琼中	qiongzhong				19.03510	109.83434
+重庆市	重庆市	重庆	chongqing				29.56552	106.54806
+重庆市	重庆市	重庆	chongqing	万州区	万州	wanzhou	30.80988	108.40400
+重庆市	重庆市	重庆	chongqing	涪陵区	涪陵	fuling	29.75513	107.24216
+重庆市	重庆市	重庆	chongqing	渝中区	渝中	yuzhong	29.55552	106.56526
+重庆市	重庆市	重庆	chongqing	大渡口区	大渡口	dadukou	29.48714	106.47839
+重庆市	重庆市	重庆	chongqing	沙坪坝区	沙坪坝	shapingba	29.54361	106.45297
+重庆市	重庆市	重庆	chongqing	九龙坡区	九龙坡	jiulongpo	29.50508	106.50669
+重庆市	重庆市	重庆	chongqing	南岸区	南岸	nanan	29.50397	106.64050
+重庆市	重庆市	重庆	chongqing	北碚区	北碚	beibei	29.80768	106.39156
+重庆市	重庆市	重庆	chongqing	綦江区	綦江	qijiang	29.03130	106.64747
+重庆市	重庆市	重庆	chongqing	大足区	大足	dazu	29.71026	105.71821
+重庆市	重庆市	重庆	chongqing	巴南区	巴南	banan	29.40523	106.53686
+重庆市	重庆市	重庆	chongqing	黔江区	黔江	qianjiang	29.53631	108.76630
+重庆市	重庆市	重庆	chongqing	长寿区	长寿	changshou	29.86039	107.07649
+重庆市	重庆市	重庆	chongqing	江津区	江津	jiangjin	29.32282	106.26068
+重庆市	重庆市	重庆	chongqing	合川区	合川	hechuan	29.97462	106.27237
+重庆市	重庆市	重庆	chongqing	永川区	永川	yongchuan	29.35937	105.92347
+重庆市	重庆市	重庆	chongqing	南川区	南川	nanchuan	29.16063	107.09471
+重庆市	重庆市	重庆	chongqing	璧山区	璧山	bishan	29.58012	106.20108
+重庆市	重庆市	重庆	chongqing	铜梁区	铜梁	tongliang	29.84777	106.05237
+重庆市	重庆市	重庆	chongqing	潼南区	潼南	tongnan	30.19385	105.83690
+重庆市	重庆市	重庆	chongqing	荣昌区	荣昌	rongchang	29.41986	105.60844
+重庆市	重庆市	重庆	chongqing	开州区	开州	kaizhou	31.16248	108.38875
+重庆市	重庆市	重庆	chongqing	梁平区	梁平	liangping	30.65677	107.76506
+重庆市	重庆市	重庆	chongqing	武隆区	武隆	wulong	29.32852	107.75553
+重庆市	重庆市	重庆	chongqing	两江新区	两江新区	liangjiangxinqu	29.64557	106.56231
+重庆市	重庆市	重庆	chongqing	城口县	城口	chengkou	31.94961	108.65998
+重庆市	重庆市	重庆	chongqing	丰都县	丰都	fengdu	29.86643	107.72660
+重庆市	重庆市	重庆	chongqing	垫江县	垫江	dianjiang	30.33008	107.32796
+重庆市	重庆市	重庆	chongqing	忠县	忠县	zhongxian	30.30234	108.03355
+重庆市	重庆市	重庆	chongqing	云阳县	云阳	yunyang	30.93305	108.69312
+重庆市	重庆市	重庆	chongqing	奉节县	奉节	fengjie	31.02063	109.39599
+重庆市	重庆市	重庆	chongqing	巫山县	巫山	wushan	31.07722	109.87425
+重庆市	重庆市	重庆	chongqing	巫溪县	巫溪	wuxi	31.40092	109.56529
+重庆市	重庆市	重庆	chongqing	石柱土家族自治县	石柱	shizhu	30.00151	108.10967
+重庆市	重庆市	重庆	chongqing	秀山土家族苗族自治县	秀山	xiushan	28.45161	109.00264
+重庆市	重庆市	重庆	chongqing	酉阳土家族苗族自治县	酉阳	youyang	28.84458	108.76293
+重庆市	重庆市	重庆	chongqing	彭水苗族土家族自治县	彭水	pengshui	29.29646	108.16113
+四川省	成都市	成都	chengdu				30.57542	104.06380
+四川省	成都市	成都	chengdu	锦江区	锦江	jinjiang	30.60115	104.11473
+四川省	成都市	成都	chengdu	青羊区	青羊	qingyang	30.67701	104.05992
+四川省	成都市	成都	chengdu	金牛区	金牛	jinniu	30.69379	104.04976
+四川省	成都市	成都	chengdu	武侯区	武侯	wuhou	30.64432	104.04080
+四川省	成都市	成都	chengdu	成华区	成华	chenghua	30.66236	104.09891
+四川省	成都市	成都	chengdu	龙泉驿区	龙泉驿	longquanyi	30.55942	104.27297
+四川省	成都市	成都	chengdu	青白江区	青白江	qingbaijiang	30.88107	104.24896
+四川省	成都市	成都	chengdu	新都区	新都	xindu	30.82594	104.15610
+四川省	成都市	成都	chengdu	温江区	温江	wenjiang	30.68467	103.85431
+四川省	成都市	成都	chengdu	双流区	双流	shuangliu	30.57768	103.92134
+四川省	成都市	成都	chengdu	郫都区	郫都	pidu	30.79781	103.89841
+四川省	成都市	成都	chengdu	新津区	新津	xinjin	30.41313	103.80871
+四川省	成都市	成都	chengdu	金堂县	金堂	jintang	30.86432	104.40920
+四川省	成都市	成都	chengdu	大邑县	大邑	dayi	30.57566	103.51012
+四川省	成都市	成都	chengdu	蒲江县	蒲江	pujiang	30.20026	103.50434
+四川省	成都市	成都	chengdu	都江堰市	都江堰	dujiangyan	30.99132	103.64512
+四川省	成都市	成都	chengdu	彭州市	彭州	pengzhou	30.99299	103.95553
+四川省	成都市	成都	chengdu	邛崃市	邛崃	qionglai	30.41285	103.46191
+四川省	成都市	成都	chengdu	崇州市	崇州	chongzhou	30.63288	103.67090
+四川省	成都市	成都	chengdu	简阳市	简阳	jianyang	30.41372	104.54525
+四川省	自贡市	自贡	zigong				29.34210	104.77661
+四川省	自贡市	自贡	zigong	自流井区	自流井	ziliujing	29.34015	104.77449
+四川省	自贡市	自贡	zigong	贡井区	贡井	gongjing	29.33665	104.70159
+四川省	自贡市	自贡	zigong	大安区	大安	daan	29.36655	104.77129
+四川省	自贡市	自贡	zigong	沿滩区	沿滩	yantan	29.27513	104.87120
+四川省	自贡市	自贡	zigong	荣县	荣县	rongxian	29.44807	104.41483
+四川省	自贡市	自贡	zigong	富顺县	富顺	fushun	29.18481	104.97235
+四川省	攀枝花市	攀枝花	panzhihua				26.56220	101.72753
+四川省	攀枝花市	攀枝花	panzhihua	东区	东区	dongqu	26.55007	101.70258
+四川省	攀枝花市	攀枝花	panzhihua	西区	西区	xiqu	26.60142	101.62913
+四川省	攀枝花市	攀枝花	panzhihua	仁和区	仁和	renhe	26.50133	101.73703
+四川省	攀枝花市	攀枝花	panzhihua	米易县	米易	miyi	26.89972	102.10938
+四川省	攀枝花市	攀枝花	panzhihua	盐边县	盐边	yanbian	26.68631	101.85261
+四川省	泸州市	泸州	luzhou				28.87401	105.43827
+四川省	泸州市	泸州	luzhou	江阳区	江阳	jiangyang	28.88182	105.43138
+四川省	泸州市	泸州	luzhou	纳溪区	纳溪	naxi	28.77598	105.36779
+四川省	泸州市	泸州	luzhou	龙马潭区	龙马潭	longmatan	28.91625	105.43415
+四川省	泸州市	泸州	luzhou	泸县	泸县	luxian	29.15439	105.37830
+四川省	泸州市	泸州	luzhou	合江县	合江	hejiang	28.81460	105.82749
+四川省	泸州市	泸州	luzhou	叙永县	叙永	xuyong	28.15892	105.44122
+四川省	泸州市	泸州	luzhou	古蔺县	古蔺	gulin	28.04225	105.80918
+四川省	德阳市	德阳	deyang				31.12959	104.39512
+四川省	德阳市	德阳	deyang	旌阳区	旌阳	jingyang	31.14547	104.41437
+四川省	德阳市	德阳	deyang	罗江区	罗江	luojiang	31.31965	104.50793
+四川省	德阳市	德阳	deyang	中江县	中江	zhongjiang	31.03573	104.67602
+四川省	德阳市	德阳	deyang	广汉市	广汉	guanghan	30.97966	104.27978
+四川省	德阳市	德阳	deyang	什邡市	什邡	shifang	31.12877	104.16485
+四川省	德阳市	德阳	deyang	绵竹市	绵竹	mianzhu	31.34147	104.21826
+四川省	绵阳市	绵阳	mianyang				31.46995	104.67652
+四川省	绵阳市	绵阳	mianyang	涪城区	涪城	fucheng	31.45739	104.75413
+四川省	绵阳市	绵阳	mianyang	游仙区	游仙	youxian	31.47598	104.76334
+四川省	绵阳市	绵阳	mianyang	安州区	安州	anzhou	31.53667	104.56512
+四川省	绵阳市	绵阳	mianyang	三台县	三台	santai	31.09797	105.09033
+四川省	绵阳市	绵阳	mianyang	盐亭县	盐亭	yanting	31.21045	105.38574
+四川省	绵阳市	绵阳	mianyang	梓潼县	梓潼	zitong	31.64471	105.16733
+四川省	绵阳市	绵阳	mianyang	北川羌族自治县	北川	beichuan	31.61928	104.46551
+四川省	绵阳市	绵阳	mianyang	平武县	平武	pingwu	32.41212	104.55301
+四川省	绵阳市	绵阳	mianyang	江油市	江油	jiangyou	31.78077	104.74285
+四川省	广元市	广元	guangyuan				32.43817	105.84029
+四川省	广元市	广元	guangyuan	利州区	利州	lizhou	32.43615	105.84160
+四川省	广元市	广元	guangyuan	昭化区	昭化	zhaohua	32.33558	105.95389
+四川省	广元市	广元	guangyuan	朝天区	朝天	chaotian	32.65375	105.87918
+四川省	广元市	广元	guangyuan	旺苍县	旺苍	wangcang	32.23132	106.28616
+四川省	广元市	广元	guangyuan	青川县	青川	qingchuan	32.57808	105.23506
+四川省	广元市	广元	guangyuan	剑阁县	剑阁	jiange	32.29103	105.52109
+四川省	广元市	广元	guangyuan	苍溪县	苍溪	cangxi	31.73405	105.93112
+四川省	遂宁市	遂宁	suining				30.53547	105.58919
+四川省	遂宁市	遂宁	suining	船山区	船山	chuanshan	30.52897	105.56494
+四川省	遂宁市	遂宁	suining	安居区	安居	anju	30.35761	105.45270
+四川省	遂宁市	遂宁	suining	蓬溪县	蓬溪	pengxi	30.76018	105.70385
+四川省	遂宁市	遂宁	suining	大英县	大英	daying	30.59706	105.23353
+四川省	遂宁市	遂宁	suining	射洪市	射洪	shehong	30.87336	105.38468
+四川省	内江市	内江	neijiang				29.58279	105.05478
+四川省	内江市	内江	neijiang	市中区	市中	shizhong	29.58966	105.06434
+四川省	内江市	内江	neijiang	东兴区	东兴	dongxing	29.59608	105.07284
+四川省	内江市	内江	neijiang	威远县	威远	weiyuan	29.53031	104.66655
+四川省	内江市	内江	neijiang	资中县	资中	zizhong	29.76624	104.84921
+四川省	内江市	内江	neijiang	隆昌市	隆昌	longchang	29.34222	105.28418
+四川省	乐山市	乐山	leshan				29.55503	103.76387
+四川省	乐山市	乐山	leshan	市中区	市中	shizhong	29.55812	103.75912
+四川省	乐山市	乐山	leshan	沙湾区	沙湾	shawan	29.41535	103.54813
+四川省	乐山市	乐山	leshan	五通桥区	五通桥	wutongqiao	29.40972	103.81589
+四川省	乐山市	乐山	leshan	金口河区	金口河	jinkouhe	29.24710	103.07656
+四川省	乐山市	乐山	leshan	犍为县	犍为	qianwei	29.21120	103.94716
+四川省	乐山市	乐山	leshan	井研县	井研	jingyan	29.65420	104.06721
+四川省	乐山市	乐山	leshan	夹江县	夹江	jiajiang	29.74102	103.56934
+四川省	乐山市	乐山	leshan	沐川县	沐川	muchuan	28.95972	103.90068
+四川省	乐山市	乐山	leshan	峨边彝族自治县	峨边	ebian	29.23336	103.26007
+四川省	乐山市	乐山	leshan	马边彝族自治县	马边	mabian	28.83888	103.54437
+四川省	乐山市	乐山	leshan	峨眉山市	峨眉山	emeishan	29.60387	103.48238
+四川省	南充市	南充	nanchong				30.83951	106.10654
+四川省	南充市	南充	nanchong	顺庆区	顺庆	shunqing	30.79967	106.08831
+四川省	南充市	南充	nanchong	高坪区	高坪	gaoping	30.78360	106.11492
+四川省	南充市	南充	nanchong	嘉陵区	嘉陵	jialing	30.76117	106.06809
+四川省	南充市	南充	nanchong	南部县	南部	nanbu	31.35037	106.03241
+四川省	南充市	南充	nanchong	营山县	营山	yingshan	31.07953	106.56173
+四川省	南充市	南充	nanchong	蓬安县	蓬安	pengan	31.03070	106.40804
+四川省	南充市	南充	nanchong	仪陇县	仪陇	yilong	31.27388	106.29915
+四川省	南充市	南充	nanchong	西充县	西充	xichong	30.99811	105.89733
+四川省	南充市	南充	nanchong	阆中市	阆中	langzhong	31.56052	106.00121
+四川省	眉山市	眉山	meishan				30.07993	103.84631
+四川省	眉山市	眉山	meishan	东坡区	东坡	dongpo	30.04474	103.82973
+四川省	眉山市	眉山	meishan	彭山区	彭山	pengshan	30.19613	103.87078
+四川省	眉山市	眉山	meishan	仁寿县	仁寿	renshou	29.99816	104.13144
+四川省	眉山市	眉山	meishan	洪雅县	洪雅	hongya	29.91837	103.36279
+四川省	眉山市	眉山	meishan	丹棱县	丹棱	danling	30.01712	103.51075
+四川省	眉山市	眉山	meishan	青神县	青神	qingshen	29.83412	103.84450
+四川省	宜宾市	宜宾	yibin				28.75578	104.64045
+四川省	宜宾市	宜宾	yibin	翠屏区	翠屏	cuiping	28.76999	104.61753
+四川省	宜宾市	宜宾	yibin	南溪区	南溪	nanxi	28.84967	104.96635
+四川省	宜宾市	宜宾	yibin	叙州区	叙州	xuzhou	28.69348	104.53090
+四川省	宜宾市	宜宾	yibin	江安县	江安	jiangan	28.72693	105.06378
+四川省	宜宾市	宜宾	yibin	长宁县	长宁	changning	28.58642	104.91801
+四川省	宜宾市	宜宾	yibin	高县	高县	gaoxian	28.43964	104.51537
+四川省	宜宾市	宜宾	yibin	珙县	珙县	gongxian	28.44298	104.70643
+四川省	宜宾市	宜宾	yibin	筠连县	筠连	junlian	28.17146	104.50878
+四川省	宜宾市	宜宾	yibin	兴文县	兴文	xingwen	28.30711	105.23301
+四川省	宜宾市	宜宾	yibin	屏山县	屏山	pingshan	28.83178	104.34366
+四川省	广安市	广安	guangan				30.45914	106.62886
+四川省	广安市	广安	guangan	广安区	广安区	guanganqu	30.47671	106.63783
+四川省	广安市	广安	guangan	前锋区	前锋	qianfeng	30.49884	106.88209
+四川省	广安市	广安	guangan	岳池县	岳池	yuechi	30.54109	106.43599
+四川省	广安市	广安	guangan	武胜县	武胜	wusheng	30.35210	106.29209
+四川省	广安市	广安	guangan	邻水县	邻水	linshui	30.33772	106.92626
+四川省	广安市	广安	guangan	华蓥市	华蓥	huaying	30.39308	106.77910
+四川省	达州市	达州	dazhou				31.21141	107.46311
+四川省	达州市	达州	dazhou	通川区	通川	tongchuan	31.21690	107.50050
+四川省	达州市	达州	dazhou	达川区	达川	dachuan	31.19884	107.50721
+四川省	达州市	达州	dazhou	宣汉县	宣汉	xuanhan	31.35603	107.72264
+四川省	达州市	达州	dazhou	开江县	开江	kaijiang	31.08540	107.86427
+四川省	达州市	达州	dazhou	大竹县	大竹	dazhu	30.73868	107.20025
+四川省	达州市	达州	dazhou	渠县	渠县	quxian	30.83904	106.96898
+四川省	达州市	达州	dazhou	万源市	万源	wanyuan	32.08382	108.02975
+四川省	雅安市	雅安	yaan				30.01259	103.03957
+四川省	雅安市	雅安	yaan	雨城区	雨城	yucheng	30.00833	103.03093
+四川省	雅安市	雅安	yaan	名山区	名山	mingshan	30.07235	103.10713
+四川省	雅安市	雅安	yaan	荥经县	荥经	yingjing	29.79609	102.84498
+四川省	雅安市	雅安	yaan	汉源县	汉源	hanyuan	29.34728	102.64899
+四川省	雅安市	雅安	yaan	石棉县	石棉	shimian	29.23376	102.35668
+四川省	雅安市	雅安	yaan	天全县	天全	tianquan	30.05999	102.77009
+四川省	雅安市	雅安	yaan	芦山县	芦山	lushan	30.14794	102.93204
+四川省	雅安市	雅安	yaan	宝兴县	宝兴	baoxing	30.25525	102.82322
+四川省	巴中市	巴中	bazhong				31.87004	106.74341
+四川省	巴中市	巴中	bazhong	巴州区	巴州	bazhou	31.85364	106.76472
+四川省	巴中市	巴中	bazhong	恩阳区	恩阳	enyang	31.79881	106.63078
+四川省	巴中市	巴中	bazhong	通江县	通江	tongjiang	31.91389	107.24053
+四川省	巴中市	巴中	bazhong	南江县	南江	nanjiang	32.34894	106.82457
+四川省	巴中市	巴中	bazhong	平昌县	平昌	pingchang	31.56240	107.09901
+四川省	资阳市	资阳	ziyang				30.13209	104.62487
+四川省	资阳市	资阳	ziyang	雁江区	雁江	yanjiang	30.11055	104.67428
+四川省	资阳市	资阳	ziyang	安岳县	安岳	anyue	30.10615	105.35194
+四川省	资阳市	资阳	ziyang	乐至县	乐至	lezhi	30.27804	105.01672
+四川省	阿坝藏族羌族自治州	阿坝	aba				31.90167	102.22286
+四川省	阿坝藏族羌族自治州	阿坝	aba	马尔康市	马尔康	maerkang	31.90802	102.20471
+四川省	阿坝藏族羌族自治州	阿坝	aba	汶川县	汶川	wenchuan	31.47927	103.58816
+四川省	阿坝藏族羌族自治州	阿坝	aba	理县	理县	lixian	31.43794	103.16116
+四川省	阿坝藏族羌族自治州	阿坝	aba	茂县	茂县	maoxian	31.68406	103.85116
+四川省	阿坝藏族羌族自治州	阿坝	aba	松潘县	松潘	songpan	32.65812	103.60220
+四川省	阿坝藏族羌族自治州	阿坝	aba	九寨沟县	九寨沟	jiuzhaigou	33.25388	104.24011
+四川省	阿坝藏族羌族自治州	阿坝	aba	金川县	金川	jinchuan	31.47833	102.06198
+四川省	阿坝藏族羌族自治州	阿坝	aba	小金县	小金	xiaojin	30.99809	102.36122
+四川省	阿坝藏族羌族自治州	阿坝	aba	黑水县	黑水	heishui	32.07160	102.98576
+四川省	阿坝藏族羌族自治州	阿坝	aba	壤塘县	壤塘	rangtang	32.26822	100.97704
+四川省	阿坝藏族羌族自治州	阿坝	aba	阿坝县	阿坝县	abaxian	32.90457	101.70478
+四川省	阿坝藏族羌族自治州	阿坝	aba	若尔盖县	若尔盖	ruoergai	33.58033	102.96557
+四川省	阿坝藏族羌族自治州	阿坝	aba	红原县	红原	hongyuan	32.79317	102.54287
+四川省	甘孜藏族自治州	甘孜	ganzi				30.05234	101.96079
+四川省	甘孜藏族自治州	甘孜	ganzi	康定市	康定	kangding	30.00138	101.95537
+四川省	甘孜藏族自治州	甘孜	ganzi	泸定县	泸定	luding	29.91681	102.23325
+四川省	甘孜藏族自治州	甘孜	ganzi	丹巴县	丹巴	danba	30.88130	101.88906
+四川省	甘孜藏族自治州	甘孜	ganzi	九龙县	九龙	jiulong	29.00350	101.50563
+四川省	甘孜藏族自治州	甘孜	ganzi	雅江县	雅江	yajiang	30.03419	101.01281
+四川省	甘孜藏族自治州	甘孜	ganzi	道孚县	道孚	daofu	30.98177	101.12335
+四川省	甘孜藏族自治州	甘孜	ganzi	炉霍县	炉霍	luhuo	31.39301	100.67476
+四川省	甘孜藏族自治州	甘孜	ganzi	甘孜县	甘孜县	ganzixian	31.62501	99.99046
+四川省	甘孜藏族自治州	甘孜	ganzi	新龙县	新龙	xinlong	30.94159	100.31026
+四川省	甘孜藏族自治州	甘孜	ganzi	德格县	德格	dege	31.80859	98.58064
+四川省	甘孜藏族自治州	甘孜	ganzi	白玉县	白玉	baiyu	31.21212	98.82349
+四川省	甘孜藏族自治州	甘孜	ganzi	石渠县	石渠	shiqu	32.98070	98.10229
+四川省	甘孜藏族自治州	甘孜	ganzi	色达县	色达	seda	32.27080	100.33162
+四川省	甘孜藏族自治州	甘孜	ganzi	理塘县	理塘	litang	29.99696	100.26793
+四川省	甘孜藏族自治州	甘孜	ganzi	巴塘县	巴塘	batang	30.00790	99.10949
+四川省	甘孜藏族自治州	甘孜	ganzi	乡城县	乡城	xiangcheng	28.93433	99.79698
+四川省	甘孜藏族自治州	甘孜	ganzi	稻城县	稻城	daocheng	29.04099	100.29614
+四川省	甘孜藏族自治州	甘孜	ganzi	得荣县	得荣	derong	28.71643	99.28537
+四川省	凉山彝族自治州	凉山	liangshan				27.88483	102.26622
+四川省	凉山彝族自治州	凉山	liangshan	西昌市	西昌	xichang	27.89785	102.26267
+四川省	凉山彝族自治州	凉山	liangshan	会理市	会理	huili	26.65860	102.24332
+四川省	凉山彝族自治州	凉山	liangshan	木里藏族自治县	木里	muli	27.93218	101.27861
+四川省	凉山彝族自治州	凉山	liangshan	盐源县	盐源	yanyuan	27.42603	101.50743
+四川省	凉山彝族自治州	凉山	liangshan	德昌县	德昌	dechang	27.40615	102.17407
+四川省	凉山彝族自治州	凉山	liangshan	会东县	会东	huidong	26.63847	102.57671
+四川省	凉山彝族自治州	凉山	liangshan	宁南县	宁南	ningnan	27.06491	102.75004
+四川省	凉山彝族自治州	凉山	liangshan	普格县	普格	puge	27.37994	102.53955
+四川省	凉山彝族自治州	凉山	liangshan	布拖县	布拖	butuo	27.71556	102.80762
+四川省	凉山彝族自治州	凉山	liangshan	金阳县	金阳	jinyang	27.70013	103.24688
+四川省	凉山彝族自治州	凉山	liangshan	昭觉县	昭觉	zhaojue	28.01887	102.83834
+四川省	凉山彝族自治州	凉山	liangshan	喜德县	喜德	xide	28.30972	102.41075
+四川省	凉山彝族自治州	凉山	liangshan	冕宁县	冕宁	mianning	28.55348	102.17499
+四川省	凉山彝族自治州	凉山	liangshan	越西县	越西	yuexi	28.64326	102.50597
+四川省	凉山彝族自治州	凉山	liangshan	甘洛县	甘洛	ganluo	28.96229	102.76983
+四川省	凉山彝族自治州	凉山	liangshan	美姑县	美姑	meigu	28.33189	103.13033
+四川省	凉山彝族自治州	凉山	liangshan	雷波县	雷波	leibo	28.26684	103.56979
+贵州省	贵阳市	贵阳	guiyang				26.65037	106.62464
+贵州省	贵阳市	贵阳	guiyang	南明区	南明	nanming	26.57158	106.71054
+贵州省	贵阳市	贵阳	guiyang	云岩区	云岩	yunyan	26.60812	106.72061
+贵州省	贵阳市	贵阳	guiyang	花溪区	花溪	huaxi	26.41338	106.66661
+贵州省	贵阳市	贵阳	guiyang	乌当区	乌当	wudang	26.63441	106.74687
+贵州省	贵阳市	贵阳	guiyang	白云区	白云	baiyun	26.68161	106.61952
+贵州省	贵阳市	贵阳	guiyang	观山湖区	观山湖	guanshanhu	26.61982	106.59545
+贵州省	贵阳市	贵阳	guiyang	开阳县	开阳	kaiyang	27.06137	106.96084
+贵州省	贵阳市	贵阳	guiyang	息烽县	息烽	xifeng	27.09391	106.73657
+贵州省	贵阳市	贵阳	guiyang	修文县	修文	xiuwen	26.83972	106.58842
+贵州省	贵阳市	贵阳	guiyang	清镇市	清镇	qingzhen	26.57639	106.46937
+贵州省	六盘水市	六盘水	liupanshui				26.59615	104.82782
+贵州省	六盘水市	六盘水	liupanshui	钟山区	钟山	zhongshan	26.57834	104.84120
+贵州省	六盘水市	六盘水	liupanshui	六枝特区	六枝特	liuzhite	26.21765	105.47380
+贵州省	六盘水市	六盘水	liupanshui	水城区	水城	shuicheng	26.55124	104.95522
+贵州省	六盘水市	六盘水	liupanshui	盘州市	盘州	panzhou	25.71284	104.46917
+贵州省	遵义市	遵义	zunyi				27.72521	107.02774
+贵州省	遵义市	遵义	zunyi	红花岗区	红花岗	honghuagang	27.64833	106.88982
+贵州省	遵义市	遵义	zunyi	汇川区	汇川	huichuan	27.75325	106.92990
+贵州省	遵义市	遵义	zunyi	播州区	播州	bozhou	27.53917	106.82525
+贵州省	遵义市	遵义	zunyi	桐梓县	桐梓	tongzi	28.13650	106.82079
+贵州省	遵义市	遵义	zunyi	绥阳县	绥阳	suiyang	27.94938	107.18704
+贵州省	遵义市	遵义	zunyi	正安县	正安	zhengan	28.55673	107.44995
+贵州省	遵义市	遵义	zunyi	道真仡佬族苗族自治县	道真	daozhen	28.86589	107.60888
+贵州省	遵义市	遵义	zunyi	务川仡佬族苗族自治县	务川	wuchuan	28.56645	107.89522
+贵州省	遵义市	遵义	zunyi	凤冈县	凤冈	fenggang	27.95784	107.71215
+贵州省	遵义市	遵义	zunyi	湄潭县	湄潭	meitan	27.75219	107.46105
+贵州省	遵义市	遵义	zunyi	余庆县	余庆	yuqing	27.21870	107.90200
+贵州省	遵义市	遵义	zunyi	习水县	习水	xishui	28.33630	106.19341
+贵州省	遵义市	遵义	zunyi	赤水市	赤水	chishui	28.59389	105.69400
+贵州省	遵义市	遵义	zunyi	仁怀市	仁怀	renhuai	27.79508	106.39741
+贵州省	安顺市	安顺	anshun				26.25664	105.94424
+贵州省	安顺市	安顺	anshun	西秀区	西秀	xixiu	26.24742	105.96268
+贵州省	安顺市	安顺	anshun	平坝区	平坝	pingba	26.40943	106.25218
+贵州省	安顺市	安顺	anshun	普定县	普定	puding	26.30530	105.73969
+贵州省	安顺市	安顺	anshun	镇宁布依族苗族自治县	镇宁	zhenning	26.06053	105.76709
+贵州省	安顺市	安顺	anshun	关岭布依族苗族自治县	关岭	guanling	25.95682	105.53511
+贵州省	安顺市	安顺	anshun	紫云苗族布依族自治县	紫云	ziyun	25.75393	106.08072
+贵州省	毕节市	毕节	bijie				27.28699	105.28832
+贵州省	毕节市	毕节	bijie	七星关区	七星关	qixingguan	27.30165	105.30195
+贵州省	毕节市	毕节	bijie	大方县	大方	dafang	27.14804	105.59873
+贵州省	毕节市	毕节	bijie	金沙县	金沙	jinsha	27.46194	106.21645
+贵州省	毕节市	毕节	bijie	织金县	织金	zhijin	26.66717	105.76676
+贵州省	毕节市	毕节	bijie	纳雍县	纳雍	nayong	26.78268	105.41109
+贵州省	毕节市	毕节	bijie	威宁彝族回族苗族自治县	威宁	weining	26.87738	104.25057
+贵州省	毕节市	毕节	bijie	赫章县	赫章	hezhang	27.12139	104.72547
+贵州省	毕节市	毕节	bijie	黔西市	黔西	qianxi	27.01206	106.02861
+贵州省	铜仁市	铜仁	tongren				27.73482	109.18494
+贵州省	铜仁市	铜仁	tongren	碧江区	碧江	bijiang	27.81859	109.25971
+贵州省	铜仁市	铜仁	tongren	万山区	万山	wanshan	27.67446	109.14905
+贵州省	铜仁市	铜仁	tongren	江口县	江口	jiangkou	27.70833	108.83983
+贵州省	铜仁市	铜仁	tongren	玉屏侗族自治县	玉屏	yuping	27.23937	108.90232
+贵州省	铜仁市	铜仁	tongren	石阡县	石阡	shiqian	27.51682	108.21948
+贵州省	铜仁市	铜仁	tongren	思南县	思南	sinan	27.94084	108.24960
+贵州省	铜仁市	铜仁	tongren	印江土家族苗族自治县	印江	yinjiang	27.99764	108.40524
+贵州省	铜仁市	铜仁	tongren	德江县	德江	dejiang	28.26726	108.11632
+贵州省	铜仁市	铜仁	tongren	沿河土家族自治县	沿河	yanhe	28.56742	108.49892
+贵州省	铜仁市	铜仁	tongren	松桃苗族自治县	松桃	songtao	28.15762	109.19828
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan				25.09084	104.90395
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	兴义市	兴义	xingyi	25.09507	104.89305
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	兴仁市	兴仁	xingren	25.43795	105.18305
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	普安县	普安	puan	25.78745	104.95069
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	晴隆县	晴隆	qinglong	25.83783	105.21588
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	贞丰县	贞丰	zhenfeng	25.38864	105.64654
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	望谟县	望谟	wangmo	25.17692	106.09117
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	册亨县	册亨	ceheng	24.98665	105.80823
+贵州省	黔西南布依族苗族自治州	黔西南	qianxinan	安龙县	安龙	anlong	25.10178	105.43930
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan				26.58731	107.97871
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	凯里市	凯里	kaili	26.56975	107.97729
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	黄平县	黄平	huangping	26.90892	107.91262
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	施秉县	施秉	shibing	27.03636	108.12016
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	三穗县	三穗	sansui	26.95690	108.67120
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	镇远县	镇远	zhenyuan	27.05228	108.42521
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	岑巩县	岑巩	cengong	27.17757	108.81168
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	天柱县	天柱	tianzhu	26.91296	109.20332
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	锦屏县	锦屏	jinping	26.67935	109.19631
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	剑河县	剑河	jianhe	26.73160	108.43721
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	台江县	台江	taijiang	26.67094	108.31705
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	黎平县	黎平	liping	26.21647	109.12126
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	榕江县	榕江	rongjiang	25.93510	108.51786
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	从江县	从江	congjiang	25.75786	108.90099
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	雷山县	雷山	leishan	26.38215	108.07387
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	麻江县	麻江	majiang	26.49494	107.58540
+贵州省	黔东南苗族侗族自治州	黔东南	qiandongnan	丹寨县	丹寨	danzhai	26.20193	107.78510
+贵州省	黔南布依族苗族自治州	黔南	qiannan				26.25657	107.51813
+贵州省	黔南布依族苗族自治州	黔南	qiannan	都匀市	都匀	duyun	26.26288	107.51444
+贵州省	黔南布依族苗族自治州	黔南	qiannan	福泉市	福泉	fuquan	26.69032	107.51616
+贵州省	黔南布依族苗族自治州	黔南	qiannan	荔波县	荔波	libo	25.40560	107.87660
+贵州省	黔南布依族苗族自治州	黔南	qiannan	贵定县	贵定	guiding	26.56069	107.22805
+贵州省	黔南布依族苗族自治州	黔南	qiannan	瓮安县	瓮安	wengan	27.08171	107.46693
+贵州省	黔南布依族苗族自治州	黔南	qiannan	独山县	独山	dushan	25.86868	107.55353
+贵州省	黔南布依族苗族自治州	黔南	qiannan	平塘县	平塘	pingtang	25.82541	107.31840
+贵州省	黔南布依族苗族自治州	黔南	qiannan	罗甸县	罗甸	luodian	25.42908	106.74796
+贵州省	黔南布依族苗族自治州	黔南	qiannan	长顺县	长顺	changshun	26.00625	106.43677
+贵州省	黔南布依族苗族自治州	黔南	qiannan	龙里县	龙里	longli	26.45709	106.97528
+贵州省	黔南布依族苗族自治州	黔南	qiannan	惠水县	惠水	huishui	26.13549	106.65340
+贵州省	黔南布依族苗族自治州	黔南	qiannan	三都水族自治县	三都	sandu	25.98693	107.86547
+云南省	昆明市	昆明	kunming				24.88456	102.83225
+云南省	昆明市	昆明	kunming	五华区	五华	wuhua	25.04662	102.70583
+云南省	昆明市	昆明	kunming	盘龙区	盘龙	panlong	25.11945	102.75015
+云南省	昆明市	昆明	kunming	官渡区	官渡	guandu	24.95324	102.74740
+云南省	昆明市	昆明	kunming	西山区	西山	xishan	25.04110	102.66310
+云南省	昆明市	昆明	kunming	东川区	东川	dongchuan	26.08624	103.18594
+云南省	昆明市	昆明	kunming	呈贡区	呈贡	chenggong	24.88878	102.82067
+云南省	昆明市	昆明	kunming	晋宁区	晋宁	jinning	24.67224	102.59411
+云南省	昆明市	昆明	kunming	富民县	富民	fumin	25.22485	102.49630
+云南省	昆明市	昆明	kunming	宜良县	宜良	yiliang	24.92264	103.13977
+云南省	昆明市	昆明	kunming	石林彝族自治县	石林	shilin	24.77471	103.28867
+云南省	昆明市	昆明	kunming	嵩明县	嵩明	songming	25.33009	103.04157
+云南省	昆明市	昆明	kunming	禄劝彝族苗族自治县	禄劝	luquan	25.55468	102.47049
+云南省	昆明市	昆明	kunming	寻甸回族彝族自治县	寻甸	xundian	25.56116	103.25472
+云南省	昆明市	昆明	kunming	安宁市	安宁	anning	24.92273	102.47718
+云南省	曲靖市	曲靖	qujing				25.49387	103.79426
+云南省	曲靖市	曲靖	qujing	麒麟区	麒麟	qilin	25.49949	103.80239
+云南省	曲靖市	曲靖	qujing	沾益区	沾益	zhanyi	25.60351	103.82012
+云南省	曲靖市	曲靖	qujing	马龙区	马龙	malong	25.43123	103.57665
+云南省	曲靖市	曲靖	qujing	陆良县	陆良	luliang	25.03235	103.66481
+云南省	曲靖市	曲靖	qujing	师宗县	师宗	shizong	24.82548	103.98320
+云南省	曲靖市	曲靖	qujing	罗平县	罗平	luoping	24.86831	104.29493
+云南省	曲靖市	曲靖	qujing	富源县	富源	fuyuan	25.67726	104.25291
+云南省	曲靖市	曲靖	qujing	会泽县	会泽	huize	26.42057	103.29522
+云南省	曲靖市	曲靖	qujing	宣威市	宣威	xuanwei	26.22216	104.10190
+云南省	玉溪市	玉溪	yuxi				24.34980	102.52537
+云南省	玉溪市	玉溪	yuxi	红塔区	红塔	hongta	24.34426	102.53885
+云南省	玉溪市	玉溪	yuxi	江川区	江川	jiangchuan	24.30236	102.74703
+云南省	玉溪市	玉溪	yuxi	通海县	通海	tonghai	24.11400	102.72410
+云南省	玉溪市	玉溪	yuxi	华宁县	华宁	huaning	24.19627	102.92753
+云南省	玉溪市	玉溪	yuxi	易门县	易门	yimen	24.67503	102.16040
+云南省	玉溪市	玉溪	yuxi	峨山彝族自治县	峨山	eshan	24.17159	102.40413
+云南省	玉溪市	玉溪	yuxi	新平彝族傣族自治县	新平	xinping	24.07330	101.98939
+云南省	玉溪市	玉溪	yuxi	元江哈尼族彝族傣族自治县	元江	yuanjiang	23.59876	101.99671
+云南省	玉溪市	玉溪	yuxi	澄江市	澄江	chengjiang	24.67870	102.90282
+云南省	保山市	保山	baoshan				25.11487	99.16057
+云南省	保山市	保山	baoshan	隆阳区	隆阳	longyang	25.12400	99.16472
+云南省	保山市	保山	baoshan	施甸县	施甸	shidian	24.72603	99.18831
+云南省	保山市	保山	baoshan	龙陵县	龙陵	longling	24.58978	98.68907
+云南省	保山市	保山	baoshan	昌宁县	昌宁	changning	24.83092	99.60426
+云南省	保山市	保山	baoshan	腾冲市	腾冲	tengchong	25.02324	98.48992
+云南省	昭通市	昭通	zhaotong				27.34161	103.71499
+云南省	昭通市	昭通	zhaotong	昭阳区	昭阳	zhaoyang	27.32348	103.70425
+云南省	昭通市	昭通	zhaotong	鲁甸县	鲁甸	ludian	27.19025	103.55608
+云南省	昭通市	昭通	zhaotong	巧家县	巧家	qiaojia	26.90059	102.93387
+云南省	昭通市	昭通	zhaotong	盐津县	盐津	yanjin	28.11192	104.23219
+云南省	昭通市	昭通	zhaotong	大关县	大关	daguan	27.75163	103.88920
+云南省	昭通市	昭通	zhaotong	永善县	永善	yongshan	28.23264	103.63561
+云南省	昭通市	昭通	zhaotong	绥江县	绥江	suijiang	28.59559	103.96689
+云南省	昭通市	昭通	zhaotong	镇雄县	镇雄	zhenxiong	27.44507	104.87094
+云南省	昭通市	昭通	zhaotong	彝良县	彝良	yiliang	27.62752	104.05364
+云南省	昭通市	昭通	zhaotong	威信县	威信	weixin	27.85012	105.04592
+云南省	昭通市	昭通	zhaotong	水富市	水富	shuifu	28.63312	104.41339
+云南省	丽江市	丽江	lijiang				26.85871	100.22480
+云南省	丽江市	丽江	lijiang	古城区	古城	gucheng	26.88001	100.22470
+云南省	丽江市	丽江	lijiang	玉龙纳西族自治县	玉龙	yulong	26.82505	100.23584
+云南省	丽江市	丽江	lijiang	永胜县	永胜	yongsheng	26.68778	100.74965
+云南省	丽江市	丽江	lijiang	华坪县	华坪	huaping	26.63315	101.26383
+云南省	丽江市	丽江	lijiang	宁蒗彝族自治县	宁蒗	ninglang	27.28579	100.84990
+云南省	普洱市	普洱	puer				22.82822	100.96484
+云南省	普洱市	普洱	puer	思茅区	思茅	simao	22.78975	100.97586
+云南省	普洱市	普洱	puer	宁洱哈尼族彝族自治县	宁洱	ninger	23.05149	101.04428
+云南省	普洱市	普洱	puer	墨江哈尼族自治县	墨江	mojiang	23.43464	101.69102
+云南省	普洱市	普洱	puer	景东彝族自治县	景东	jingdong	24.44981	100.83274
+云南省	普洱市	普洱	puer	景谷傣族彝族自治县	景谷	jinggu	23.49972	100.70170
+云南省	普洱市	普洱	puer	镇沅彝族哈尼族拉祜族自治县	镇沅	zhenyuan	24.00708	101.10714
+云南省	普洱市	普洱	puer	江城哈尼族彝族自治县	江城	jiangcheng	22.58896	101.86106
+云南省	普洱市	普洱	puer	孟连傣族拉祜族佤族自治县	孟连	menglian	22.33218	99.58344
+云南省	普洱市	普洱	puer	澜沧拉祜族自治县	澜沧	lancang	22.55893	99.93120
+云南省	普洱市	普洱	puer	西盟佤族自治县	西盟	ximeng	22.64737	99.58937
+云南省	临沧市	临沧	lincang				23.88676	100.08759
+云南省	临沧市	临沧	lincang	临翔区	临翔	linxiang	23.89790	100.08083
+云南省	临沧市	临沧	lincang	凤庆县	凤庆	fengqing	24.58373	99.92784
+云南省	临沧市	临沧	lincang	云县	云县	yunxian	24.44728	100.12906
+云南省	临沧市	临沧	lincang	永德县	永德	yongde	24.02130	99.25786
+云南省	临沧市	临沧	lincang	镇康县	镇康	zhenkang	23.76571	98.82499
+云南省	临沧市	临沧	lincang	双江拉祜族佤族布朗族傣族自治县	双江	shuangjiang	23.47551	99.82728
+云南省	临沧市	临沧	lincang	耿马傣族佤族自治县	耿马	gengma	23.54061	99.39600
+云南省	临沧市	临沧	lincang	沧源佤族自治县	沧源	cangyuan	23.14953	99.24508
+云南省	楚雄彝族自治州	楚雄	chuxiong				25.04871	101.52683
+云南省	楚雄彝族自治州	楚雄	chuxiong	楚雄市	楚雄市	chuxiongshi	25.03603	101.54482
+云南省	楚雄彝族自治州	楚雄	chuxiong	禄丰市	禄丰	lufeng	25.15383	102.07744
+云南省	楚雄彝族自治州	楚雄	chuxiong	双柏县	双柏	shuangbai	24.69195	101.64098
+云南省	楚雄彝族自治州	楚雄	chuxiong	牟定县	牟定	mouding	25.31601	101.54547
+云南省	楚雄彝族自治州	楚雄	chuxiong	南华县	南华	nanhua	25.20309	101.28171
+云南省	楚雄彝族自治州	楚雄	chuxiong	姚安县	姚安	yaoan	25.50728	101.24013
+云南省	楚雄彝族自治州	楚雄	chuxiong	大姚县	大姚	dayao	25.73254	101.33492
+云南省	楚雄彝族自治州	楚雄	chuxiong	永仁县	永仁	yongren	26.05293	101.66533
+云南省	楚雄彝族自治州	楚雄	chuxiong	元谋县	元谋	yuanmou	25.70774	101.87299
+云南省	楚雄彝族自治州	楚雄	chuxiong	武定县	武定	wuding	25.53354	102.40234
+云南省	红河哈尼族彝族自治州	红河	honghe				23.36564	103.37285
+云南省	红河哈尼族彝族自治州	红河	honghe	个旧市	个旧	gejiu	23.39248	103.15082
+云南省	红河哈尼族彝族自治州	红河	honghe	开远市	开远	kaiyuan	23.71721	103.26512
+云南省	红河哈尼族彝族自治州	红河	honghe	蒙自市	蒙自	mengzi	23.39863	103.36293
+云南省	红河哈尼族彝族自治州	红河	honghe	弥勒市	弥勒	mile	24.41454	103.41272
+云南省	红河哈尼族彝族自治州	红河	honghe	屏边苗族自治县	屏边	pingbian	22.98964	103.67360
+云南省	红河哈尼族彝族自治州	红河	honghe	建水县	建水	jianshui	23.63859	102.82479
+云南省	红河哈尼族彝族自治州	红河	honghe	石屏县	石屏	shiping	23.70839	102.49476
+云南省	红河哈尼族彝族自治州	红河	honghe	泸西县	泸西	luxi	24.53495	103.76413
+云南省	红河哈尼族彝族自治州	红河	honghe	元阳县	元阳	yuanyang	23.22250	102.83399
+云南省	红河哈尼族彝族自治州	红河	honghe	红河县	红河县	honghexian	23.37146	102.41902
+云南省	红河哈尼族彝族自治州	红河	honghe	金平苗族瑶族傣族自治县	金平	jinping	22.77278	103.22624
+云南省	红河哈尼族彝族自治州	红河	honghe	绿春县	绿春	lvchun	22.99629	102.39112
+云南省	红河哈尼族彝族自治州	红河	honghe	河口瑶族自治县	河口	hekou	22.53254	103.93745
+云南省	文山壮族苗族自治州	文山	wenshan				23.40363	104.21357
+云南省	文山壮族苗族自治州	文山	wenshan	文山市	文山市	wenshanshi	23.38950	104.23115
+云南省	文山壮族苗族自治州	文山	wenshan	砚山县	砚山	yanshan	23.60763	104.33466
+云南省	文山壮族苗族自治州	文山	wenshan	西畴县	西畴	xichou	23.44047	104.66955
+云南省	文山壮族苗族自治州	文山	wenshan	麻栗坡县	麻栗坡	malipo	23.12863	104.70040
+云南省	文山壮族苗族自治州	文山	wenshan	马关县	马关	maguan	23.01572	104.39219
+云南省	文山壮族苗族自治州	文山	wenshan	丘北县	丘北	qiubei	24.05334	104.16451
+云南省	文山壮族苗族自治州	文山	wenshan	广南县	广南	guangnan	24.04904	105.05213
+云南省	文山壮族苗族自治州	文山	wenshan	富宁县	富宁	funing	23.62790	105.62782
+云南省	西双版纳傣族自治州	西双版纳	xishuangbanna				22.01190	100.79588
+云南省	西双版纳傣族自治州	西双版纳	xishuangbanna	景洪市	景洪	jinghong	22.01466	100.79847
+云南省	西双版纳傣族自治州	西双版纳	xishuangbanna	勐海县	勐海	menghai	21.95999	100.45127
+云南省	西双版纳傣族自治州	西双版纳	xishuangbanna	勐腊县	勐腊	mengla	21.46200	101.56334
+云南省	大理白族自治州	大理	dali				25.60958	100.26651
+云南省	大理白族自治州	大理	dali	大理市	大理市	dalishi	25.68150	100.30047
+云南省	大理白族自治州	大理	dali	漾濞彝族自治县	漾濞	yangbi	25.67314	99.95712
+云南省	大理白族自治州	大理	dali	祥云县	祥云	xiangyun	25.48685	100.54897
+云南省	大理白族自治州	大理	dali	宾川县	宾川	binchuan	25.83384	100.58931
+云南省	大理白族自治州	大理	dali	弥渡县	弥渡	midu	25.34671	100.48989
+云南省	大理白族自治州	大理	dali	南涧彝族自治县	南涧	nanjian	25.03535	100.50925
+云南省	大理白族自治州	大理	dali	巍山彝族回族自治县	巍山	weishan	25.22997	100.30583
+云南省	大理白族自治州	大理	dali	永平县	永平	yongping	25.46724	99.53972
+云南省	大理白族自治州	大理	dali	云龙县	云龙	yunlong	25.88878	99.36988
+云南省	大理白族自治州	大理	dali	洱源县	洱源	eryuan	26.11684	99.96131
+云南省	大理白族自治州	大理	dali	剑川县	剑川	jianchuan	26.54063	99.90412
+云南省	大理白族自治州	大理	dali	鹤庆县	鹤庆	heqing	26.56360	100.17512
+云南省	德宏傣族景颇族自治州	德宏	dehong				24.43632	98.58547
+云南省	德宏傣族景颇族自治州	德宏	dehong	瑞丽市	瑞丽	ruili	24.02137	97.85525
+云南省	德宏傣族景颇族自治州	德宏	dehong	芒市	芒市	mangshi	24.43694	98.58794
+云南省	德宏傣族景颇族自治州	德宏	dehong	梁河县	梁河	lianghe	24.80725	98.29626
+云南省	德宏傣族景颇族自治州	德宏	dehong	盈江县	盈江	yingjiang	24.69449	97.94331
+云南省	德宏傣族景颇族自治州	德宏	dehong	陇川县	陇川	longchuan	24.18530	97.79305
+云南省	怒江傈僳族自治州	怒江	nujiang				25.82087	98.85621
+云南省	怒江傈僳族自治州	怒江	nujiang	泸水市	泸水	lushui	25.82590	98.85733
+云南省	怒江傈僳族自治州	怒江	nujiang	福贡县	福贡	fugong	26.90556	98.86873
+云南省	怒江傈僳族自治州	怒江	nujiang	贡山独龙族怒族自治县	贡山	gongshan	27.74440	98.66595
+云南省	怒江傈僳族自治州	怒江	nujiang	兰坪白族普米族自治县	兰坪	lanping	26.45699	99.41543
+云南省	迪庆藏族自治州	迪庆	diqing				27.82265	99.70102
+云南省	迪庆藏族自治州	迪庆	diqing	香格里拉市	香格里拉	xianggelila	27.84565	99.74244
+云南省	迪庆藏族自治州	迪庆	diqing	德钦县	德钦	deqin	28.46788	98.91740
+云南省	迪庆藏族自治州	迪庆	diqing	维西傈僳族自治县	维西	weixi	27.16725	99.29994
+西藏自治区	拉萨市	拉萨	lasa				29.65628	91.17045
+西藏自治区	拉萨市	拉萨	lasa	城关区	城关	chengguan	29.65754	91.13884
+西藏自治区	拉萨市	拉萨	lasa	堆龙德庆区	堆龙德庆区	duilongdeqingqu	29.64970	91.00151
+西藏自治区	拉萨市	拉萨	lasa	达孜区	达孜	dazi	29.67292	91.34800
+西藏自治区	拉萨市	拉萨	lasa	林周县	林周	linzhou	29.89640	91.26392
+西藏自治区	拉萨市	拉萨	lasa	当雄县	当雄	dangxiong	30.47577	91.09960
+西藏自治区	拉萨市	拉萨	lasa	尼木县	尼木	nimu	29.43488	90.16267
+西藏自治区	拉萨市	拉萨	lasa	曲水县	曲水	qushui	29.35730	90.74200
+西藏自治区	拉萨市	拉萨	lasa	墨竹工卡县	墨竹工卡	mozhugongka	29.85320	91.73789
+西藏自治区	日喀则市	日喀则	rikaze				29.27010	88.87839
+西藏自治区	日喀则市	日喀则	rikaze	桑珠孜区	桑珠孜	sangzhuzi	29.25101	88.89648
+西藏自治区	日喀则市	日喀则	rikaze	南木林县	南木林	nanmulin	29.68505	89.09676
+西藏自治区	日喀则市	日喀则	rikaze	江孜县	江孜	jiangzi	28.91539	89.60374
+西藏自治区	日喀则市	日喀则	rikaze	定日县	定日	dingri	28.66212	87.12357
+西藏自治区	日喀则市	日喀则	rikaze	萨迦县	萨迦	sajia	28.90298	88.01921
+西藏自治区	日喀则市	日喀则	rikaze	拉孜县	拉孜	lazi	29.08528	87.63460
+西藏自治区	日喀则市	日喀则	rikaze	昂仁县	昂仁	angren	29.30252	87.22530
+西藏自治区	日喀则市	日喀则	rikaze	谢通门县	谢通门	xietongmen	29.42846	88.25347
+西藏自治区	日喀则市	日喀则	rikaze	白朗县	白朗	bailang	29.11088	89.25973
+西藏自治区	日喀则市	日喀则	rikaze	仁布县	仁布	renbu	29.23415	89.84016
+西藏自治区	日喀则市	日喀则	rikaze	康马县	康马	kangma	28.55927	89.67969
+西藏自治区	日喀则市	日喀则	rikaze	定结县	定结	dingjie	28.36781	87.76340
+西藏自治区	日喀则市	日喀则	rikaze	仲巴县	仲巴	zhongba	29.76088	84.03543
+西藏自治区	日喀则市	日喀则	rikaze	亚东县	亚东	yadong	27.48983	88.90515
+西藏自治区	日喀则市	日喀则	rikaze	吉隆县	吉隆	jilong	28.85995	85.29583
+西藏自治区	日喀则市	日喀则	rikaze	聂拉木县	聂拉木	nielamu	28.15891	85.98018
+西藏自治区	日喀则市	日喀则	rikaze	萨嘎县	萨嘎	saga	29.33191	85.23070
+西藏自治区	日喀则市	日喀则	rikaze	岗巴县	岗巴	gangba	28.27487	88.51315
+西藏自治区	昌都市	昌都	changdu				31.14520	97.16988
+西藏自治区	昌都市	昌都	changdu	卡若区	卡若	karuo	31.11447	97.19553
+西藏自治区	昌都市	昌都	changdu	江达县	江达	jiangda	31.50144	98.21792
+西藏自治区	昌都市	昌都	changdu	贡觉县	贡觉	gongjue	30.86265	98.27058
+西藏自治区	昌都市	昌都	changdu	类乌齐县	类乌齐	leiwuqi	31.21396	96.59927
+西藏自治区	昌都市	昌都	changdu	丁青县	丁青	dingqing	31.41154	95.61914
+西藏自治区	昌都市	昌都	changdu	察雅县	察雅	chaya	30.65678	97.56847
+西藏自治区	昌都市	昌都	changdu	八宿县	八宿	basu	30.05617	96.91771
+西藏自治区	昌都市	昌都	changdu	左贡县	左贡	zuogong	29.67440	97.84089
+西藏自治区	昌都市	昌都	changdu	芒康县	芒康	mangkang	29.68292	98.59326
+西藏自治区	昌都市	昌都	changdu	洛隆县	洛隆	luolong	30.74473	95.82448
+西藏自治区	昌都市	昌都	changdu	边坝县	边坝	bianba	30.93625	94.70687
+西藏自治区	林芝市	林芝	linzhi				29.65144	94.36027
+西藏自治区	林芝市	林芝	linzhi	巴宜区	巴宜	bayi	29.63927	94.35993
+西藏自治区	林芝市	林芝	linzhi	工布江达县	工布江达	gongbujiangda	29.88811	93.24484
+西藏自治区	林芝市	林芝	linzhi	墨脱县	墨脱	motuo	29.32829	95.33101
+西藏自治区	林芝市	林芝	linzhi	波密县	波密	bomi	29.86255	95.76763
+西藏自治区	林芝市	林芝	linzhi	察隅县	察隅	chayu	28.66461	97.46637
+西藏自治区	林芝市	林芝	linzhi	朗县	朗县	langxian	29.04992	93.07121
+西藏自治区	林芝市	林芝	linzhi	米林市	米林	milin	29.21900	94.21199
+西藏自治区	山南市	山南	shannan				29.24080	91.77021
+西藏自治区	山南市	山南	shannan	乃东区	乃东	naidong	29.22799	91.76031
+西藏自治区	山南市	山南	shannan	扎囊县	扎囊	zhanang	29.24808	91.33578
+西藏自治区	山南市	山南	shannan	贡嘎县	贡嘎	gongga	29.29328	90.97716
+西藏自治区	山南市	山南	shannan	桑日县	桑日	sangri	29.26244	92.01657
+西藏自治区	山南市	山南	shannan	琼结县	琼结	qiongjie	29.02780	91.68313
+西藏自治区	山南市	山南	shannan	曲松县	曲松	qusong	29.06598	92.20269
+西藏自治区	山南市	山南	shannan	措美县	措美	cuomei	28.44162	91.43200
+西藏自治区	山南市	山南	shannan	洛扎县	洛扎	luozha	28.38956	90.85881
+西藏自治区	山南市	山南	shannan	加查县	加查	jiacha	29.14148	92.59677
+西藏自治区	山南市	山南	shannan	隆子县	隆子	longzi	28.41090	92.46071
+西藏自治区	山南市	山南	shannan	浪卡子县	浪卡子	langkazi	28.97004	90.39857
+西藏自治区	山南市	山南	shannan	错那市	错那	cuona	27.99482	91.95619
+西藏自治区	那曲市	那曲	naqu				31.48014	92.05023
+西藏自治区	那曲市	那曲	naqu	色尼区	色尼	seni	31.47188	92.05222
+西藏自治区	那曲市	那曲	naqu	嘉黎县	嘉黎	jiali	30.64427	93.23109
+西藏自治区	那曲市	那曲	naqu	比如县	比如	biru	31.48034	93.68008
+西藏自治区	那曲市	那曲	naqu	聂荣县	聂荣	nierong	32.11016	92.30229
+西藏自治区	那曲市	那曲	naqu	安多县	安多	anduo	32.26759	91.68072
+西藏自治区	那曲市	那曲	naqu	申扎县	申扎	shenzha	30.93314	88.70771
+西藏自治区	那曲市	那曲	naqu	索县	索县	suoxian	31.89045	93.78380
+西藏自治区	那曲市	那曲	naqu	班戈县	班戈	bange	31.39456	90.00794
+西藏自治区	那曲市	那曲	naqu	巴青县	巴青	baqing	31.92071	94.05210
+西藏自治区	那曲市	那曲	naqu	尼玛县	尼玛	nima	31.78715	87.23426
+西藏自治区	那曲市	那曲	naqu	双湖县	双湖	shuanghu	33.19063	88.83581
+西藏自治区	阿里地区	阿里	ali				32.50347	80.10357
+西藏自治区	阿里地区	阿里	ali	普兰县	普兰	pulan	30.29337	81.17461
+西藏自治区	阿里地区	阿里	ali	札达县	札达	zhada	31.48249	79.80510
+西藏自治区	阿里地区	阿里	ali	噶尔县	噶尔	gaer	32.49456	80.09437
+西藏自治区	阿里地区	阿里	ali	日土县	日土	ritu	33.38422	79.73145
+西藏自治区	阿里地区	阿里	ali	革吉县	革吉	geji	32.38975	81.14284
+西藏自治区	阿里地区	阿里	ali	改则县	改则	gaize	32.29963	84.05453
+西藏自治区	阿里地区	阿里	ali	措勤县	措勤	cuoqin	31.01839	85.15037
+陕西省	西安市	西安	xian				34.34477	108.93500
+陕西省	西安市	西安	xian	新城区	新城	xincheng	34.26816	108.95601
+陕西省	西安市	西安	xian	碑林区	碑林	beilin	34.25832	108.93604
+陕西省	西安市	西安	xian	莲湖区	莲湖	lianhu	34.26694	108.93951
+陕西省	西安市	西安	xian	灞桥区	灞桥	baqiao	34.27439	109.05958
+陕西省	西安市	西安	xian	未央区	未央	weiyang	34.29468	108.94201
+陕西省	西安市	西安	xian	雁塔区	雁塔	yanta	34.22411	108.94394
+陕西省	西安市	西安	xian	阎良区	阎良	yanliang	34.66339	109.22105
+陕西省	西安市	西安	xian	临潼区	临潼	lintong	34.36853	109.20919
+陕西省	西安市	西安	xian	长安区	长安	changan	34.16033	108.90237
+陕西省	西安市	西安	xian	高陵区	高陵	gaoling	34.53612	109.08310
+陕西省	西安市	西安	xian	鄠邑区	鄠邑	huyi	34.11039	108.60034
+陕西省	西安市	西安	xian	蓝田县	蓝田	lantian	34.15265	109.31832
+陕西省	西安市	西安	xian	周至县	周至	zhouzhi	34.16506	108.21754
+陕西省	铜川市	铜川	tongchuan				34.89823	108.94041
+陕西省	铜川市	铜川	tongchuan	王益区	王益	wangyi	35.06950	109.07042
+陕西省	铜川市	铜川	tongchuan	印台区	印台	yintai	35.11505	109.09461
+陕西省	铜川市	铜川	tongchuan	耀州区	耀州	yaozhou	34.91068	108.97527
+陕西省	铜川市	铜川	tongchuan	宜君县	宜君	yijun	35.39886	109.11179
+陕西省	宝鸡市	宝鸡	baoji				34.36428	107.23299
+陕西省	宝鸡市	宝鸡	baoji	渭滨区	渭滨	weibin	34.35636	107.15055
+陕西省	宝鸡市	宝鸡	baoji	金台区	金台	jintai	34.39846	107.22804
+陕西省	宝鸡市	宝鸡	baoji	陈仓区	陈仓	chencang	34.35200	107.36405
+陕西省	宝鸡市	宝鸡	baoji	凤翔区	凤翔	fengxiang	34.52330	107.39603
+陕西省	宝鸡市	宝鸡	baoji	岐山县	岐山	qishan	34.44528	107.61680
+陕西省	宝鸡市	宝鸡	baoji	扶风县	扶风	fufeng	34.37722	107.89562
+陕西省	宝鸡市	宝鸡	baoji	眉县	眉县	meixian	34.27623	107.74525
+陕西省	宝鸡市	宝鸡	baoji	陇县	陇县	longxian	34.89412	106.86014
+陕西省	宝鸡市	宝鸡	baoji	千阳县	千阳	qianyang	34.64343	107.12758
+陕西省	宝鸡市	宝鸡	baoji	麟游县	麟游	linyou	34.67911	107.78874
+陕西省	宝鸡市	宝鸡	baoji	凤县	凤县	fengxian	33.91241	106.51174
+陕西省	宝鸡市	宝鸡	baoji	太白县	太白	taibai	34.05976	107.31414
+陕西省	咸阳市	咸阳	xianyang				34.33134	108.70418
+陕西省	咸阳市	咸阳	xianyang	秦都区	秦都	qindu	34.33093	108.70169
+陕西省	咸阳市	咸阳	xianyang	杨陵区	杨陵	yangling	34.27335	108.07975
+陕西省	咸阳市	咸阳	xianyang	渭城区	渭城	weicheng	34.36342	108.73235
+陕西省	咸阳市	咸阳	xianyang	三原县	三原	sanyuan	34.61866	108.93608
+陕西省	咸阳市	咸阳	xianyang	泾阳县	泾阳	jingyang	34.52796	108.83837
+陕西省	咸阳市	咸阳	xianyang	乾县	乾县	qianxian	34.52956	108.23463
+陕西省	咸阳市	咸阳	xianyang	礼泉县	礼泉	liquan	34.48303	108.41981
+陕西省	咸阳市	咸阳	xianyang	永寿县	永寿	yongshou	34.69289	108.13730
+陕西省	咸阳市	咸阳	xianyang	长武县	长武	changwu	35.20693	107.79424
+陕西省	咸阳市	咸阳	xianyang	旬邑县	旬邑	xunyi	35.11241	108.32899
+陕西省	咸阳市	咸阳	xianyang	淳化县	淳化	chunhua	34.79982	108.57567
+陕西省	咸阳市	咸阳	xianyang	武功县	武功	wugong	34.26242	108.19555
+陕西省	咸阳市	咸阳	xianyang	兴平市	兴平	xingping	34.30059	108.48580
+陕西省	咸阳市	咸阳	xianyang	彬州市	彬州	binzhou	35.03633	108.07692
+陕西省	渭南市	渭南	weinan				34.52182	109.46568
+陕西省	渭南市	渭南	weinan	临渭区	临渭	linwei	34.50021	109.50489
+陕西省	渭南市	渭南	weinan	华州区	华州	huazhou	34.49832	109.77055
+陕西省	渭南市	渭南	weinan	潼关县	潼关	tongguan	34.54554	110.24086
+陕西省	渭南市	渭南	weinan	大荔县	大荔	dali	34.79826	109.93672
+陕西省	渭南市	渭南	weinan	合阳县	合阳	heyang	35.23828	110.14394
+陕西省	渭南市	渭南	weinan	澄城县	澄城	chengcheng	35.19103	109.92736
+陕西省	渭南市	渭南	weinan	蒲城县	蒲城	pucheng	34.95680	109.58124
+陕西省	渭南市	渭南	weinan	白水县	白水	baishui	35.17830	109.58546
+陕西省	渭南市	渭南	weinan	富平县	富平	fuping	34.75260	109.17476
+陕西省	渭南市	渭南	weinan	韩城市	韩城	hancheng	35.47732	110.43737
+陕西省	渭南市	渭南	weinan	华阴市	华阴	huayin	34.56761	110.08683
+陕西省	延安市	延安	yanan				36.64997	109.48927
+陕西省	延安市	延安	yanan	宝塔区	宝塔	baota	36.58502	109.48430
+陕西省	延安市	延安	yanan	安塞区	安塞	ansai	36.86424	109.32381
+陕西省	延安市	延安	yanan	延长县	延长	yanchang	36.57926	110.00701
+陕西省	延安市	延安	yanan	延川县	延川	yanchuan	36.87799	110.18797
+陕西省	延安市	延安	yanan	志丹县	志丹	zhidan	36.82204	108.76287
+陕西省	延安市	延安	yanan	吴起县	吴起	wuqi	36.92710	108.17149
+陕西省	延安市	延安	yanan	甘泉县	甘泉	ganquan	36.27658	109.34562
+陕西省	延安市	延安	yanan	富县	富县	fuxian	35.98807	109.37337
+陕西省	延安市	延安	yanan	洛川县	洛川	luochuan	35.76265	109.42702
+陕西省	延安市	延安	yanan	宜川县	宜川	yichuan	36.05018	110.16345
+陕西省	延安市	延安	yanan	黄龙县	黄龙	huanglong	35.58504	109.83509
+陕西省	延安市	延安	yanan	黄陵县	黄陵	huangling	35.57971	109.25776
+陕西省	延安市	延安	yanan	子长市	子长	zichang	37.14212	109.66994
+陕西省	汉中市	汉中	hanzhong				33.06827	107.01869
+陕西省	汉中市	汉中	hanzhong	汉台区	汉台	hantai	33.06940	107.02747
+陕西省	汉中市	汉中	hanzhong	南郑区	南郑	nanzheng	33.00220	106.93207
+陕西省	汉中市	汉中	hanzhong	城固县	城固	chenggu	33.15873	107.32903
+陕西省	汉中市	汉中	hanzhong	洋县	洋县	yangxian	33.22476	107.54110
+陕西省	汉中市	汉中	hanzhong	西乡县	西乡	xixiang	32.98528	107.76179
+陕西省	汉中市	汉中	hanzhong	勉县	勉县	mianxian	33.15563	106.66916
+陕西省	汉中市	汉中	hanzhong	宁强县	宁强	ningqiang	32.83216	106.25367
+陕西省	汉中市	汉中	hanzhong	略阳县	略阳	lueyang	33.32896	106.15245
+陕西省	汉中市	汉中	hanzhong	镇巴县	镇巴	zhenba	32.53911	107.89061
+陕西省	汉中市	汉中	hanzhong	留坝县	留坝	liuba	33.61946	106.91660
+陕西省	汉中市	汉中	hanzhong	佛坪县	佛坪	foping	33.52597	107.98593
+陕西省	榆林市	榆林	yulin				38.28525	109.72853
+陕西省	榆林市	榆林	yulin	榆阳区	榆阳	yuyang	38.27658	109.71498
+陕西省	榆林市	榆林	yulin	横山区	横山	hengshan	37.96188	109.28871
+陕西省	榆林市	榆林	yulin	府谷县	府谷	fugu	39.01484	111.01017
+陕西省	榆林市	榆林	yulin	靖边县	靖边	jingbian	37.59978	108.78915
+陕西省	榆林市	榆林	yulin	定边县	定边	dingbian	37.59459	107.59619
+陕西省	榆林市	榆林	yulin	绥德县	绥德	suide	37.50237	110.25769
+陕西省	榆林市	榆林	yulin	米脂县	米脂	mizhi	37.75443	110.17834
+陕西省	榆林市	榆林	yulin	佳县	佳县	jiaxian	38.01888	110.48563
+陕西省	榆林市	榆林	yulin	吴堡县	吴堡	wubu	37.45157	110.73396
+陕西省	榆林市	榆林	yulin	清涧县	清涧	qingjian	37.08833	110.11549
+陕西省	榆林市	榆林	yulin	子洲县	子洲	zizhou	37.60985	110.02949
+陕西省	榆林市	榆林	yulin	神木市	神木	shenmu	38.89893	110.46098
+陕西省	安康市	安康	ankang				32.68752	109.02417
+陕西省	安康市	安康	ankang	汉滨区	汉滨	hanbin	32.69752	109.02209
+陕西省	安康市	安康	ankang	汉阴县	汉阴	hanyin	32.89512	108.50427
+陕西省	安康市	安康	ankang	石泉县	石泉	shiquan	33.04000	108.24350
+陕西省	安康市	安康	ankang	宁陕县	宁陕	ningshan	33.31199	108.30966
+陕西省	安康市	安康	ankang	紫阳县	紫阳	ziyang	32.52251	108.52988
+陕西省	安康市	安康	ankang	岚皋县	岚皋	langao	32.30942	108.89761
+陕西省	安康市	安康	ankang	平利县	平利	pingli	32.39114	109.35681
+陕西省	安康市	安康	ankang	镇坪县	镇坪	zhenping	31.88588	109.52199
+陕西省	安康市	安康	ankang	白河县	白河	baihe	32.81090	110.10731
+陕西省	安康市	安康	ankang	旬阳市	旬阳	xunyang	32.83414	109.35664
+陕西省	商洛市	商洛	shangluo				33.87506	109.91369
+陕西省	商洛市	商洛	shangluo	商州区	商州	shangzhou	33.86466	109.93647
+陕西省	商洛市	商洛	shangluo	洛南县	洛南	luonan	34.09214	110.14316
+陕西省	商洛市	商洛	shangluo	丹凤县	丹凤	danfeng	33.69773	110.32226
+陕西省	商洛市	商洛	shangluo	商南县	商南	shangnan	33.53285	110.87643
+陕西省	商洛市	商洛	shangluo	山阳县	山阳	shanyang	33.53397	109.87735
+陕西省	商洛市	商洛	shangluo	镇安县	镇安	zhenan	33.42532	109.14776
+陕西省	商洛市	商洛	shangluo	柞水县	柞水	zhashui	33.68745	109.10889
+甘肃省	兰州市	兰州	lanzhou				36.06112	103.83182
+甘肃省	兰州市	兰州	lanzhou	城关区	城关	chengguan	36.05726	103.82289
+甘肃省	兰州市	兰州	lanzhou	七里河区	七里河	qilihe	36.06649	103.78376
+甘肃省	兰州市	兰州	lanzhou	西固区	西固	xigu	36.08884	103.62570
+甘肃省	兰州市	兰州	lanzhou	安宁区	安宁	anning	36.10473	103.71647
+甘肃省	兰州市	兰州	lanzhou	红古区	红古	honggu	36.34608	102.85755
+甘肃省	兰州市	兰州	lanzhou	永登县	永登	yongdeng	36.73642	103.25797
+甘肃省	兰州市	兰州	lanzhou	皋兰县	皋兰	gaolan	36.33273	103.94495
+甘肃省	兰州市	兰州	lanzhou	榆中县	榆中	yuzhong	35.84344	104.10973
+甘肃省	嘉峪关市	嘉峪关	jiayuguan				39.77242	98.28760
+甘肃省	金昌市	金昌	jinchang				38.52103	102.18598
+甘肃省	金昌市	金昌	jinchang	金川区	金川	jinchuan	38.51994	102.19192
+甘肃省	金昌市	金昌	jinchang	永昌县	永昌	yongchang	38.24322	101.98275
+甘肃省	白银市	白银	baiyin				36.54503	104.13605
+甘肃省	白银市	白银	baiyin	白银区	白银区	baiyinqu	36.53462	104.14676
+甘肃省	白银市	白银	baiyin	平川区	平川	pingchuan	36.72852	104.82221
+甘肃省	白银市	白银	baiyin	靖远县	靖远	jingyuan	36.57186	104.67333
+甘肃省	白银市	白银	baiyin	会宁县	会宁	huining	35.69342	105.04933
+甘肃省	白银市	白银	baiyin	景泰县	景泰	jingtai	37.18300	104.06029
+甘肃省	天水市	天水	tianshui				34.58283	105.72090
+甘肃省	天水市	天水	tianshui	秦州区	秦州	qinzhou	34.58251	105.72098
+甘肃省	天水市	天水	tianshui	麦积区	麦积	maiji	34.57263	105.88566
+甘肃省	天水市	天水	tianshui	清水县	清水	qingshui	34.75089	106.13305
+甘肃省	天水市	天水	tianshui	秦安县	秦安	qinan	34.86023	105.67197
+甘肃省	天水市	天水	tianshui	甘谷县	甘谷	gangu	34.74650	105.33698
+甘肃省	天水市	天水	tianshui	武山县	武山	wushan	34.72321	104.88830
+甘肃省	天水市	天水	tianshui	张家川回族自治县	张家川	zhangjiachuan	34.98952	106.20097
+甘肃省	武威市	武威	wuwei				37.92870	102.63611
+甘肃省	武威市	武威	wuwei	凉州区	凉州	liangzhou	37.92793	102.64024
+甘肃省	武威市	武威	wuwei	民勤县	民勤	minqin	38.62369	103.09117
+甘肃省	武威市	武威	wuwei	古浪县	古浪	gulang	37.47061	102.89573
+甘肃省	武威市	武威	wuwei	天祝藏族自治县	天祝	tianzhu	36.97163	103.14001
+甘肃省	张掖市	张掖	zhangye				38.92413	100.44815
+甘肃省	张掖市	张掖	zhangye	甘州区	甘州	ganzhou	38.94362	100.41357
+甘肃省	张掖市	张掖	zhangye	肃南裕固族自治县	肃南	sunan	38.83895	99.62652
+甘肃省	张掖市	张掖	zhangye	民乐县	民乐	minle	38.43005	100.81044
+甘肃省	张掖市	张掖	zhangye	临泽县	临泽	linze	39.15150	100.16268
+甘肃省	张掖市	张掖	zhangye	高台县	高台	gaotai	39.37763	99.81785
+甘肃省	张掖市	张掖	zhangye	山丹县	山丹	shandan	38.78398	101.08649
+甘肃省	平凉市	平凉	pingliang				35.54289	106.66070
+甘肃省	平凉市	平凉	pingliang	崆峒区	崆峒	kongtong	35.54289	106.67065
+甘肃省	平凉市	平凉	pingliang	泾川县	泾川	jingchuan	35.33335	107.36259
+甘肃省	平凉市	平凉	pingliang	灵台县	灵台	lingtai	35.07098	107.59123
+甘肃省	平凉市	平凉	pingliang	崇信县	崇信	chongxin	35.30613	107.02107
+甘肃省	平凉市	平凉	pingliang	庄浪县	庄浪	zhuanglang	35.20323	106.03200
+甘肃省	平凉市	平凉	pingliang	静宁县	静宁	jingning	35.52243	105.72816
+甘肃省	平凉市	平凉	pingliang	华亭市	华亭	huating	35.20851	106.62480
+甘肃省	酒泉市	酒泉	jiuquan				39.73259	98.49368
+甘肃省	酒泉市	酒泉	jiuquan	肃州区	肃州	suzhou	39.74432	98.50724
+甘肃省	酒泉市	酒泉	jiuquan	金塔县	金塔	jinta	39.98350	98.90084
+甘肃省	酒泉市	酒泉	jiuquan	瓜州县	瓜州	guazhou	40.51961	95.78123
+甘肃省	酒泉市	酒泉	jiuquan	肃北蒙古族自治县	肃北	subei	39.51165	94.87556
+甘肃省	酒泉市	酒泉	jiuquan	阿克塞哈萨克族自治县	阿克塞	akesai	39.63313	94.33882
+甘肃省	酒泉市	酒泉	jiuquan	玉门市	玉门	yumen	40.29141	97.04489
+甘肃省	酒泉市	酒泉	jiuquan	敦煌市	敦煌	dunhuang	40.14152	94.66097
+甘肃省	庆阳市	庆阳	qingyang				35.70986	107.63870
+甘肃省	庆阳市	庆阳	qingyang	西峰区	西峰	xifeng	35.73070	107.64581
+甘肃省	庆阳市	庆阳	qingyang	庆城县	庆城	qingcheng	36.01645	107.87701
+甘肃省	庆阳市	庆阳	qingyang	环县	环县	huanxian	36.56850	107.30381
+甘肃省	庆阳市	庆阳	qingyang	华池县	华池	huachi	36.46154	107.98486
+甘肃省	庆阳市	庆阳	qingyang	合水县	合水	heshui	35.83406	108.01695
+甘肃省	庆阳市	庆阳	qingyang	正宁县	正宁	zhengning	35.49238	108.35505
+甘肃省	庆阳市	庆阳	qingyang	宁县	宁县	ningxian	35.50979	107.90883
+甘肃省	庆阳市	庆阳	qingyang	镇原县	镇原	zhenyuan	35.67793	107.19606
+甘肃省	定西市	定西	dingxi				35.60849	104.58972
+甘肃省	定西市	定西	dingxi	安定区	安定	anding	35.58148	104.60801
+甘肃省	定西市	定西	dingxi	通渭县	通渭	tongwei	35.21198	105.23871
+甘肃省	定西市	定西	dingxi	陇西县	陇西	longxi	35.00496	104.63227
+甘肃省	定西市	定西	dingxi	渭源县	渭源	weiyuan	35.13777	104.21248
+甘肃省	定西市	定西	dingxi	临洮县	临洮	lintao	35.39566	103.85712
+甘肃省	定西市	定西	dingxi	漳县	漳县	zhangxian	34.84952	104.46891
+甘肃省	定西市	定西	dingxi	岷县	岷县	minxian	34.43967	104.03412
+甘肃省	陇南市	陇南	longnan				33.37208	104.95730
+甘肃省	陇南市	陇南	longnan	武都区	武都	wudu	33.40264	104.91899
+甘肃省	陇南市	陇南	longnan	成县	成县	chengxian	33.74219	105.72569
+甘肃省	陇南市	陇南	longnan	文县	文县	wenxian	32.94619	104.68080
+甘肃省	陇南市	陇南	longnan	宕昌县	宕昌	tanchang	34.04866	104.39056
+甘肃省	陇南市	陇南	longnan	康县	康县	kangxian	33.33120	105.60502
+甘肃省	陇南市	陇南	longnan	西和县	西和	xihe	34.01575	105.29513
+甘肃省	陇南市	陇南	longnan	礼县	礼县	lixian	34.19079	105.17508
+甘肃省	陇南市	陇南	longnan	徽县	徽县	huixian	33.77136	106.08295
+甘肃省	陇南市	陇南	longnan	两当县	两当	liangdang	33.91049	106.30086
+甘肃省	临夏回族自治州	临夏	linxia				35.60215	103.20814
+甘肃省	临夏回族自治州	临夏	linxia	临夏市	临夏市	linxiashi	35.60506	103.23999
+甘肃省	临夏回族自治州	临夏	linxia	临夏县	临夏县	linxiaxian	35.47909	103.03848
+甘肃省	临夏回族自治州	临夏	linxia	康乐县	康乐	kangle	35.37087	103.70608
+甘肃省	临夏回族自治州	临夏	linxia	永靖县	永靖	yongjing	35.95854	103.28355
+甘肃省	临夏回族自治州	临夏	linxia	广河县	广河	guanghe	35.48887	103.57337
+甘肃省	临夏回族自治州	临夏	linxia	和政县	和政	hezheng	35.42497	103.34854
+甘肃省	临夏回族自治州	临夏	linxia	东乡族自治县	东乡族自治县	dongxiangzuzizhixian	35.66458	103.38557
+甘肃省	临夏回族自治州	临夏	linxia	积石山保安族东乡族撒拉族自治县	积石山	jishishan	35.71820	102.87420
+甘肃省	甘南藏族自治州	甘南	gannan				34.98440	102.91001
+甘肃省	甘南藏族自治州	甘南	gannan	合作市	合作	hezuo	35.00135	102.90859
+甘肃省	甘南藏族自治州	甘南	gannan	临潭县	临潭	lintan	34.69412	103.35123
+甘肃省	甘南藏族自治州	甘南	gannan	卓尼县	卓尼	zhuoni	34.59083	103.50452
+甘肃省	甘南藏族自治州	甘南	gannan	舟曲县	舟曲	zhouqu	33.79534	104.24902
+甘肃省	甘南藏族自治州	甘南	gannan	迭部县	迭部	diebu	34.05747	103.21957
+甘肃省	甘南藏族自治州	甘南	gannan	玛曲县	玛曲	maqu	33.99961	102.07066
+甘肃省	甘南藏族自治州	甘南	gannan	碌曲县	碌曲	luqu	34.59240	102.48574
+甘肃省	甘南藏族自治州	甘南	gannan	夏河县	夏河	xiahe	35.20471	102.54670
+青海省	西宁市	西宁	xining				36.67606	101.75629
+青海省	西宁市	西宁	xining	城东区	城东	chengdong	36.59987	101.80183
+青海省	西宁市	西宁	xining	城中区	城中	chengzhong	36.54569	101.70344
+青海省	西宁市	西宁	xining	城西区	城西	chengxi	36.62835	101.76397
+青海省	西宁市	西宁	xining	城北区	城北	chengbei	36.65012	101.76436
+青海省	西宁市	西宁	xining	湟中区	湟中	huangzhong	36.50159	101.56992
+青海省	西宁市	西宁	xining	大通回族土族自治县	大通	datong	36.92681	101.68361
+青海省	西宁市	西宁	xining	湟源县	湟源	huangyuan	36.68246	101.25457
+青海省	海东市	海东	haidong				36.47339	102.40862
+青海省	海东市	海东	haidong	乐都区	乐都	ledu	36.48218	102.39959
+青海省	海东市	海东	haidong	平安区	平安	pingan	36.50010	102.10647
+青海省	海东市	海东	haidong	民和回族土族自治县	民和	minhe	36.32031	102.82895
+青海省	海东市	海东	haidong	互助土族自治县	互助	huzhu	36.84407	101.95676
+青海省	海东市	海东	haidong	化隆回族自治县	化隆	hualong	36.01144	102.02934
+青海省	海东市	海东	haidong	循化撒拉族自治县	循化	xunhua	35.85134	102.48714
+青海省	海北藏族自治州	海北	haibei				36.95466	100.89949
+青海省	海北藏族自治州	海北	haibei	门源回族自治县	门源	menyuan	37.38835	101.60974
+青海省	海北藏族自治州	海北	haibei	祁连县	祁连	qilian	38.17677	100.25174
+青海省	海北藏族自治州	海北	haibei	海晏县	海晏	haiyan	36.89659	100.99280
+青海省	海北藏族自治州	海北	haibei	刚察县	刚察	gangcha	37.32460	100.14405
+青海省	黄南藏族自治州	黄南	huangnan				35.51974	102.01352
+青海省	黄南藏族自治州	黄南	huangnan	同仁市	同仁	tongren	35.51618	102.01677
+青海省	黄南藏族自治州	黄南	huangnan	尖扎县	尖扎	jianzha	35.94343	102.03812
+青海省	黄南藏族自治州	黄南	huangnan	泽库县	泽库	zeku	35.03614	101.46454
+青海省	黄南藏族自治州	黄南	huangnan	河南蒙古族自治县	河南	henan	34.73619	101.61604
+青海省	海南藏族自治州	海南	hainan				36.29680	100.62137
+青海省	海南藏族自治州	海南	hainan	共和县	共和	gonghe	36.28456	100.61813
+青海省	海南藏族自治州	海南	hainan	同德县	同德	tongde	35.25518	100.57663
+青海省	海南藏族自治州	海南	hainan	贵德县	贵德	guide	36.03978	101.43189
+青海省	海南藏族自治州	海南	hainan	兴海县	兴海	xinghai	35.58958	99.98647
+青海省	海南藏族自治州	海南	hainan	贵南县	贵南	guinan	35.58768	100.74620
+青海省	果洛藏族自治州	果洛	guoluo				34.47366	100.24382
+青海省	果洛藏族自治州	果洛	guoluo	玛沁县	玛沁	maqin	34.47952	100.23753
+青海省	果洛藏族自治州	果洛	guoluo	班玛县	班玛	banma	32.93487	100.73571
+青海省	果洛藏族自治州	果洛	guoluo	甘德县	甘德	gande	33.97108	99.89982
+青海省	果洛藏族自治州	果洛	guoluo	达日县	达日	dari	33.74116	99.65073
+青海省	果洛藏族自治州	果洛	guoluo	久治县	久治	jiuzhi	33.43123	101.48093
+青海省	果洛藏族自治州	果洛	guoluo	玛多县	玛多	maduo	34.91673	98.20872
+青海省	玉树藏族自治州	玉树	yushu				33.00845	97.00586
+青海省	玉树藏族自治州	玉树	yushu	玉树市	玉树市	yushushi	32.99507	97.00874
+青海省	玉树藏族自治州	玉树	yushu	杂多县	杂多	zaduo	32.89540	95.29960
+青海省	玉树藏族自治州	玉树	yushu	称多县	称多	chengduo	33.37924	97.10882
+青海省	玉树藏族自治州	玉树	yushu	治多县	治多	zhiduo	33.84680	95.61818
+青海省	玉树藏族自治州	玉树	yushu	囊谦县	囊谦	nangqian	32.20557	96.48913
+青海省	玉树藏族自治州	玉树	yushu	曲麻莱县	曲麻莱	qumalai	34.13911	95.80465
+青海省	海西蒙古族藏族自治州	海西	haixi				37.34771	97.33126
+青海省	海西蒙古族藏族自治州	海西	haixi	格尔木市	格尔木	geermu	36.40774	94.92738
+青海省	海西蒙古族藏族自治州	海西	haixi	德令哈市	德令哈	delingha	37.36940	97.36074
+青海省	海西蒙古族藏族自治州	海西	haixi	茫崖市	茫崖	mangya	38.24755	90.85500
+青海省	海西蒙古族藏族自治州	海西	haixi	乌兰县	乌兰	wulan	36.94113	98.47926
+青海省	海西蒙古族藏族自治州	海西	haixi	都兰县	都兰	dulan	36.30218	98.09516
+青海省	海西蒙古族藏族自治州	海西	haixi	天峻县	天峻	tianjun	37.30083	99.02193
+青海省	海西蒙古族藏族自治州	海西	haixi	大柴旦行政委员会	大柴旦行政委员会	dachaidanxingzhengweiyuanhui	37.85318	95.35586
+宁夏回族自治区	银川市	银川	yinchuan				38.48732	106.22657
+宁夏回族自治区	银川市	银川	yinchuan	兴庆区	兴庆	xingqing	38.47350	106.28402
+宁夏回族自治区	银川市	银川	yinchuan	西夏区	西夏	xixia	38.50175	106.15668
+宁夏回族自治区	银川市	银川	yinchuan	金凤区	金凤	jinfeng	38.47382	106.23494
+宁夏回族自治区	银川市	银川	yinchuan	永宁县	永宁	yongning	38.27693	106.24899
+宁夏回族自治区	银川市	银川	yinchuan	贺兰县	贺兰	helan	38.57852	106.36044
+宁夏回族自治区	银川市	银川	yinchuan	灵武市	灵武	lingwu	38.10187	106.33545
+宁夏回族自治区	石嘴山市	石嘴山	shizuishan				38.98379	106.37809
+宁夏回族自治区	石嘴山市	石嘴山	shizuishan	大武口区	大武口	dawukou	39.01756	106.37462
+宁夏回族自治区	石嘴山市	石嘴山	shizuishan	惠农区	惠农	huinong	39.23848	106.77628
+宁夏回族自治区	石嘴山市	石嘴山	shizuishan	平罗县	平罗	pingluo	38.91335	106.51894
+宁夏回族自治区	吴忠市	吴忠	wuzhong				37.99721	106.19421
+宁夏回族自治区	吴忠市	吴忠	wuzhong	利通区	利通	litong	38.00248	106.23148
+宁夏回族自治区	吴忠市	吴忠	wuzhong	红寺堡区	红寺堡	hongsibu	37.42484	106.05771
+宁夏回族自治区	吴忠市	吴忠	wuzhong	盐池县	盐池	yanchi	37.78253	107.40188
+宁夏回族自治区	吴忠市	吴忠	wuzhong	同心县	同心	tongxin	36.95458	105.89145
+宁夏回族自治区	吴忠市	吴忠	wuzhong	青铜峡市	青铜峡	qingtongxia	38.02092	106.07453
+宁夏回族自治区	固原市	固原	guyuan				36.01646	106.23847
+宁夏回族自治区	固原市	固原	guyuan	原州区	原州	yuanzhou	36.00394	106.28361
+宁夏回族自治区	固原市	固原	guyuan	西吉县	西吉	xiji	35.96410	105.72515
+宁夏回族自治区	固原市	固原	guyuan	隆德县	隆德	longde	35.62606	106.10696
+宁夏回族自治区	固原市	固原	guyuan	泾源县	泾源	jingyuan	35.49819	106.32628
+宁夏回族自治区	固原市	固原	guyuan	彭阳县	彭阳	pengyang	35.86045	106.62800
+宁夏回族自治区	中卫市	中卫	zhongwei				37.49962	105.19300
+宁夏回族自治区	中卫市	中卫	zhongwei	沙坡头区	沙坡头	shapotou	37.51625	105.17008
+宁夏回族自治区	中卫市	中卫	zhongwei	中宁县	中宁	zhongning	37.49166	105.68068
+宁夏回族自治区	中卫市	中卫	zhongwei	海原县	海原	haiyuan	36.56536	105.63958
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi				43.82417	87.61398
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	天山区	天山	tianshan	43.79308	87.62912
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	沙依巴克区	沙依巴克区	shayibakequ	43.79978	87.59520
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	新市区	新市	xinshi	43.89186	87.58984
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	水磨沟区	水磨沟	shuimogou	43.83148	87.63920
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	头屯河区	头屯河	toutunhe	43.87453	87.42251
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	达坂城区	达坂城	dabancheng	43.36206	88.30822
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	米东区	米东	midong	43.97328	87.65220
+新疆维吾尔自治区	乌鲁木齐市	乌鲁木齐	wulumuqi	乌鲁木齐县	乌鲁木齐县	wulumuqixian	43.50740	87.46104
+新疆维吾尔自治区	克拉玛依市	克拉玛依	kelamayi				45.57691	84.88683
+新疆维吾尔自治区	克拉玛依市	克拉玛依	kelamayi	独山子区	独山子	dushanzi	44.32726	84.88462
+新疆维吾尔自治区	克拉玛依市	克拉玛依	kelamayi	克拉玛依区	克拉玛依区	kelamayiqu	45.60152	84.86543
+新疆维吾尔自治区	克拉玛依市	克拉玛依	kelamayi	白碱滩区	白碱滩	baijiantan	45.68427	85.11604
+新疆维吾尔自治区	克拉玛依市	克拉玛依	kelamayi	乌尔禾区	乌尔禾	wuerhe	46.09268	85.68477
+新疆维吾尔自治区	吐鲁番市	吐鲁番	tulufan				42.97124	89.24750
+新疆维吾尔自治区	吐鲁番市	吐鲁番	tulufan	高昌区	高昌	gaochang	42.94117	89.18303
+新疆维吾尔自治区	吐鲁番市	吐鲁番	tulufan	鄯善县	鄯善	shanshan	42.89907	90.24086
+新疆维吾尔自治区	吐鲁番市	吐鲁番	tulufan	托克逊县	托克逊	tuokexun	42.80130	88.64124
+新疆维吾尔自治区	哈密市	哈密	hami				42.81783	93.51345
+新疆维吾尔自治区	哈密市	哈密	hami	伊州区	伊州	yizhou	42.83376	93.42405
+新疆维吾尔自治区	哈密市	哈密	hami	巴里坤哈萨克自治县	巴里坤	balikun	43.59708	93.01501
+新疆维吾尔自治区	哈密市	哈密	hami	伊吾县	伊吾	yiwu	43.25333	94.69586
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji				44.00973	87.30589
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	昌吉市	昌吉市	changjishi	44.01321	87.26442
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	阜康市	阜康	fukang	44.16348	87.95100
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	呼图壁县	呼图壁	hutubi	44.17838	86.86903
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	玛纳斯县	玛纳斯	manasi	44.28349	86.20227
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	奇台县	奇台	qitai	44.02025	89.58850
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	吉木萨尔县	吉木萨尔	jimusaer	43.99900	89.17677
+新疆维吾尔自治区	昌吉回族自治州	昌吉	changji	木垒哈萨克自治县	木垒	mulei	43.83316	90.28400
+新疆维吾尔自治区	博尔塔拉蒙古自治州	博尔塔拉	boertala				44.90502	82.06309
+新疆维吾尔自治区	博尔塔拉蒙古自治州	博尔塔拉	boertala	博乐市	博乐	bole	44.85290	82.04819
+新疆维吾尔自治区	博尔塔拉蒙古自治州	博尔塔拉	boertala	阿拉山口市	阿拉山口	alashankou	45.17249	82.55179
+新疆维吾尔自治区	博尔塔拉蒙古自治州	博尔塔拉	boertala	精河县	精河	jinghe	44.59851	82.88787
+新疆维吾尔自治区	博尔塔拉蒙古自治州	博尔塔拉	boertala	温泉县	温泉	wenquan	44.96795	81.02202
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng				41.76261	86.14264
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	库尔勒市	库尔勒	kuerle	41.72444	86.17205
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	轮台县	轮台	luntai	41.77673	84.24891
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	尉犁县	尉犁	yuli	41.34263	86.25919
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	若羌县	若羌	ruoqiang	39.02222	88.16442
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	且末县	且末	qiemo	38.14579	85.52721
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	焉耆回族自治县	焉耆	yanqi	42.05833	86.57210
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	和静县	和静	hejing	42.32213	86.38138
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	和硕县	和硕	heshuo	42.28245	86.87527
+新疆维吾尔自治区	巴音郭楞蒙古自治州	巴音郭楞	bayinguoleng	博湖县	博湖	bohu	41.97955	86.62985
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu				41.16973	80.26290
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	阿克苏市	阿克苏市	akesushi	41.16657	80.26122
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	库车市	库车	kuche	41.71780	82.99556
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	温宿县	温宿	wensu	41.27250	80.22938
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	沙雅县	沙雅	shaya	41.22035	82.77890
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	新和县	新和	xinhe	41.55103	82.61775
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	拜城县	拜城	baicheng	41.79416	81.84850
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	乌什县	乌什	wushi	41.22170	79.21889
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	阿瓦提县	阿瓦提	awati	40.64290	80.37268
+新疆维吾尔自治区	阿克苏地区	阿克苏	akesu	柯坪县	柯坪	keping	40.50103	79.05165
+新疆维吾尔自治区	克孜勒苏柯尔克孜自治州	克孜勒苏	kezilesu				39.71582	76.16511
+新疆维吾尔自治区	克孜勒苏柯尔克孜自治州	克孜勒苏	kezilesu	阿图什市	阿图什	atushi	39.66724	76.08136
+新疆维吾尔自治区	克孜勒苏柯尔克孜自治州	克孜勒苏	kezilesu	阿克陶县	阿克陶	aketao	39.14761	75.95221
+新疆维吾尔自治区	克孜勒苏柯尔克孜自治州	克孜勒苏	kezilesu	阿合奇县	阿合奇	aheqi	40.93664	78.39964
+新疆维吾尔自治区	克孜勒苏柯尔克孜自治州	克孜勒苏	kezilesu	乌恰县	乌恰	wuqia	39.72021	75.25612
+新疆维吾尔自治区	喀什地区	喀什	kashi				39.46999	75.98767
+新疆维吾尔自治区	喀什地区	喀什	kashi	喀什市	喀什市	kashishi	39.46800	75.99098
+新疆维吾尔自治区	喀什地区	喀什	kashi	疏附县	疏附	shufu	39.37498	75.85998
+新疆维吾尔自治区	喀什地区	喀什	kashi	疏勒县	疏勒	shule	39.40082	76.04405
+新疆维吾尔自治区	喀什地区	喀什	kashi	英吉沙县	英吉沙	yingjisha	38.93030	76.17273
+新疆维吾尔自治区	喀什地区	喀什	kashi	泽普县	泽普	zepu	38.18478	77.25757
+新疆维吾尔自治区	喀什地区	喀什	kashi	莎车县	莎车	shache	38.39102	77.22037
+新疆维吾尔自治区	喀什地区	喀什	kashi	叶城县	叶城	yecheng	37.88288	77.41066
+新疆维吾尔自治区	喀什地区	喀什	kashi	麦盖提县	麦盖提	maigaiti	38.89917	77.60660
+新疆维吾尔自治区	喀什地区	喀什	kashi	岳普湖县	岳普湖	yuepuhu	39.21977	76.81859
+新疆维吾尔自治区	喀什地区	喀什	kashi	伽师县	伽师	jiashi	39.48792	76.72097
+新疆维吾尔自治区	喀什地区	喀什	kashi	巴楚县	巴楚	bachu	39.79899	78.54604
+新疆维吾尔自治区	喀什地区	喀什	kashi	塔什库尔干塔吉克自治县	塔什库尔干	tashikuergan	37.77217	75.22684
+新疆维吾尔自治区	和田地区	和田	hetian				37.11475	79.91973
+新疆维吾尔自治区	和田地区	和田	hetian	和田市	和田市	hetianshi	37.11260	79.91097
+新疆维吾尔自治区	和田地区	和田	hetian	和田县	和田县	hetianxian	37.24899	79.84601
+新疆维吾尔自治区	和田地区	和田	hetian	墨玉县	墨玉	moyu	37.27761	79.72626
+新疆维吾尔自治区	和田地区	和田	hetian	皮山县	皮山	pishan	37.57826	78.28327
+新疆维吾尔自治区	和田地区	和田	hetian	洛浦县	洛浦	luopu	37.06633	80.17773
+新疆维吾尔自治区	和田地区	和田	hetian	策勒县	策勒	cele	36.99812	80.79923
+新疆维吾尔自治区	和田地区	和田	hetian	于田县	于田	yutian	36.85747	81.67474
+新疆维吾尔自治区	和田地区	和田	hetian	民丰县	民丰	minfeng	37.06462	82.69330
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili				43.91586	81.32065
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	伊宁市	伊宁市	yiningshi	43.90684	81.27481
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	奎屯市	奎屯	kuitun	44.42566	84.90086
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	霍尔果斯市	霍尔果斯	huoerguosi	44.21725	80.41209
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	伊宁县	伊宁县	yiningxian	43.97606	81.52451
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	察布查尔锡伯自治县	察布查尔	chabuchaer	43.83938	81.14836
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	霍城县	霍城	huocheng	44.05544	80.87654
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	巩留县	巩留	gongliu	43.48174	82.22826
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	新源县	新源	xinyuan	43.43338	83.22983
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	昭苏县	昭苏	zhaosu	43.15578	81.12801
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	特克斯县	特克斯	tekesi	43.21716	81.83285
+新疆维吾尔自治区	伊犁哈萨克自治州	伊犁	yili	尼勒克县	尼勒克	nileke	43.79739	82.50898
+新疆维吾尔自治区	塔城地区	塔城	tacheng				46.74466	82.97717
+新疆维吾尔自治区	塔城地区	塔城	tacheng	塔城市	塔城市	tachengshi	46.75095	82.98374
+新疆维吾尔自治区	塔城地区	塔城	tacheng	乌苏市	乌苏	wusu	44.41775	84.71123
+新疆维吾尔自治区	塔城地区	塔城	tacheng	沙湾市	沙湾	shawan	44.32541	85.61698
+新疆维吾尔自治区	塔城地区	塔城	tacheng	额敏县	额敏	emin	46.52411	83.62526
+新疆维吾尔自治区	塔城地区	塔城	tacheng	托里县	托里	tuoli	45.94828	83.60337
+新疆维吾尔自治区	塔城地区	塔城	tacheng	裕民县	裕民	yumin	46.20037	82.97912
+新疆维吾尔自治区	塔城地区	塔城	tacheng	和布克赛尔蒙古自治县	和布克赛尔	hebukesaier	46.79238	85.72549
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai				47.84362	88.13789
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	阿勒泰市	阿勒泰市	aletaishi	47.82598	88.12846
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	布尔津县	布尔津	buerjin	47.70091	86.87237
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	富蕴县	富蕴	fuyun	46.99305	89.52267
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	福海县	福海	fuhai	47.11080	87.48335
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	哈巴河县	哈巴河	habahe	48.05964	86.41563
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	青河县	青河	qinghe	46.67741	90.37289
+新疆维吾尔自治区	阿勒泰地区	阿勒泰	aletai	吉木乃县	吉木乃	jimunai	47.44214	85.87151
+新疆维吾尔自治区	石河子市	石河子	shihezi				44.30414	86.07756
+新疆维吾尔自治区	阿拉尔市	阿拉尔	alaer				40.54664	81.27775
+新疆维吾尔自治区	图木舒克市	图木舒克	tumushuke				39.86722	79.07256
+新疆维吾尔自治区	五家渠市	五家渠	wujiaqu				44.16543	87.53990
+新疆维吾尔自治区	北屯市	北屯	beitun				47.32567	87.83131
+新疆维吾尔自治区	铁门关市	铁门关	tiemenguan				41.86175	85.66780
+新疆维吾尔自治区	双河市	双河	shuanghe				44.83953	82.35048
+新疆维吾尔自治区	可克达拉市	可克达拉	kekedala				43.93926	80.99154
+新疆维吾尔自治区	昆玉市	昆玉	kunyu				37.21548	79.26800
+新疆维吾尔自治区	胡杨河市	胡杨河	huyanghe				44.69206	84.82511
+新疆维吾尔自治区	新星市	新星	xinxing				42.79549	93.74669
+新疆维吾尔自治区	白杨市	白杨	baiyang				46.72738	82.89399
+香港特别行政区	香港特别行政区	香港	xianggang				22.27835	114.17071
+澳门特别行政区	澳门特别行政区	澳门	aomen				22.18693	113.54308

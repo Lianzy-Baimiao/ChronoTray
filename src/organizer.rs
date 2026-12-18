@@ -61,7 +61,7 @@ impl Repeat {
         }
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: u64,
     pub kind: Kind,
@@ -204,7 +204,7 @@ impl Timer {
         )
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FocusSettings {
     pub work: u32,
     pub short_break: u32,

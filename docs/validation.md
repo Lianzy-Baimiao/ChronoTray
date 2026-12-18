@@ -1,12 +1,6 @@
 # 设计阶段验证记录
 
-日期：2026-11-06。范围为配置导出工具和交互原型，不包括任何原生任务栏接管能力。
-
-## 配置导出
-
-在本机执行 `tools/Export-WindhawkProfile.ps1`，成功生成 `local/windhawk-profile.json` 并用 PowerShell 重新解析。
-
-核对结果：schemaVersion 为 1、Windows build 为 26300.9711、包含准确的两个模块 ID、时钟首行为 `%date%  %time%`、托盘模式为 `all`。
+日期：2026-11-06。
 
 ## 交互原型
 

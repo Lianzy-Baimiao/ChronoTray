@@ -44,7 +44,7 @@ impl State {
         self.message = if nearby {
             "正在获取当地位置…"
         } else {
-            "正在搜索城市…"
+            "正在搜索位置…"
         }
         .into();
         Ok(pending)
@@ -107,10 +107,7 @@ impl App {
                     0,
                     wide(&place.label()).as_ptr() as isize,
                 );
-                if self.draft.weather.latitude == place.latitude
-                    && self.draft.weather.longitude == place.longitude
-                    && self.draft.weather.city == place.name
-                {
+                if place.matches(&self.draft.weather) {
                     selected = index + 1;
                 }
             }
@@ -121,7 +118,7 @@ impl App {
             set_text(
                 self.field(MESSAGE),
                 if self.location.message.is_empty() {
-                    "Open-Meteo / GeoNames · 公网 IP 定位可能受代理或 VPN 影响。"
+                    "可搜索区县，例如“深圳南山”。获取当地使用公网 IP。"
                 } else {
                     &self.location.message
                 },
@@ -152,7 +149,7 @@ impl App {
             let window = self.hwnd as usize;
             thread::spawn(move || {
                 let result = if nearby {
-                    location::nearby(&client).map(|place| vec![place])
+                    location::nearby_choices(&client)
                 } else {
                     location::search(&client, &pending.query)
                 };
@@ -183,19 +180,26 @@ impl App {
                 self.sync_location_controls();
                 return;
             }
+            let show_choices = result
+                .as_ref()
+                .is_ok_and(|places| !places.is_empty() && (!pending.nearby || places.len() > 1));
             match result {
                 Ok(places) => {
                     self.location.results = places;
                     if self.location.results.is_empty() {
-                        self.location.message =
-                            "没有找到匹配城市，试试城市名或拼音；原位置已保留。".into();
+                        self.location.message = "未找到匹配位置，请试试区县名或拼音。".into();
                     } else if pending.nearby {
-                        self.adopt_location(0);
+                        // A city-only IP response should not replace a district already selected there.
+                        let selected = self
+                            .location
+                            .results
+                            .iter()
+                            .position(|place| place.matches(&self.draft.weather));
+                        self.adopt_location(selected.unwrap_or(0));
                     } else {
-                        self.location.message = format!(
-                            "找到 {} 个结果，请展开上方列表选择省市相符的位置。\r\nOpen-Meteo / GeoNames · 选择后点击“保存设置”生效。",
-                            self.location.results.len()
-                        );
+                        let source = self.location.results[0].source;
+                        self.location.message =
+                            format!("{} · {}", source, tr("请展开上方列表，选择城市或区县。"));
                     }
                 }
                 Err(error) => {
@@ -203,6 +207,16 @@ impl App {
                 }
             }
             self.sync_location_controls();
+            if show_choices
+                && self.page == 3
+                && GetForegroundWindow() == self.hwnd
+                && IsIconic(self.hwnd) == 0
+                && GetCapture().is_null()
+            {
+                let combo = self.field(CHOICE);
+                SetFocus(combo);
+                SendMessageW(combo, CB_SHOWDROPDOWN, 1, 0);
+            }
         }
     }
     pub(super) unsafe fn choose_location(&mut self) {
@@ -222,15 +236,14 @@ impl App {
             unsafe {
                 self.sync_draft_actions(false);
             }
-            self.location.message = if place.source == "Open-Meteo / GeoNames" {
-                "位置已更新，经纬度已自动填写。\r\nOpen-Meteo / GeoNames · 点击“保存设置”生效。"
-                    .into()
-            } else {
-                format!(
-                    "{} 获取到近似位置，点击“保存设置”生效。\r\nIP 定位可能受代理影响；不准确时请搜索城市校正。",
-                    place.source
-                )
+            let hint = match place.source {
+                "Open-Meteo / GeoNames" | "AreaCity" => "已选择位置，保存后更新天气。",
+                _ if self.location.results.len() > 1 => {
+                    "IP 近似位置，可能受代理影响。展开列表可选区县。"
+                }
+                _ => "IP 近似位置，可能受代理影响。可搜索区县校正。",
             };
+            self.location.message = format!("{} · {}", place.source, tr(hint));
         }
     }
 }

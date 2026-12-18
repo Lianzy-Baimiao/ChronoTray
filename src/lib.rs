@@ -1,5 +1,6 @@
 pub mod almanac;
 pub mod clock;
+pub mod cloud;
 pub mod compatibility;
 pub mod config;
 pub mod event_log;
@@ -8,7 +9,6 @@ pub mod holidays;
 pub mod http;
 pub mod i18n;
 pub mod location;
-pub mod migration;
 pub mod monitors;
 pub mod organizer;
 pub mod pe;

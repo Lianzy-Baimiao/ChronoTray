@@ -2,13 +2,12 @@ use super::*;
 use config::{ProxyConfig, ProxyMode, ProxyProtocol};
 use http::JsonHttp;
 
-pub(super) const PAGE: usize = 12;
+pub(super) const PAGE: usize = 4;
 pub(super) const MODE: u16 = 660;
 pub(super) const PROTOCOL: u16 = 661;
 pub(super) const HOST: u16 = 662;
 pub(super) const PORT: u16 = 663;
 pub(super) const TEST: u16 = 664;
-const MODE_NOTE: u16 = 665;
 const TEST_RESULT: u16 = 666;
 
 #[derive(Default)]
@@ -20,10 +19,9 @@ pub(super) struct State {
 }
 
 impl App {
-    pub(super) unsafe fn proxy_settings(&mut self, c: &Config, width: i32) {
+    pub(super) unsafe fn proxy_settings(&mut self, c: &Config, x: i32, total: i32, y: i32) {
         unsafe {
-            let (x, total) = settings::content_column(width, 720);
-            self.section("连接方式", x, 106, total - 480);
+            self.section("网络代理", x, y + 5, total - 396);
             self.combo(
                 &["跟随系统代理", "直接连接", "手动代理"],
                 match c.proxy.mode {
@@ -32,19 +30,16 @@ impl App {
                     ProxyMode::Manual => 2,
                 },
                 MODE,
-                x + total - 460,
-                100,
-                282,
+                x + total - 374,
+                y,
+                212,
             );
-            let note = self.control("STATIC", "", MODE_NOTE, SS_LEFT as u32, x, 166, total, 44);
-            SetPropW(note, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
-            self.divider(x, 226, total);
             for (id, label, x, w) in [
                 (667, "代理协议", x, 150),
                 (668, "服务器地址", x + 166, total - 322),
                 (669, "代理端口", x + total - 140, 140),
             ] {
-                self.control("STATIC", label, id, SS_LEFT as u32, x, 258, w, 22);
+                self.control("STATIC", label, id, SS_LEFT as u32, x, y + 50, w, 22);
             }
             self.combo(
                 &["HTTP", "HTTPS", "SOCKS5"],
@@ -55,7 +50,7 @@ impl App {
                 },
                 PROTOCOL,
                 x,
-                288,
+                y + 76,
                 150,
             );
             self.control(
@@ -64,7 +59,7 @@ impl App {
                 HOST,
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
                 x + 166,
-                288,
+                y + 76,
                 total - 322,
                 30,
             );
@@ -74,20 +69,20 @@ impl App {
                 PORT,
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
                 x + total - 140,
-                288,
+                y + 76,
                 140,
                 30,
             );
-            self.button("测试连接", TEST, x + total - 160, 100, 160);
+            self.button("测试连接", TEST, x + total - 150, y, 150);
             self.control(
                 "STATIC",
                 "",
                 TEST_RESULT,
                 SS_LEFT as u32,
                 x,
-                368,
+                y + 118,
                 total,
-                128,
+                48,
             );
             self.sync_proxy_controls();
         }
@@ -142,22 +137,34 @@ impl App {
                     "测试连接"
                 },
             );
-            set_text(
-                self.field(MODE_NOTE),
-                match mode {
-                    1 => "不使用代理，直接访问网络。",
-                    2 => "使用下方的手动代理。SOCKS5 由代理服务器解析域名。",
-                    _ => "使用 Windows 系统代理；代理环境变量优先。",
-                },
-            );
-            set_text(
-                self.field(TEST_RESULT),
-                if self.proxy_test.message.is_empty() {
-                    ""
+            let result = self.field(TEST_RESULT);
+            let message = &self.proxy_test.message;
+            set_text(result, message);
+            if !message.is_empty() {
+                let anchor = widgets::field_box(
+                    self.field(if mode == 2 { HOST } else { TEST }),
+                    self.page_host,
+                );
+                let rect = widgets::field_box(result, self.page_host);
+                SetWindowPos(
+                    result,
+                    null_mut(),
+                    rect.left,
+                    anchor.bottom + self.scale(10),
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE,
+                );
+            }
+            ShowWindow(
+                result,
+                if message.is_empty() {
+                    SW_HIDE
                 } else {
-                    &self.proxy_test.message
+                    SW_SHOWNA
                 },
             );
+            page::finish(self.page_host);
         }
     }
 

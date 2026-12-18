@@ -137,6 +137,9 @@ impl Theme {
                 theme.field = blend(theme.surface, theme.control, 46);
             }
             config::InterfaceStyle::LiquidGlass => {
+                theme.text = blend(theme.text, if dark { 0xffffff } else { 0 }, 32);
+                theme.muted = blend(theme.surface, theme.text, if dark { 86 } else { 84 });
+                theme.accent = blend(theme.accent, theme.text, 16);
                 theme.control_border = blend(theme.surface, theme.text, 28);
                 theme.border = blend(theme.surface, theme.text, 20);
             }

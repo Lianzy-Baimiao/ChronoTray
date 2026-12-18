@@ -168,13 +168,14 @@ impl InterfaceConfig {
     }
 
     pub fn background_alpha(&self) -> u8 {
-        (255 * (100 - self.transparency.min(100)) / 100) as u8
+        // Desktop Acrylic can become very bright or dark behind small text.
+        // Keep a tinted sheet even at the most transparent setting.
+        (255 - self.transparency.min(100) * 78 / 100) as u8
     }
 
     pub fn card_alpha(&self) -> u8 {
-        // The glass sheen keeps controls discernible at zero clarity. Full
-        // clarity stops well short of opaque: a solid slab is not glass.
-        (255 * self.card_clarity.min(100) * 30 / 10000) as u8
+        let sheet = u32::from(self.background_alpha());
+        (sheet + (255 - sheet) * self.card_clarity.min(100) * 4 / 500) as u8
     }
 }
 
@@ -224,7 +225,15 @@ mod tests {
             changed.background_alpha(),
             restored.interface.background_alpha()
         );
-        assert_eq!(changed.card_alpha(), restored.interface.card_alpha());
+        assert!(changed.card_alpha() > restored.interface.card_alpha());
+        let transparent = restored.interface.card_alpha();
+        changed.transparency = 85;
+        changed.card_clarity = 100;
+        assert!(changed.card_alpha() > transparent);
+        assert_eq!(
+            changed.background_alpha(),
+            restored.interface.background_alpha()
+        );
     }
 
     #[test]

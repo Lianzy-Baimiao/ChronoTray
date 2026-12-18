@@ -29,7 +29,6 @@ fn main() {
                     | "--self-test-shell-source"
                     | "--self-test-preview-recovery"
                     | "--self-test-clock-owner"
-                    | "--preview-windhawk"
                     | "--show-secondary"
                     | "--self-test-app-icon"
             )
@@ -183,24 +182,6 @@ fn run() -> Result<(), String> {
                 Err(format!("副屏时钟测试失败，详情见 {report}"))
             }
         }
-        Some("--preview-windhawk") => {
-            use std::io::Write;
-            let source = arguments.get(1).ok_or("请提供 Windhawk 导出文件路径")?;
-            let report = litetray::migration::read(std::path::Path::new(source), &config)?;
-            let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-            if let Some(path) = arguments.get(2) {
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(path)
-                    .map_err(|e| format!("报告未保存（不覆盖已有文件）：{e}"))?;
-                file.write_all(text.as_bytes())
-                    .and_then(|_| file.sync_all())
-                    .map_err(|e| e.to_string())?;
-            }
-            println!("{text}");
-            Ok(())
-        }
         Some("--self-test-clock") => {
             let result = platform::adapter::self_test_clock()?;
             println!(
@@ -292,7 +273,7 @@ fn run() -> Result<(), String> {
         }
         Some("--help") => {
             println!(
-                "LiteTray [--settings | --calendar | --clock-preview | --background | --show-secondary [calendar|agenda|timers|clock|weather-format|appearance|proxy|interface] | --diagnose [file] | --compatibility-report <new-report.json> [--system-root <Windows-directory>] | --weather-check [file] | --check-updates | --preview-windhawk <profile.json> [new-report.json] | --self-test-app-icon | --self-test-clock | --self-test-shell-source | --self-test-preview-recovery | --test-secondary-clock <report.json> | --test-secondary-tray <report.json> | --test-taskbar-compatibility <new-report.json> [--clock-only] (LIVE primary takeover and restore; isolated test systems only) | --prepare-symbols [cache] | --probe-taskbar [file] | --inspect-taskbar [file]]"
+                "LiteTray [--settings | --calendar | --clock-preview | --background | --show-secondary [calendar|agenda|alarms|timers|clock|weather-format|appearance|proxy|interface] | --diagnose [file] | --compatibility-report <new-report.json> [--system-root <Windows-directory>] | --weather-check [file] | --check-updates | --self-test-app-icon | --self-test-clock | --self-test-shell-source | --self-test-preview-recovery | --test-secondary-clock <report.json> | --test-secondary-tray <report.json> | --test-taskbar-compatibility <new-report.json> [--clock-only] (LIVE primary takeover and restore; isolated test systems only) | --prepare-symbols [cache] | --probe-taskbar [file] | --inspect-taskbar [file]]"
             );
             Ok(())
         }

@@ -699,7 +699,7 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
             true,
         ),
         spec(
-            "闹钟与专注".into(),
+            "专注".into(),
             FOCUS,
             right + if geo.has(Weather) { 530 } else { 574 },
             18,
@@ -1149,12 +1149,17 @@ unsafe fn layout(hwnd: HWND) {
         }
         let editor = v.editor;
         let dark = v.dark;
-        let (editor_x, editor_y) = if geo.stacked {
-            ((geo.width - 324) / 2, 317)
+        let (editor_x, editor_y, editor_width) = if geo.stacked {
+            (0, 317, geo.width)
         } else {
-            (376, 84)
+            (376, 84, quick_agenda::WIDTH)
         };
-        let editor_bounds = rect(s(editor_x), s(editor_y), s(324), s(540));
+        let editor_bounds = rect(
+            s(editor_x),
+            s(editor_y),
+            s(editor_width),
+            s(quick_agenda::HEIGHT),
+        );
         let holiday_status_changed =
             old_holiday_status != v.holiday_status || old_holidays != v.holiday_days;
         let month = v.calendar.month;
@@ -1181,7 +1186,7 @@ unsafe fn layout(hwnd: HWND) {
                 }
             }
         }
-        quick_agenda::resize(editor, editor_bounds, dark);
+        quick_agenda::resize(editor, editor_bounds, editor_width, factor, dark);
         // Keep every native button alive. Only dates whose state changed and
         // the selected day's summary are invalidated; weather stays intact.
         for child in dirty {
@@ -1309,6 +1314,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             return DefWindowProcW(hwnd, msg, w, l);
         }
         match msg {
+            WM_LBUTTONDOWN if (*raw).try_borrow().is_ok_and(|v| !v.flyout) => {
+                interface::drag_background(hwnd, l)
+            }
             WM_COMMAND if w == WEATHER_SETTINGS as usize => {
                 PostMessageW(
                     panel::host(hwnd),
@@ -2019,26 +2027,21 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 .map(|day| day.summary)
                 .unwrap_or_else(|| tr("该日期暂无农历数据").into());
             let heading_width = typography::line_width(&heading, v.fonts[0]).unwrap_or(s(100));
-            let offset =
-                ((heading_width as f64 / v.factor).ceil() as i32 + 24).min(geo.width - 294);
+            let width = area.right - area.left;
+            let offset = ((heading_width as f64 / v.factor).ceil() as i32 + 24)
+                .min((width - 294).max(width / 2));
             let band = if t.high_contrast {
                 t.surface
             } else {
                 design::blend(t.surface, t.accent, if v.dark { 8 } else { 6 })
             };
-            rounded(
-                dc,
-                r(12, area.top + 4, geo.width - 24, 40),
-                band,
-                band,
-                s(14),
-            );
+            rounded(dc, r(12, area.top + 4, width - 24, 40), band, band, s(14));
             tx(&heading, 24, area.top + 10, offset - 12, 28, 0, t.accent);
             tx(
                 &details,
                 24 + offset,
                 area.top + 10,
-                geo.width - 48 - offset,
+                width - 48 - offset,
                 28,
                 0,
                 if code { t.secondary() } else { t.text },
@@ -2849,11 +2852,32 @@ mod visual_checks {
             bind_holidays(hwnd, Rc::new(RefCell::new(holidays::Catalog::default())));
             let date = NaiveDate::from_ymd_opt(2027, 2, 14).unwrap();
             restore_selection(hwnd, calendar::Calendar::new(date));
+            let original = interface::current();
             for (index, kind) in organizer::Kind::ALL.iter().enumerate() {
+                let stacked = index % 2 == 0;
+                interface::configure(&config::InterfaceConfig {
+                    calendar_layout: if stacked {
+                        config::CalendarLayout::Stacked
+                    } else {
+                        config::CalendarLayout::SideBySide
+                    },
+                    ..original.clone()
+                });
+                let geo = Layout::editor();
+                MoveWindow(hwnd, 0, 0, geo.width, geo.height, 0);
                 SendMessageW(hwnd, WM_COMMAND, ADD_EVENT as usize, 0);
                 let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
                 assert!(!editor.is_null());
                 assert!(editing(hwnd));
+                let title = widgets::field_box(GetDlgItem(editor, 4610), editor);
+                let notes = widgets::field_box(GetDlgItem(editor, 4615), editor);
+                let expected = if stacked {
+                    (20, geo.width - 20)
+                } else {
+                    (18, 306)
+                };
+                assert_eq!((title.left, title.right), expected);
+                assert_eq!((notes.left, notes.right), expected);
                 set_text(GetDlgItem(editor, 4610), &format!("{}回归", kind.label()));
                 set_text(GetDlgItem(editor, 4615), "备注不得因类型或主题切换丢失");
                 SendMessageW(editor, WM_COMMAND, 4600 + index, 0);
@@ -2880,6 +2904,7 @@ mod visual_checks {
                     assert_eq!(entry.repeat, organizer::Repeat::Yearly);
                 }
             }
+            interface::configure(&original);
             let cell = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<View>);
             assert_eq!(cell.borrow().entry_count, 6);
             SendMessageW(hwnd, WM_COMMAND, LATER as usize, 0);
@@ -2972,73 +2997,98 @@ mod visual_checks {
         std::fs::create_dir_all(&output).unwrap();
         unsafe {
             let _ = RoInitialize(RO_INIT_SINGLETHREADED);
-            for (dark, factor) in [(false, 1.), (true, 1.), (false, 1.5), (true, 2.)] {
-                let s = |n: i32| (n as f64 * factor).round() as i32;
-                let parent = CreateWindowExW(
-                    0,
-                    wide("STATIC").as_ptr(),
-                    wide("Inline render").as_ptr(),
-                    WS_POPUP,
-                    0,
-                    0,
-                    s(WIDTH),
-                    s(HEIGHT),
-                    null_mut(),
-                    null_mut(),
-                    GetModuleHandleW(null()),
-                    null(),
-                );
-                let hwnd = create(parent, rect(0, 0, s(WIDTH), s(HEIGHT)), dark, true);
-                let date = NaiveDate::from_ymd_opt(2027, 2, 14).unwrap();
-                restore_selection(hwnd, calendar::Calendar::new(date));
-                let store = Rc::new(RefCell::new(organizer::Store::open(
-                    &output.join("unused-inline.json"),
-                )));
-                for (kind, title) in [
-                    (organizer::Kind::Todo, "整理本周计划"),
-                    (organizer::Kind::Event, "和家人一起吃晚饭"),
-                ] {
-                    let mut entry = organizer::Entry::new(kind, date);
-                    entry.title = title.into();
-                    store.borrow_mut().data.put(entry).unwrap();
-                }
-                bind_store(hwnd, store);
-                bind_holidays(hwnd, Rc::new(RefCell::new(holidays::Catalog::default())));
-                edit(hwnd, None);
-                let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
-                set_text(GetDlgItem(editor, 4610), "整理下周的工作计划");
-                set_text(GetDlgItem(editor, 4612), "09:30");
-                set_text(
-                    GetDlgItem(editor, 4615),
-                    "列出三个重要目标，留出专注的时间。",
-                );
-                let mut child = GetWindow(editor, GW_CHILD);
-                while !child.is_null() {
-                    let mut b: RECT = std::mem::zeroed();
-                    GetWindowRect(child, &mut b);
-                    MapWindowPoints(null_mut(), editor, &mut b as *mut RECT as *mut POINT, 2);
-                    let mut client: RECT = std::mem::zeroed();
-                    GetClientRect(editor, &mut client);
-                    assert!(
-                        b.left >= 0
-                            && b.top >= 0
-                            && b.right <= client.right + 1
-                            && b.bottom <= client.bottom + 1,
-                        "editor control outside bounds: {}",
-                        GetDlgCtrlID(child)
+            let original = interface::current();
+            for layout in [
+                config::CalendarLayout::SideBySide,
+                config::CalendarLayout::Stacked,
+            ] {
+                interface::configure(&config::InterfaceConfig {
+                    calendar_layout: layout,
+                    ..original.clone()
+                });
+                let geo = Layout::editor();
+                for (dark, factor) in [(false, 1.), (true, 1.25), (true, 1.5), (false, 2.)] {
+                    let s = |n: i32| (n as f64 * factor).round() as i32;
+                    let parent = CreateWindowExW(
+                        0,
+                        wide("STATIC").as_ptr(),
+                        wide("Inline render").as_ptr(),
+                        WS_POPUP,
+                        0,
+                        0,
+                        s(geo.width),
+                        s(geo.height),
+                        null_mut(),
+                        null_mut(),
+                        GetModuleHandleW(null()),
+                        null(),
                     );
-                    child = GetWindow(child, GW_HWNDNEXT);
+                    let hwnd = create(parent, rect(0, 0, s(geo.width), s(geo.height)), dark, true);
+                    let date = NaiveDate::from_ymd_opt(2027, 2, 14).unwrap();
+                    restore_selection(hwnd, calendar::Calendar::new(date));
+                    let store = Rc::new(RefCell::new(organizer::Store::open(
+                        &output.join("unused-inline.json"),
+                    )));
+                    for (kind, title) in [
+                        (organizer::Kind::Todo, "整理本周计划"),
+                        (organizer::Kind::Event, "和家人一起吃晚饭"),
+                    ] {
+                        let mut entry = organizer::Entry::new(kind, date);
+                        entry.title = title.into();
+                        store.borrow_mut().data.put(entry).unwrap();
+                    }
+                    bind_store(hwnd, store);
+                    bind_holidays(hwnd, Rc::new(RefCell::new(holidays::Catalog::default())));
+                    edit(hwnd, None);
+                    let editor = GetDlgItem(hwnd, quick_agenda::ID as i32);
+                    set_text(GetDlgItem(editor, 4610), "整理下周的工作计划");
+                    set_text(GetDlgItem(editor, 4612), "09:30");
+                    set_text(
+                        GetDlgItem(editor, 4615),
+                        "列出三个重要目标，留出专注的时间。",
+                    );
+                    let mut bounds = RECT::default();
+                    GetClientRect(editor, &mut bounds);
+                    assert_eq!(
+                        bounds.right,
+                        s(if geo.stacked {
+                            geo.width
+                        } else {
+                            quick_agenda::WIDTH
+                        })
+                    );
+                    let mut title = RECT::default();
+                    GetWindowRect(GetDlgItem(editor, 4610), &mut title);
+                    assert!(title.right - title.left >= bounds.right - s(40));
+                    let mut child = GetWindow(editor, GW_CHILD);
+                    while !child.is_null() {
+                        let mut b: RECT = std::mem::zeroed();
+                        GetWindowRect(child, &mut b);
+                        MapWindowPoints(null_mut(), editor, &mut b as *mut RECT as *mut POINT, 2);
+                        let mut client: RECT = std::mem::zeroed();
+                        GetClientRect(editor, &mut client);
+                        assert!(
+                            b.left >= 0
+                                && b.top >= 0
+                                && b.right <= client.right + 1
+                                && b.bottom <= client.bottom + 1,
+                            "editor control outside bounds: {}",
+                            GetDlgCtrlID(child)
+                        );
+                        child = GetWindow(child, GW_HWNDNEXT);
+                    }
+                    super::super::visual_checks::write_window(
+                        hwnd,
+                        &output.join(format!(
+                            "panel-{layout:?}-{}-{}-editor.bmp",
+                            if dark { "dark" } else { "light" },
+                            (factor * 100.) as u32
+                        )),
+                    );
+                    DestroyWindow(parent);
                 }
-                super::super::visual_checks::write_window(
-                    hwnd,
-                    &output.join(format!(
-                        "panel-{}-{}-editor.bmp",
-                        if dark { "dark" } else { "light" },
-                        (factor * 100.) as u32
-                    )),
-                );
-                DestroyWindow(parent);
             }
+            interface::configure(&original);
             super::super::visual_checks::assert_external_foreground();
         }
     }

@@ -60,7 +60,7 @@ Source: "{#PayloadDir}\LiteTray.Compatibility.exe"; DestDir: "{app}\versions\{#B
 ; Pre-stage immutable paths so a read-only installation needs no DLL writes.
 Source: "{#PayloadDir}\litetray_taskbar_adapter.{#AdapterHash}.dll"; DestDir: "{app}\versions\{#BuildId}"; Flags: ignoreversion; Check: NeedsImmutableBinary('litetray_taskbar_adapter.{#AdapterHash}.dll', '{#AdapterHash}')
 Source: "{#PayloadDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PayloadDir}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\README.zh-CN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion

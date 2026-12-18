@@ -2,6 +2,7 @@ mod agenda;
 mod almanac_tip;
 mod appearance_settings;
 mod calendar;
+mod cloud_settings;
 mod compatibility;
 mod dashboard;
 mod design;
@@ -42,7 +43,7 @@ use litetray::{
     config::{self, Appearance, ClickAction, Config, MonitorScope, Provider},
     festivals, holidays, http,
     i18n::{self, Language, tr},
-    location, migration, monitors, organizer,
+    location, monitors, organizer,
     platform::{
         app_icon, clock_preview, credentials, diagnostics, displays, lunar, startup, taskbar_clock,
         wide,
@@ -109,15 +110,15 @@ const PAGES: [&str; 15] = [
     "城市与来源",
     "常规设置",
     "关于与更新",
-    "配置迁移",
+    "闹钟",
     "时钟样式",
-    "日程与待办",
-    "闹钟与专注",
+    "事项",
+    "专注",
     "天气格式",
     "兼容性",
-    "代理设置",
     "界面外观",
     "时间弹层",
+    "云同步",
 ];
 fn revision_label() -> String {
     if i18n::english() {
@@ -148,6 +149,7 @@ struct Palette {
 thread_local! {static PALETTE:Cell<Option<Palette>>=const{Cell::new(None)};}
 
 enum Event {
+    Cloud(Box<cloud_settings::Response>),
     Diagnostics(Result<std::path::PathBuf, String>),
     Compatibility(Result<Box<compatibility::Snapshot>, String>),
     CompatibilityExport(Result<std::path::PathBuf, String>),
@@ -181,8 +183,7 @@ struct App {
     history: history::Catalog,
     holiday_queue: std::collections::BTreeSet<i32>,
     holiday_active: Option<i32>,
-    agenda_state: [Option<agenda::Snapshot>; 2],
-    agenda_scope: Option<chrono::NaiveDate>,
+    agenda_state: HashMap<usize, agenda::Snapshot>,
     notices: std::collections::VecDeque<organizer::Notice>,
     next_notice: Instant,
     panel_cache: Vec<HWND>,
@@ -209,9 +210,9 @@ struct App {
     weather: Option<weather::WeatherResult>,
     location: weather_location::State,
     proxy_test: proxy_settings::State,
+    cloud: cloud_settings::State,
     update: Option<UpdateStatus>,
-    migration_source: Option<Vec<u8>>,
-    migration: Option<migration::Report>,
+
     monitor_snapshot: monitors::Snapshot,
     monitor_rows: Vec<monitors::Choice>,
     tx: mpsc::Sender<Event>,
@@ -230,12 +231,13 @@ fn secondary_page() -> usize {
     match std::env::args().nth(2).as_deref() {
         Some("calendar") => 1,
         Some("agenda") => 9,
+        Some("alarms") => 7,
         Some("timers") => 10,
         Some("clock") => 2,
         Some("weather-format") => 11,
-        Some("appearance") => 14,
-        Some("proxy") => 13,
-        Some("interface") => 14,
+        Some("appearance" | "interface") => appearance_settings::PAGE + 1,
+        Some("cloud" | "sync") => cloud_settings::PAGE + 1,
+        Some("proxy") => proxy_settings::PAGE + 1,
         _ => 0,
     }
 }
@@ -372,12 +374,11 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             organizer: Rc::new(RefCell::new(organizer::Store::open(
                 &config::data_dir().join("agenda.json"),
             ))),
-            agenda_state: [None, None],
+            agenda_state: HashMap::new(),
             holidays: Rc::new(RefCell::new(holidays::Catalog::default())),
             history: Default::default(),
             holiday_queue: Default::default(),
             holiday_active: None,
-            agenda_scope: None,
             notices: std::collections::VecDeque::new(),
             next_notice: Instant::now(),
             panel_cache: vec![],
@@ -410,9 +411,9 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             weather: None,
             location: Default::default(),
             proxy_test: Default::default(),
+            cloud: Default::default(),
             update: None,
-            migration_source: None,
-            migration: None,
+
             monitor_snapshot: displays::collect(),
             monitor_rows: Vec::new(),
             tx,
@@ -1000,8 +1001,7 @@ impl App {
                 self.calendar = Some(calendar);
             }
             if let Some(snapshot) = agenda::snapshot(self.field(agenda::ID)) {
-                let index = snapshot.timer_mode as usize;
-                self.agenda_state[index] = Some(snapshot);
+                self.agenda_state.insert(snapshot.page, snapshot);
             }
             let mut rect = std::mem::zeroed();
             GetClientRect(self.hwnd, &mut rect);
@@ -1158,11 +1158,11 @@ impl App {
                 self.refresh_kept_page();
             } else {
                 let c = self.draft.clone();
-                self.build_page(&c, width + 248 - settings::page_left(), height);
+                self.build_page(&c, width + 248 - settings::page_left());
             }
             set_text(
                 self.field(STATUS),
-                &if matches!(self.page, 8 | 9) {
+                &if matches!(self.page, 6 | 8 | 9) {
                     String::new()
                 } else if self.page == compatibility::PAGE {
                     self.compatibility.footer()
@@ -1209,8 +1209,7 @@ impl App {
                     InvalidateRect(self.field(from), null(), 0);
                     InvalidateRect(self.field(to), null(), 0);
                 }
-                for id in [previous.active, active] {
-                    let tab = if id == NAV + 6 { NAV + 4 } else { id };
+                for tab in [previous.active, active] {
                     if settings::is_tab(tab) {
                         InvalidateRect(self.field(tab), null(), 0);
                     }
@@ -1243,7 +1242,7 @@ impl App {
     }
 
     /// Fills the hidden `page_host` with the controls of `self.page`.
-    unsafe fn build_page(&mut self, c: &Config, width: i32, height: i32) {
+    unsafe fn build_page(&mut self, c: &Config, width: i32) {
         unsafe {
             match self.page {
                 0 => {
@@ -1270,16 +1269,15 @@ impl App {
                 settings::PANEL => self.panel_settings(c, width),
                 10 => self.weather_format_settings(c, width),
                 11 => self.compatibility_settings(width),
-                12 => self.proxy_settings(c, width),
-                13 => self.interface_settings(c, width),
+                appearance_settings::PAGE => self.interface_settings(c, width),
                 2 => self.tray_settings(c, width),
                 3 => self.weather_settings(c, width),
                 4 => self.general_settings(c, width),
+                cloud_settings::PAGE => self.cloud_settings(c, width),
                 5 => self.about_settings(c, width),
-                6 => self.migration_settings(width, height),
+
                 7 => self.style_settings(c, width),
-                8 | 9 => {
-                    let timers = self.page == 9;
+                6 | 8 | 9 => {
                     ShowScrollBar(self.page_host, SB_VERT, 0);
                     let mut bounds: RECT = std::mem::zeroed();
                     GetClientRect(self.page_host, &mut bounds);
@@ -1288,9 +1286,8 @@ impl App {
                         bounds,
                         self.dark(),
                         self.organizer.clone(),
-                        timers,
-                        self.agenda_scope,
-                        self.agenda_state[timers as usize].as_ref(),
+                        self.page,
+                        self.agenda_state.get(&self.page),
                     );
                     self.children.push(view);
                     self.fields.insert(agenda::ID, view);
@@ -1298,7 +1295,7 @@ impl App {
                 _ => {}
             }
             if (self.page == 0 && interface::stacked())
-                || matches!(self.page, 1..=7 | 10..=settings::PANEL)
+                || matches!(self.page, 1..=5 | 7 | 10..=cloud_settings::PAGE)
             {
                 page::finish(self.page_host);
             }
@@ -1364,7 +1361,6 @@ impl App {
             self.build_page(
                 &draft,
                 client.right * 96 / layout_dpi as i32 - 56 + 248 - settings::page_left(),
-                client.bottom * 96 / layout_dpi as i32,
             );
             let window = self.page_host;
             if matches!(self.page, settings::PANEL | appearance_settings::PAGE) {
@@ -1386,6 +1382,7 @@ impl App {
         let _timing = navigation_timing::scope(navigation_timing::Phase::CollectPage);
         let mut c = self.draft.clone();
         match self.page {
+            cloud_settings::PAGE => c.cloud = self.collect_cloud(),
             1 => {
                 c.clock.top_line = self.text(201);
                 c.clock.bottom_line = self.text(202);
@@ -1408,7 +1405,6 @@ impl App {
                 self.collect_panel(&mut c);
             }
             10 => c.clock.weather_format = self.text(settings::WEATHER_FORMAT),
-            12 => c.proxy = self.collect_proxy()?,
             2 => {
                 c.clock.volume_scroll = self.checked(settings::VOLUME_SCROLL);
                 c.clock.volume_mute = self.checked(settings::VOLUME_MUTE);
@@ -1447,6 +1443,7 @@ impl App {
                 c.weather.qweather_host = self.text(416).trim().into();
             }
             4 => {
+                c.proxy = self.collect_proxy()?;
                 c.start_with_windows = self.checked(502);
                 c.language = match self.selected(settings::LANGUAGE) {
                     1 => Language::ZhCn,
@@ -1512,7 +1509,8 @@ impl App {
         Ok(())
     }
     fn draft_matches_saved(&self) -> bool {
-        serde_json::to_value(&self.draft).ok() == serde_json::to_value(&self.saved).ok()
+        !self.cloud.has_secret_change()
+            && serde_json::to_value(&self.draft).ok() == serde_json::to_value(&self.saved).ok()
     }
     unsafe fn sync_draft_actions(&self, invalid: bool) {
         let show =
@@ -1629,7 +1627,7 @@ impl App {
             {
                 set_startup(self.draft.start_with_windows)?;
             }
-            if let Err(error) = config::save(&config::data_dir().join("config.json"), &self.draft) {
+            if let Err(error) = self.save_config_and_credentials() {
                 if old.start_with_windows != self.draft.start_with_windows {
                     set_startup(old.start_with_windows)
                         .map_err(|rollback| format!("{error}；恢复开机启动设置失败：{rollback}"))?;
@@ -1637,14 +1635,21 @@ impl App {
                 return Err(error);
             }
             self.saved = self.draft.clone();
+            self.cloud.changed();
+            self.apply_saved_settings();
+            Ok(())
+        }
+    }
+    unsafe fn apply_saved_settings(&mut self) {
+        unsafe {
             if self.location.active.is_none()
-                && self.location.results.iter().any(|place| {
-                    place.latitude == self.saved.weather.latitude
-                        && place.longitude == self.saved.weather.longitude
-                        && place.name == self.saved.weather.city
-                })
+                && self
+                    .location
+                    .results
+                    .iter()
+                    .any(|place| place.matches(&self.saved.weather))
             {
-                self.location.message = "位置已保存，将使用所选城市更新天气。\r\n需要调整时，可重新搜索城市或获取当地位置。".into();
+                self.location.message = "位置已保存。".into();
             }
             self.status = match self
                 .taskbar
@@ -1671,7 +1676,6 @@ impl App {
             self.next_weather = Instant::now();
             self.start_weather(true);
             self.schedule_tick();
-            Ok(())
         }
     }
     fn clock_weather(&self) -> Option<&weather::WeatherResult> {
@@ -1904,6 +1908,7 @@ impl App {
                             Err(error) => self.set_status(error),
                         }
                     }
+                    Event::Cloud(response) => self.receive_cloud(*response),
                     Event::Location(serial, result) => self.receive_location(serial, result),
                     Event::ProxyTest(serial, proxy, result) => {
                         self.receive_proxy_test(serial, proxy, result)
@@ -2002,6 +2007,7 @@ impl App {
             } else {
                 interval
             };
+            let interval = self.cloud.interval(interval, self.saved.cloud.automatic);
             SetTimer(self.hwnd, 1, interval, None);
         }
     }
@@ -2050,7 +2056,7 @@ impl App {
                 *target = source;
             }
             if Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
-                self.set_status("提醒已记录，可在“闹钟与专注”查看；Windows 通知暂不可用");
+                self.set_status("Windows 通知暂不可用，请在“闹钟”中查看提醒记录");
             }
             self.next_notice = Instant::now() + Duration::from_secs(8);
         }
@@ -2324,6 +2330,7 @@ impl App {
     unsafe fn settings_input(&mut self, id: u16, notification: u32) {
         unsafe {
             match self.page {
+                cloud_settings::PAGE => self.cloud_input(id),
                 settings::PANEL if id == panel_settings::LAYOUT => {
                     self.edit_panel(id);
                     self.sync_draft_actions(false);
@@ -2353,7 +2360,9 @@ impl App {
                     {
                         self.insert_clock_field(id);
                     }
-                    if self.page == proxy_settings::PAGE {
+                    if self.page == proxy_settings::PAGE
+                        && matches!(id, proxy_settings::MODE..=proxy_settings::PORT)
+                    {
                         self.proxy_input_changed();
                     }
                     let result = self.collect_page();
@@ -2387,7 +2396,7 @@ impl App {
                 return false;
             }
             if id >= settings::GROUP && settings::main_icon(id).is_some() {
-                if settings::main_id(self.page) == id && self.page != 6 {
+                if settings::main_id(self.page) == id {
                     return false;
                 }
                 return self.command(NAV + id - settings::GROUP);
@@ -2473,6 +2482,11 @@ impl App {
                         PostMessageW(self.hwnd, WM_APPLY_INTERFACE, 0, 0);
                     }
                     return false;
+                }
+                cloud_settings::ENTRIES..=cloud_settings::FORGET
+                    if self.page == cloud_settings::PAGE =>
+                {
+                    self.cloud_command(id)
                 }
                 proxy_settings::TEST if self.page == proxy_settings::PAGE => {
                     self.start_proxy_test();
@@ -2660,7 +2674,7 @@ impl App {
                         return false;
                     }
                     if let Err(e) = self.save() {
-                        self.set_status(format!("保存失败：{e}"));
+                        self.set_status(format!("{}{}", tr("保存失败："), tr(&e)));
                     }
                 }
                 REFRESH => {
@@ -2816,62 +2830,6 @@ impl App {
                     open_target(&link);
                 }
                 607 => open_target("https://github.com/Lianzy-Baimiao/LiteTray"),
-                701 => {
-                    if let Err(error) = self.collect_page() {
-                        self.set_status(error);
-                        return false;
-                    }
-                    let result = choose_migration_file(self.hwnd).and_then(|path| {
-                        let Some(path) = path else { return Ok(None) };
-                        let bytes = migration::read_bytes(&path)?;
-                        let report = migration::preview(&bytes, &self.draft)?;
-                        Ok(Some((bytes, report)))
-                    });
-                    // Common dialogs pump messages; drain network completions
-                    // that arrived while App was borrowed by this command.
-                    self.receive();
-                    match result {
-                        Ok(Some((bytes, report))) => {
-                            self.page = 6;
-                            self.migration_source = Some(bytes);
-                            self.migration = Some(report);
-                            self.status = "迁移预览已生成，请核对近似转换和需确认项目".into();
-                            self.render();
-                        }
-                        Ok(None) => {}
-                        Err(error) => self.set_status(error),
-                    }
-                }
-                702 => {
-                    if let Some(bytes) = &self.migration_source {
-                        // Rebase against the latest draft so inspecting a report,
-                        // then editing other pages, does not revert those edits.
-                        match migration::preview(bytes, &self.draft) {
-                            Ok(report) => {
-                                self.draft = report.candidate.clone();
-                                self.page = 1;
-                                self.migration = Some(report);
-                                self.status = "转换结果已采用到草稿；核对后点击“保存设置”".into();
-                                self.render();
-                            }
-                            Err(error) => self.set_status(error),
-                        }
-                    }
-                }
-                703 => {
-                    if let Some(bytes) = &self.migration_source {
-                        let path = config::data_dir().join("migration-report.json");
-                        let result = migration::preview(bytes, &self.draft)
-                            .and_then(|report| {
-                                serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())
-                            })
-                            .and_then(|bytes| config::atomic_write(&path, &bytes));
-                        match result {
-                            Ok(()) => self.set_status(format!("报告已保存：{}", path.display())),
-                            Err(error) => self.set_status(error),
-                        }
-                    }
-                }
                 _ => {}
             }
             false
@@ -2934,38 +2892,13 @@ fn instance_suffix() -> Result<String, String> {
     let key = resolved.to_string_lossy().to_lowercase();
     Ok(format!(".{:x}", Sha256::digest(key.as_bytes())))
 }
-unsafe fn choose_migration_file(owner: HWND) -> Result<Option<std::path::PathBuf>, String> {
-    unsafe {
-        use std::os::windows::ffi::OsStringExt;
-        use windows_sys::Win32::UI::Controls::Dialogs::*;
-        let mut path = vec![0u16; 32768];
-        let filter = wide(tr("Windhawk 导出文件 (*.json)\0*.json\0所有文件\0*.*\0"));
-        let title = wide(tr("选择 Windhawk 配置导出文件"));
-        let mut dialog: OPENFILENAMEW = std::mem::zeroed();
-        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = owner;
-        dialog.lpstrFilter = filter.as_ptr();
-        dialog.lpstrTitle = title.as_ptr();
-        dialog.lpstrFile = path.as_mut_ptr();
-        dialog.nMaxFile = path.len() as u32;
-        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
-        if GetOpenFileNameW(&mut dialog) == 0 {
-            let error = CommDlgExtendedError();
-            return if error == 0 {
-                Ok(None)
-            } else {
-                Err(format!("文件选择失败：0x{error:08X}"))
-            };
-        }
-        let length = path.iter().position(|c| *c == 0).ok_or("文件路径过长")?;
-        Ok(Some(std::ffi::OsString::from_wide(&path[..length]).into()))
-    }
-}
-
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if let Some(result) = interface::frame_message(hwnd, msg, w, l) {
             return result;
+        }
+        if msg == WM_LBUTTONDOWN {
+            return interface::drag_background(hwnd, l);
         }
         if let Some(result) = volume_tip::message(hwnd, msg) {
             return result;
@@ -3107,6 +3040,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(0)
                 }
                 agenda::CHANGED => {
+                    app.cloud.changed();
                     app.organizer_tick();
                     app.update_views();
                     app.schedule_tick();
@@ -3271,6 +3205,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_TIMER => {
                     app.refresh_visible_holidays();
                     app.organizer_tick();
+                    app.cloud_tick();
                     if IsWindowVisible(hwnd) != 0
                         || app.panel_cache.iter().any(|&p| IsWindowVisible(p) != 0)
                         || app.preview.is_some()
@@ -3547,9 +3482,6 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                             s(18),
                         );
                     }
-                    if interface::code() && !t.high_contrast {
-                        design::fill(dc, design::rect(left, top - 1, s(65), s(2)), t.warm());
-                    }
                     let mut child = GetWindow(hwnd, GW_CHILD);
                     while !child.is_null() {
                         if !GetPropW(child, wide("LiteTray.Field").as_ptr()).is_null() {
@@ -3665,7 +3597,6 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                 let tab = settings::is_tab(id);
                 let nav = icon.is_some() || tab;
                 let selected = id == p.active
-                    || (p.active == NAV + 6 && id == NAV + 4)
                     || id == settings::main_id((p.active - NAV) as usize)
                     || !GetPropW(item.hwndItem, wide("LiteTray.Selected").as_ptr()).is_null();
                 let primary = item.CtlID == SAVE as u32
@@ -3834,9 +3765,13 @@ unsafe fn make_font(height: i32, weight: i32, family: &str) -> HFONT {
             DEFAULT_CHARSET as u32,
             OUT_DEFAULT_PRECIS as u32,
             CLIP_DEFAULT_PRECIS as u32,
-            // Editable native controls follow Windows' smoothing preference.
-            // Custom surfaces use DirectWrite through design::text.
-            DEFAULT_QUALITY as u32,
+            // Subpixel RGB smoothing assumes a fixed opaque background.
+            // On glass use neutral glyph edges like the DirectWrite renderer.
+            if interface::style() == config::InterfaceStyle::LiquidGlass {
+                ANTIALIASED_QUALITY as u32
+            } else {
+                DEFAULT_QUALITY as u32
+            },
             DEFAULT_PITCH as u32,
             wide(family).as_ptr(),
         )

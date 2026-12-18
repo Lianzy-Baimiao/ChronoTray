@@ -21,6 +21,8 @@ pub struct Config {
     pub tray: TrayConfig,
     pub weather: WeatherConfig,
     pub proxy: ProxyConfig,
+    #[serde(skip_serializing_if = "crate::cloud::Settings::is_default")]
+    pub cloud: crate::cloud::Settings,
     pub updates: UpdateConfig,
     pub appearance: Appearance,
     pub interface: InterfaceConfig,
@@ -36,6 +38,7 @@ impl Default for Config {
             tray: TrayConfig::default(),
             weather: WeatherConfig::default(),
             proxy: ProxyConfig::default(),
+            cloud: Default::default(),
             updates: UpdateConfig::default(),
             appearance: Appearance::System,
             interface: InterfaceConfig::default(),
@@ -232,6 +235,7 @@ impl Default for UpdateConfig {
 impl Config {
     pub fn validate(&self) -> Result<(), String> {
         self.proxy.validate()?;
+        self.cloud.validate()?;
         self.interface.validate()?;
         if self.schema_version != SCHEMA_VERSION {
             return Err(format!(

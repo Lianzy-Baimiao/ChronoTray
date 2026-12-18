@@ -8,8 +8,6 @@ In **General → Language**, choose **Use system setting / 简体中文 / Englis
 
 The `language` preference is stored as `system`, `zh_cn` or `en`. Switching refreshes the UI while keeping existing clock templates, city names, entry titles and notes unchanged. Built-in weekday and weather-condition fields follow the UI language. Lunar/almanac content, upstream holiday notices and some low-level diagnostics retain their original text. No online translation is used and user text is not uploaded.
 
-GitHub 不会按访问者本机语言自动选择 README，请使用顶部的 [简体中文](../README.md) / [English](../README.en.md) 链接。
-
 ## 翻译维护 / Maintaining translations
 
 - 界面语言解析与查找：`src/i18n.rs`。Windows 显示语言通过 `GetUserDefaultUILanguage` 读取。

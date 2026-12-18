@@ -411,6 +411,29 @@ pub(super) unsafe fn frame_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
     }
 }
 
+/// Only background window procedures call this. Child controls keep their
+/// normal selection, capture and scrolling behavior. Let Windows handle the
+/// move loop, including snapping, maximized windows and monitor DPI changes.
+pub(super) unsafe fn drag_background(hwnd: HWND, l: LPARAM) -> LRESULT {
+    unsafe {
+        let root = GetAncestor(hwnd, GA_ROOT);
+        if !GetCapture().is_null()
+            || GetPropW(root, wide("LiteTray.SettingsSurface").as_ptr()).is_null()
+        {
+            return 0;
+        }
+        let mut point = POINT {
+            x: l as i16 as i32,
+            y: (l >> 16) as i16 as i32,
+        };
+        if ClientToScreen(hwnd, &mut point) == 0 {
+            return 0;
+        }
+        let screen = point.x as u16 as isize | ((point.y as u16 as isize) << 16);
+        SendMessageW(root, WM_NCLBUTTONDOWN, HTCAPTION as usize, screen)
+    }
+}
+
 /// Whether this settings window draws its own caption strip and buttons.
 pub(super) unsafe fn owns_frame(hwnd: HWND) -> bool {
     unsafe { !GetPropW(hwnd, wide(FRAME).as_ptr()).is_null() }
@@ -472,12 +495,10 @@ impl GlassPalette {
     fn new(theme: design::Theme, config: &InterfaceConfig, flyout: bool) -> Self {
         let dark = theme.text & 255 > theme.bg & 255;
         let window = u32::from(config.background_alpha());
-        // A control is never clearer than the sheet it lies on; it would
-        // be a hole in a window the user made opaque.
-        let card = u32::from(config.card_alpha()).max(window);
+        let card = u32::from(config.card_alpha());
         // Inputs stay easier to read than buttons.
         let input = card + (255 - card) / 5;
-        let (veil, raised) = if dark { (22, 34) } else { (96, 128) };
+        let (veil, raised) = if dark { (5, 9) } else { (50, 76) };
         Self {
             layers: if flyout {
                 // The flyout is one sheet. Only the inputs laid on it, such as
@@ -533,11 +554,23 @@ impl GlassPalette {
                 .iter()
                 .find_map(layer)
                 .unwrap_or(around);
+            // Most pixels in a window are runs of solid color. Within a row,
+            // the same adjacent color has the same background and coverage.
+            // Start a new run on each row because the ground can change.
+            let mut previous = None;
             for pixel in row.as_chunks_mut::<4>().0 {
+                let original = *pixel;
+                if let Some((color, prepared)) = previous
+                    && original == color
+                {
+                    *pixel = prepared;
+                    continue;
+                }
                 if let Some(found) = layer(pixel) {
                     under = found;
                     pixel[..3].copy_from_slice(&found.tint.map(|value| value as u8));
                     pixel[3] = found.alpha as u8;
+                    previous = Some((original, *pixel));
                     continue;
                 }
                 let background = channels(under.key);
@@ -547,7 +580,11 @@ impl GlassPalette {
                     distance = distance.max(u32::from(pixel[index]).abs_diff(background[index]));
                     range = range.max(text[index].abs_diff(background[index]));
                 }
-                let coverage = (distance * 255 / range).min(255);
+                // Secondary text and colored glyphs have less RGB distance than
+                // primary text. Keep their cores opaque and transition smoothly
+                // through the antialiased edges without hardening thin lines.
+                let relative = distance * 255 / range;
+                let coverage = (relative + relative.saturating_sub(96) / 2).min(255);
                 let rest = 255 - coverage;
                 let result = coverage + under.alpha * rest / 255;
                 for index in 0..3 {
@@ -559,6 +596,7 @@ impl GlassPalette {
                     pixel[index] = value.min(result) as u8;
                 }
                 pixel[3] = result as u8;
+                previous = Some((original, *pixel));
             }
             around = under;
         }
@@ -663,6 +701,69 @@ mod tests {
             GlassPalette::new(theme, &config, true).prepare(&mut row, 2);
             assert_eq!(row[3], config.background_alpha());
             assert!(row[7] > config.card_alpha());
+        }
+        configure(&InterfaceConfig::default());
+    }
+
+    #[test]
+    fn glass_small_text_stays_legible_at_maximum_transparency() {
+        fn luminance(pixel: &[u8]) -> f64 {
+            [0.0722, 0.7152, 0.2126]
+                .iter()
+                .zip(pixel)
+                .map(|(weight, x)| {
+                    let n = f64::from(*x) / 255.;
+                    weight
+                        * if n <= 0.04045 {
+                            n / 12.92
+                        } else {
+                            ((n + 0.055) / 1.055).powf(2.4)
+                        }
+                })
+                .sum::<f64>()
+                + 0.05
+        }
+        for (dark, flyout) in [(false, false), (true, false), (false, true), (true, true)] {
+            for palette in [
+                config::Palette::Ink,
+                config::Palette::Mist,
+                config::Palette::Ember,
+            ] {
+                for skin in [config::Skin::Standard, config::Skin::Code] {
+                    for card_clarity in [0, 100] {
+                        let config = InterfaceConfig {
+                            style: InterfaceStyle::LiquidGlass,
+                            palette,
+                            skin,
+                            transparency: 100,
+                            card_clarity,
+                            ..Default::default()
+                        };
+                        configure(&config);
+                        let theme = design::Theme::new(dark);
+                        for background in [theme.surface, theme.field, theme.control] {
+                            let mut row = pixels(&[background, theme.text, theme.muted]);
+                            GlassPalette::new(theme, &config, flyout).prepare(&mut row, 3);
+                            assert!(row[3] < 255);
+                            for pixel in row.as_chunks_mut::<4>().0 {
+                                let behind = if dark { 168 } else { 86 };
+                                for channel in 0..3 {
+                                    pixel[channel] +=
+                                        ((255 - u32::from(pixel[3])) * behind / 255) as u8;
+                                }
+                            }
+                            let bg = luminance(&row[..3]);
+                            for text in row[4..].as_chunks::<4>().0 {
+                                let ink = luminance(text);
+                                assert!(
+                                    ink.max(bg) / ink.min(bg) >= 4.5,
+                                    "{palette:?} {skin:?} dark={dark} {row:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
         configure(&InterfaceConfig::default());
     }

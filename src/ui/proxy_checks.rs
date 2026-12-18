@@ -2,16 +2,16 @@ use super::*;
 use config::{ProxyConfig, ProxyMode, ProxyProtocol};
 use proxy_settings::{HOST, MODE, PAGE, PORT, PROTOCOL, TEST};
 
-struct Profile {
-    directory: std::path::PathBuf,
+pub(super) struct Profile {
+    pub(super) directory: std::path::PathBuf,
     parent: std::path::PathBuf,
     previous: Option<std::ffi::OsString>,
 }
 impl Profile {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let parent = std::fs::canonicalize(std::env::temp_dir()).unwrap();
         let directory = parent.join(format!(
-            "litetray-proxy-check-{}-{}",
+            "litetray-settings-check-{}-{}",
             std::process::id(),
             Utc::now().timestamp_nanos_opt().unwrap()
         ));
@@ -60,7 +60,7 @@ unsafe fn choose(hwnd: HWND, id: u16, index: usize) {
 }
 
 #[test]
-fn proxy_page_switches_native_controls_preserves_drafts_and_validates_saves() {
+fn general_proxy_switches_native_controls_preserves_drafts_and_validates_saves() {
     visual_checks::on_isolated_desktop(|| unsafe {
         let profile = Profile::new();
         let path = profile.directory.join("config.json");
@@ -94,7 +94,7 @@ fn proxy_page_switches_native_controls_preserves_drafts_and_validates_saves() {
         choose(hwnd, MODE, 2);
         assert_eq!(window_text(host), "proxy.example");
         assert_eq!(window_text(port), "1080");
-        SendMessageW(hwnd, WM_COMMAND, (NAV + 4) as usize, 0);
+        SendMessageW(hwnd, WM_COMMAND, (NAV + 11) as usize, 0);
         SendMessageW(hwnd, WM_COMMAND, (NAV + PAGE as u16) as usize, 0);
         STATE.with(|state| {
             let state = state.borrow();
@@ -288,7 +288,7 @@ fn weather_reply_from_previous_proxy_cannot_replace_current_weather() {
 }
 
 #[test]
-fn proxy_page_labels_and_test_results_follow_language_and_theme() {
+fn general_proxy_labels_and_test_results_follow_language_and_theme() {
     visual_checks::on_isolated_desktop(|| unsafe {
         for dark in [false, true] {
             let mut app = visual_checks::app_for_check(
@@ -303,7 +303,7 @@ fn proxy_page_labels_and_test_results_follow_language_and_theme() {
             app.page = PAGE;
             app.render();
             assert_eq!(app.text(settings::main_id(PAGE)), "Settings");
-            assert_eq!(app.text(NAV + PAGE as u16), "Proxy settings");
+            assert_eq!(app.text(NAV + PAGE as u16), "General");
             assert_eq!(app.text(TEST), "Test connection");
             app.proxy_test.active = Some((1, app.draft.proxy.clone()));
             app.receive_proxy_test(

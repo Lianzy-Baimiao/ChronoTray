@@ -364,17 +364,12 @@ fn appearance_layout_fits_small_and_large_fonts_in_every_material() {
                         &format!("{style:?} {corners:?} size={size} dark={dark}"),
                         &mut failures,
                     );
-                    for page in [8, 9] {
+                    for page in [6, 8, 9] {
                         app.page = page;
                         app.render();
                         let view = app.field(agenda::ID);
-                        for tab in 0..if page == 9 { 4 } else { 6 } {
-                            SendMessageW(
-                                view,
-                                WM_COMMAND,
-                                if page == 9 { 4300 } else { 4200 } + tab,
-                                0,
-                            );
+                        for &tab in super::visual_checks::organizer_actions(page) {
+                            SendMessageW(view, WM_COMMAND, tab, 0);
                             audit_native_layout(
                                 app.hwnd,
                                 &format!(
@@ -639,7 +634,7 @@ fn render_interface_appearance_artifacts() {
                 let tag = format!("{style:?}-{}", if dark { "dark" } else { "light" });
                 visual_checks::write_window(app.hwnd, &output.join(format!("settings-{tag}.bmp")));
                 // The shared materials must also hold on ordinary pages.
-                for page in [0, 1, 4, 8, 12] {
+                for page in [0, 1, 4, 8] {
                     app.page = page;
                     app.render();
                     visual_checks::write_window(

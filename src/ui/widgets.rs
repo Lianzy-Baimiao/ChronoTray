@@ -374,10 +374,91 @@ pub(super) unsafe fn glass_control(hwnd: HWND) {
         let checkbox = String::from_utf16_lossy(&class[..len.max(0) as usize])
             .eq_ignore_ascii_case("button")
             && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0xf == BS_AUTOCHECKBOX as u32;
+        if String::from_utf16_lossy(&class[..len.max(0) as usize]).eq_ignore_ascii_case("listbox") {
+            SetWindowSubclass(hwnd, Some(list_mouse), 27, 0);
+        }
         SetWindowSubclass(hwnd, Some(glass_control_proc), 26, checkbox as usize);
     }
 }
 
+unsafe extern "system" fn list_mouse(
+    hwnd: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    unsafe {
+        if msg == WM_NCDESTROY {
+            RemoveWindowSubclass(hwnd, Some(list_mouse), id);
+        }
+        if msg == WM_LBUTTONDOWN {
+            // LB_ITEMFROMPOINT can return the nearest row even below the last item.
+            let index = SendMessageW(hwnd, LB_ITEMFROMPOINT, 0, l) as u16 as usize;
+            let mut row = RECT::default();
+            let point = POINT {
+                x: l as i16 as i32,
+                y: (l >> 16) as i16 as i32,
+            };
+            if SendMessageW(hwnd, LB_GETITEMRECT, index, &mut row as *mut RECT as isize)
+                == LB_ERR as isize
+                || PtInRect(&row, point) == 0
+            {
+                return interface::drag_background(hwnd, l);
+            }
+            if agenda::toggle_alarm_at(hwnd, index, row, point) {
+                return 0;
+            }
+        }
+        DefSubclassProc(hwnd, msg, w, l)
+    }
+}
+pub(super) unsafe fn draw_switch(
+    dc: HDC,
+    bounds: RECT,
+    theme: design::Theme,
+    checked: bool,
+    active: bool,
+    dpi: i32,
+) -> RECT {
+    unsafe {
+        let s = |n: i32| n * dpi / 96;
+        let edge = if checked { theme.accent } else { theme.muted };
+        let h = s(18).min(bounds.bottom);
+        let width = s(33);
+        let track = design::rect(
+            bounds.right - width - s(1),
+            bounds.top + (bounds.bottom - bounds.top - h) / 2,
+            width,
+            h,
+        );
+
+        let rim = if checked || active {
+            edge
+        } else {
+            theme.control_border
+        };
+        design::rounded(
+            dc,
+            track,
+            if checked { edge } else { theme.control },
+            rim,
+            h,
+        );
+        let inset = s(4);
+        let x = if checked { track.right - h } else { track.left };
+        let knob = design::rect(x + inset, track.top + inset, h - inset * 2, h - inset * 2);
+        let color = if checked {
+            theme.on_accent
+        } else {
+            theme.muted
+        };
+        design::rounded(dc, knob, color, color, h - inset * 2);
+
+        track
+    }
+}
 unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
     unsafe {
         let dpi = interface::layout_dpi(GetDpiForWindow(hwnd).max(96)) as i32;
@@ -394,7 +475,9 @@ unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
         if (panel_settings::CHECK..panel_settings::UP).contains(&id)
             || matches!(
                 id,
-                204 | 220
+                agenda::ENABLED
+                    | 204
+                    | 220
                     | 502
                     | 308
                     | 400
@@ -404,36 +487,8 @@ unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
                     | settings::VOLUME_MUTE
             )
         {
-            let h = s(18).min(bounds.bottom);
-            let width = s(33);
-            let track = design::rect(
-                bounds.right - width - s(1),
-                (bounds.bottom - h) / 2,
-                width,
-                h,
-            );
             let active = !GetPropW(hwnd, wide("LiteTray.Hover").as_ptr()).is_null();
-            let rim = if checked || active {
-                edge
-            } else {
-                theme.control_border
-            };
-            design::rounded(
-                dc,
-                track,
-                if checked { edge } else { theme.control },
-                rim,
-                h,
-            );
-            let inset = s(4);
-            let x = if checked { track.right - h } else { track.left };
-            let knob = design::rect(x + inset, track.top + inset, h - inset * 2, h - inset * 2);
-            let color = if checked {
-                theme.on_accent
-            } else {
-                theme.muted
-            };
-            design::rounded(dc, knob, color, color, h - inset * 2);
+            let track = draw_switch(dc, bounds, theme, checked, active, dpi);
             let label = RECT {
                 right: track.left - s(8),
                 ..bounds

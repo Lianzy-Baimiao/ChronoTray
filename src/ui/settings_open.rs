@@ -10,6 +10,7 @@ enum Target {
     Date(i32),
     Entry(u64),
     Alarms,
+    History,
     Focus,
     Weather,
 }
@@ -40,7 +41,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
             agenda::OPEN_ALARMS => Some(Target::Alarms),
             OPEN_WEATHER => Some(Target::Weather),
             OPEN_FOCUS => Some(Target::Focus),
-            WM_TRAY if l as u32 == NIN_BALLOONUSERCLICK => Some(Target::Focus),
+            WM_TRAY if l as u32 == NIN_BALLOONUSERCLICK => Some(Target::History),
             _ => None,
         };
         if msg == WM_NCDESTROY || msg == WM_CLOSE {
@@ -86,6 +87,18 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                     app.set_status(error);
                 } else {
                     app.page = match pending.target {
+                        Target::Alarms | Target::History => 6,
+                        Target::Entry(id)
+                            if app
+                                .organizer
+                                .borrow()
+                                .data
+                                .entries
+                                .iter()
+                                .any(|e| e.id == id && e.kind == organizer::Kind::Alarm) =>
+                        {
+                            6
+                        }
                         Target::Focus => 9,
                         Target::Weather => 3,
                         _ => 8,
@@ -94,12 +107,16 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                     match pending.target {
                         Target::Date(days) => {
                             if let Some(date) = chrono::NaiveDate::from_num_days_from_ce_opt(days) {
-                                app.agenda_scope = Some(date);
                                 agenda::open_date(app.field(agenda::ID), date);
                             }
                         }
                         Target::Entry(id) => agenda::open_entry(app.field(agenda::ID), id),
-                        Target::Alarms => agenda::open_alarms(app.field(agenda::ID)),
+                        Target::Alarms | Target::Focus => {
+                            agenda::open_tab(app.field(agenda::ID), 0)
+                        }
+                        Target::History => {
+                            agenda::open_tab(app.field(agenda::ID), agenda::HISTORY_TAB)
+                        }
                         _ => {}
                     }
                 }

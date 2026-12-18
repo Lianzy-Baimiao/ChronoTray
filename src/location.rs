@@ -1,5 +1,6 @@
 //! User-initiated city search and approximate public-IP location. These
 //! services require no API keys. Only city/region/coordinates are retained.
+mod districts;
 use crate::http::JsonHttp;
 use serde_json::Value;
 
@@ -18,6 +19,11 @@ impl Place {
         } else {
             format!("{} · {}", self.name, self.region)
         }
+    }
+    pub fn matches(&self, weather: &crate::config::WeatherConfig) -> bool {
+        self.latitude == weather.latitude
+            && self.longitude == weather.longitude
+            && self.name == weather.city
     }
     fn valid(&self) -> bool {
         !self.name.is_empty()
@@ -60,6 +66,14 @@ pub fn validate_query(query: &str) -> Result<&str, String> {
 }
 pub fn search(http: &dyn JsonHttp, query: &str) -> Result<Vec<Place>, String> {
     let query = validate_query(query)?;
+    let local = districts::search(query);
+    if !local.is_empty() {
+        return Ok(local);
+    }
+    search_online(http, query)
+}
+
+fn search_online(http: &dyn JsonHttp, query: &str) -> Result<Vec<Place>, String> {
     let mut url = url::Url::parse("https://geocoding-api.open-meteo.com/v1/search").unwrap();
     url.query_pairs_mut()
         .append_pair("name", query)
@@ -84,7 +98,7 @@ pub fn search(http: &dyn JsonHttp, query: &str) -> Result<Vec<Place>, String> {
     for row in rows.iter().take(20) {
         let name = text(row, "name");
         let place = Place {
-            region: region(row, &name, &["admin2", "admin1", "country"]),
+            region: region(row, &name, &["admin3", "admin2", "admin1", "country"]),
             name,
             latitude: number(row, "latitude"),
             longitude: number(row, "longitude"),
@@ -99,10 +113,14 @@ pub fn search(http: &dyn JsonHttp, query: &str) -> Result<Vec<Place>, String> {
     }
     Ok(places)
 }
+pub fn nearby_choices(http: &dyn JsonHttp) -> Result<Vec<Place>, String> {
+    nearby(http).map(districts::nearby)
+}
+
 pub fn nearby(http: &dyn JsonHttp) -> Result<Place, String> {
     for (url, source, needs_success) in [
         (
-            "https://ipwho.is/?lang=zh-CN&fields=success,message,city,region,country,latitude,longitude",
+            "https://ipwho.is/?lang=zh-CN&fields=success,message,city,district,region,country,latitude,longitude",
             "IPWHOIS",
             true,
         ),
@@ -116,9 +134,14 @@ pub fn nearby(http: &dyn JsonHttp) -> Result<Place, String> {
         {
             continue;
         }
-        let name = text(&response.value, "city");
+        let district = text(&response.value, "district");
+        let name = if district.is_empty() {
+            text(&response.value, "city")
+        } else {
+            district
+        };
         let place = Place {
-            region: region(&response.value, &name, &["region", "country"]),
+            region: region(&response.value, &name, &["city", "region", "country"]),
             name,
             latitude: number(&response.value, "latitude"),
             longitude: number(&response.value, "longitude"),
@@ -189,6 +212,43 @@ mod tests {
         assert_eq!(result[0].latitude, 41.57);
     }
     #[test]
+    fn districts_match_city_names_pinyin_and_homonyms_offline() {
+        let http = Fake::new(vec![]);
+        let choices = search(&http, "深圳").unwrap();
+        assert_eq!(choices[0].name, "深圳");
+        let nanshan = choices.iter().find(|p| p.name == "南山区").unwrap();
+        assert!((nanshan.longitude - 113.926).abs() < 0.01);
+        assert_ne!(nanshan.longitude, choices[0].longitude);
+        for q in [
+            "深圳南山",
+            "深圳市南山区",
+            "广东省深圳市南山区",
+            "Shen Zhen Nan Shan",
+        ] {
+            assert_eq!(search(&http, q).unwrap(), std::slice::from_ref(nanshan));
+        }
+        let choices = search(&http, "朝阳区").unwrap();
+        assert!(choices.iter().any(|p| p.region == "北京市"));
+        assert!(choices.iter().any(|p| p.region.contains("长春市")));
+        assert_eq!(search(&http, "重庆市万州区").unwrap()[0].region, "重庆市");
+        assert_eq!(search(&http, "北京市朝阳区").unwrap().len(), 1);
+        assert_eq!(search(&http, "西安雁塔").unwrap()[0].name, "雁塔区");
+        assert!(http.urls.borrow().is_empty());
+    }
+
+    #[test]
+    fn nearby_city_offers_local_districts_and_keeps_ip_position_first() {
+        let http = Fake::new(vec![
+            json!({"success":true,"city":"Shenzhen","latitude":22.536,"longitude":113.926}),
+        ]);
+        let choices = nearby_choices(&http).unwrap();
+        assert_eq!(choices[0].name, "Shenzhen");
+        assert_eq!(choices[1].name, "南山区");
+        assert!(choices[1..].iter().all(|p| p.region.starts_with("深圳市")));
+        assert_eq!(http.urls.borrow().len(), 1);
+    }
+
+    #[test]
     fn invalid_queries_and_service_errors_do_not_become_locations() {
         let http = Fake::new(vec![
             json!({}),
@@ -199,8 +259,8 @@ mod tests {
         assert!(search(&http, "a\nb").is_err());
         assert!(http.urls.borrow().is_empty());
         assert!(search(&http, "不存在").unwrap().is_empty());
-        assert!(search(&http, "深圳").is_err());
-        assert!(search(&http, "北京").is_err());
+        assert!(search_online(&http, "深圳").is_err());
+        assert!(search_online(&http, "北京").is_err());
     }
     #[test]
     fn ip_lookup_falls_back_and_never_uses_missing_coordinates_as_zero() {
@@ -232,7 +292,7 @@ mod tests {
     #[ignore = "User-initiated live geocoding and IP services; no profile writes"]
     fn live_public_location_services() {
         let http = crate::http::Client::new(8);
-        let cities = search(&http, "深圳").unwrap();
+        let cities = search_online(&http, "深圳").unwrap();
         assert!(
             cities
                 .iter()

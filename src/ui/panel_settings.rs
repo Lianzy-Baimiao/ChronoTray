@@ -275,7 +275,7 @@ unsafe extern "system" fn canvas_proc(
             match msg {
                 WM_LBUTTONDOWN => {
                     let Some(from) = canvas_row(hwnd, x, y) else {
-                        return DefSubclassProc(hwnd, msg, w, l);
+                        return interface::drag_background(hwnd, l);
                     };
                     SetFocus(hwnd);
                     SetCapture(hwnd);

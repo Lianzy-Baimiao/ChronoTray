@@ -50,6 +50,9 @@ impl Layout {
             layout.cells[Lunar as usize] = None;
         } else {
             layout.cells[Agenda as usize] = Some(design::rect(0, 488, 376, 152));
+            if let Some(band) = &mut layout.cells[Lunar as usize] {
+                band.right = 376;
+            }
         }
         layout
     }

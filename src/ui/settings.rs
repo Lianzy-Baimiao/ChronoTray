@@ -26,7 +26,6 @@ pub(super) unsafe fn draw_action(
 ) -> bool {
     let glyph = match item.CtlID as u16 {
         503 => "\u{e838}",
-        701 => "\u{e8b5}",
         504 => "\u{e9d9}",
         EXIT => "\u{e7e8}",
         _ => return false,
@@ -145,7 +144,7 @@ pub(super) unsafe fn draw_preset(
     true
 }
 pub(super) const DISCARD: u16 = 21;
-pub(super) const PANEL: usize = 14;
+pub(super) const PANEL: usize = 13;
 pub(super) const HOME_CLOCK_SETTINGS: u16 = 235;
 pub(super) const TOP_TOKEN: u16 = 236;
 pub(super) const BOTTOM_TOKEN: u16 = 237;
@@ -188,12 +187,12 @@ const AREAS: [Area; 6] = [
     Area {
         title: "今日",
         icon: icons::Icon::Calendar,
-        pages: &[0, 8, 9],
+        pages: &[0, 8, 6, 9],
     },
     Area {
         title: "界面",
         icon: icons::Icon::Layout,
-        pages: &[PANEL, 13],
+        pages: &[PANEL, appearance_settings::PAGE],
     },
     Area {
         title: "时钟",
@@ -208,7 +207,7 @@ const AREAS: [Area; 6] = [
     Area {
         title: "偏好",
         icon: icons::Icon::Settings,
-        pages: &[4, 12, 11],
+        pages: &[4, cloud_settings::PAGE, 11],
     },
     Area {
         title: "关于",
@@ -222,8 +221,6 @@ impl Area {
     }
 }
 fn area(page: usize) -> &'static Area {
-    // The import report is opened from General after a file is selected.
-    let page = if page == 6 { 4 } else { page };
     AREAS
         .iter()
         .find(|area| area.pages.contains(&page))
@@ -236,18 +233,19 @@ pub(super) fn main_icon(id: u16) -> Option<icons::Icon> {
     AREAS.iter().find(|a| a.id() == id).map(|a| a.icon)
 }
 pub(super) fn is_tab(id: u16) -> bool {
-    id != NAV + 6 && (NAV..NAV + PAGES.len() as u16).contains(&id)
+    (NAV..NAV + PAGES.len() as u16).contains(&id)
 }
 // Keep the full accessible name on the button, including in narrow windows.
 pub(super) fn tab_label(id: u16) -> &'static str {
     let page = (id - NAV) as usize;
     tr(match page {
+        0 => "日历",
         1 => "时钟内容",
         2 => "交互与多屏",
         3 => "天气来源",
         7 => "时钟样式",
         10 => "天气格式",
-        13 => "外观",
+        appearance_settings::PAGE => "外观",
         _ => PAGES[page],
     })
 }
@@ -285,7 +283,12 @@ impl App {
                 if a.pages.len() == 1 {
                     continue;
                 }
-                let cell = ((width - left + 28) / a.pages.len() as i32).min(158);
+                let right = if a.pages[0] == 0 {
+                    width - 124
+                } else {
+                    width + 28
+                };
+                let cell = ((right - left) / a.pages.len() as i32).min(158);
                 for (index, &page) in a.pages.iter().enumerate() {
                     let tab = self.button(
                         PAGES[page],
@@ -343,7 +346,8 @@ impl App {
 /// first visit, most expensive first. They are the form pages whose controls
 /// show nothing but draft values, and the calendar and organizer views,
 /// which own their state and catch up with the store when shown.
-pub(super) const KEPT_PAGES: [usize; 9] = [PANEL, appearance_settings::PAGE, 7, 8, 9, 1, 10, 4, 0];
+pub(super) const KEPT_PAGES: [usize; 10] =
+    [PANEL, appearance_settings::PAGE, 7, 8, 6, 9, 1, 10, 4, 0];
 
 /// Identifies one built page: its layout, its palette and the draft values
 /// its own controls show. Another page's edits leave the key unchanged.
@@ -425,9 +429,9 @@ fn bound_values(page: usize, config: &Config) -> Option<Vec<u8>> {
             show_lunar,
             show_almanac,
         )),
-        4 => serde_json::to_vec(&(config.language, config.start_with_windows)),
+        4 => serde_json::to_vec(&(config.language, config.start_with_windows, &config.proxy)),
         appearance_settings::PAGE => serde_json::to_vec(&(&config.interface, config.appearance)),
-        0 | 8 | 9 => Ok(Vec::new()),
+        0 | 6 | 8 | 9 => Ok(Vec::new()),
         _ => return None,
     }
     .ok()
@@ -662,18 +666,17 @@ impl App {
                 200,
                 226,
             );
-            self.divider(x, 266, w);
-            self.section("数据与维护", x, 294, w);
+            self.divider(x, 254, w);
+            self.section("数据与维护", x, 278, w);
             for (i, (name, id)) in [
                 ("打开配置目录", 503),
-                ("导入 Windhawk 配置", 701),
                 ("导出诊断信息", 504),
                 ("退出 LiteTray", EXIT),
             ]
             .into_iter()
             .enumerate()
             {
-                let y = 338 + i as i32 * 58;
+                let y = 322 + i as i32 * 48;
                 self.control(
                     "BUTTON",
                     name,
@@ -682,9 +685,11 @@ impl App {
                     x,
                     y,
                     w,
-                    50,
+                    44,
                 );
             }
+            self.divider(x, 482, w);
+            self.proxy_settings(c, x, w, 506);
         }
     }
 
@@ -878,41 +883,6 @@ impl App {
         }
     }
 
-    pub(super) unsafe fn migration_settings(&mut self, width: i32, height: i32) {
-        unsafe {
-            let total = width - 260;
-            self.section("导入 Windhawk 配置", 224, 88, total - 180);
-            self.button("选择 JSON 文件", 701, 224 + total - 172, 82, 172);
-            let Some(report) = &self.migration else {
-                self.caption(
-                    "从 Windhawk 导出 JSON 文件，选择文件后可预览可迁移的设置。",
-                    224,
-                    139,
-                    total,
-                    44,
-                );
-                return;
-            };
-            let text = report.text();
-            self.divider(224, 174, total);
-            let report = self.control(
-                "EDIT",
-                "",
-                704,
-                WS_TABSTOP | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_READONLY as u32,
-                224,
-                196,
-                total,
-                (height - 492).max(236),
-            );
-            SendMessageW(report, EM_SETLIMITTEXT, 2 * 1024 * 1024, 0);
-            SetWindowTextW(report, wide(&text).as_ptr());
-            let y = (height - 274).max(452);
-            self.button("采用到草稿", 702, 224, y, 160);
-            self.button("导出转换报告", 703, 400, y, 168);
-        }
-    }
-
     pub(super) unsafe fn section(&mut self, text: &str, x: i32, y: i32, width: i32) {
         unsafe {
             let hwnd = if interface::code() {
@@ -995,8 +965,9 @@ impl App {
                     }
                     self.update_weather_sample();
                 }
+                proxy_settings::PAGE => self.sync_proxy_controls(),
                 appearance_settings::PAGE => self.update_interface_controls(),
-                8 | 9 => agenda::resume(self.field(agenda::ID)),
+                6 | 8 | 9 => agenda::resume(self.field(agenda::ID)),
                 // The calendar follows `update_views`, as its flyout does.
                 _ => {}
             }

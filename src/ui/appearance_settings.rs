@@ -3,7 +3,7 @@
 use super::*;
 use config::{CornerStyle, InterfaceConfig, InterfaceStyle, Navigation, Palette as Scheme, Skin};
 
-pub(super) const PAGE: usize = 13;
+pub(super) const PAGE: usize = 12;
 pub(super) const FIRST_STYLE: u16 = 550;
 pub(super) const CORNERS: u16 = 553;
 pub(super) const FONT: u16 = 554;
@@ -537,6 +537,7 @@ impl App {
             let previous = interface::current();
             let old_dpi = interface::layout_dpi(self.dpi);
             self.draft = self.saved.clone();
+            self.cloud.discard();
             for page in self.settings_cache.drain(..) {
                 DestroyWindow(page.window);
             }

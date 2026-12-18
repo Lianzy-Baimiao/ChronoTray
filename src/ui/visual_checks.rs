@@ -521,6 +521,72 @@ fn live_city_search_populates_native_choices_without_blocking_navigation() {
 }
 
 #[test]
+fn weather_district_search_and_nearby_keep_selected_coordinates_after_save() {
+    on_isolated_desktop(|| unsafe {
+        let dir = std::env::temp_dir().join(format!(
+            "litetray-district-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        std::env::set_var("LITETRAY_DATA_DIR", &dir);
+        let mut app = app_for_check(false, 96, &dir.join("agenda.json"));
+        app.page = 3;
+        app.render();
+        ShowWindow(app.hwnd, SW_SHOW);
+        SetForegroundWindow(app.hwnd);
+        set_text(app.field(weather_location::QUERY), "深圳");
+        app.command(weather_location::SEARCH);
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while app.location.active.is_some() && Instant::now() < deadline {
+            app.receive();
+            thread::sleep(Duration::from_millis(5));
+        }
+        let index = app
+            .location
+            .results
+            .iter()
+            .position(|p| p.name == "南山区")
+            .unwrap();
+        let combo = app.field(weather_location::CHOICE);
+        if GetForegroundWindow() == app.hwnd {
+            assert_ne!(SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0), 0);
+            SendMessageW(combo, CB_SHOWDROPDOWN, 0, 0);
+        }
+        let district = app.location.results[index].clone();
+        SendMessageW(
+            app.field(weather_location::CHOICE),
+            CB_SETCURSEL,
+            index + 1,
+            0,
+        );
+        app.choose_location();
+        assert_eq!(app.draft.weather.city, "南山区");
+        assert_ne!(app.saved.weather.city, app.draft.weather.city);
+        let serial = weather_location::begin_for_check(&mut app, true);
+        let mut choices = app.location.results.clone();
+        choices[0].source = "IPWHOIS";
+        app.receive_location(serial, Ok(choices));
+        assert_eq!(app.draft.weather.city, "南山区");
+        app.command(NAV + 4);
+        app.save_with_startup(|_| Ok(())).unwrap();
+        let config_path = dir.join("config.json");
+        let weather = config::load(&config_path).unwrap().weather;
+        assert_eq!(weather.city, "南山区");
+        assert_eq!(
+            (weather.latitude, weather.longitude),
+            (district.latitude, district.longitude)
+        );
+        app.command(NAV + 3);
+        assert_eq!(app.selected(weather_location::CHOICE) as usize, index + 1);
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+        std::fs::remove_file(config_path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    });
+}
+
+#[test]
 fn weather_city_selection_uses_coordinates_and_keeps_other_drafts() {
     on_isolated_desktop(|| unsafe {
         let mut app = app_for_check(
@@ -1265,7 +1331,9 @@ unsafe fn startup_organizer_case(entry: u32, busy: u8) {
             page,
             if entry == settings_open::OPEN_WEATHER {
                 3
-            } else if entry == WM_TRAY || entry == settings_open::OPEN_FOCUS {
+            } else if entry == agenda::OPEN_ALARMS || entry == WM_TRAY {
+                6
+            } else if entry == settings_open::OPEN_FOCUS {
                 9
             } else {
                 8
@@ -1781,9 +1849,20 @@ fn settings_resource_soak() {
             app.page = 1;
             app.render();
             ShowWindow(app.hwnd, SW_SHOWNOACTIVATE);
-            for page in [7, 1, 13, 14, 0, 8, 9, 3, 4, 1] {
-                app.command(NAV + page);
-                assert_eq!(app.page, page as usize);
+            for page in [
+                7,
+                1,
+                appearance_settings::PAGE,
+                settings::PANEL,
+                0,
+                8,
+                9,
+                3,
+                4,
+                1,
+            ] {
+                app.command(NAV + page as u16);
+                assert_eq!(app.page, page);
                 RedrawWindow(
                     app.hwnd,
                     null(),
@@ -1815,6 +1894,11 @@ fn design_page_first_visit_and_drag_latency() {
     on_isolated_desktop(|| unsafe {
         let path = std::env::temp_dir().join("litetray-design-latency-unused.json");
         let mut app = app_for_check(true, 144, &path);
+        app.saved.interface.style = match std::env::var("LITETRAY_TEST_MATERIAL").as_deref() {
+            Ok("glass") => config::InterfaceStyle::LiquidGlass,
+            Ok("soft") => config::InterfaceStyle::SoftSkeuomorphic,
+            _ => config::InterfaceStyle::RefinedNative,
+        };
         app.saved.interface.skin = config::Skin::Code;
         app.saved.interface.calendar_layout = config::CalendarLayout::Stacked;
         for item in &mut app.saved.interface.panel_content.0 {
@@ -1831,9 +1915,21 @@ fn design_page_first_visit_and_drag_latency() {
             GdiFlush();
         };
         paint();
+        eprintln!(
+            "material={:?} glass={} dpi={}",
+            app.draft.interface.style,
+            interface::glass_active(root),
+            GetDpiForWindow(root)
+        );
         if std::env::var_os("LITETRAY_TEST_IMMEDIATE_VISIT").is_none() {
+            let start = Instant::now();
             assert!(app.prebuild_settings_page());
+            let first = start.elapsed().as_micros();
             assert!(app.prebuild_settings_page());
+            eprintln!(
+                "preload us: panel={first} appearance={}",
+                start.elapsed().as_micros() - first
+            );
         }
         STATE.with(|s| *s.borrow_mut() = Some(app));
         let input = |hwnd, msg, w, l| {
@@ -1873,7 +1969,12 @@ fn design_page_first_visit_and_drag_latency() {
             let direct = [46, 60, 70, 80, 90].map(|y| input(canvas, WM_MOUSEMOVE, 1, point(y)));
             input(canvas, WM_KEYDOWN, VK_ESCAPE as usize, 0);
             assert_ne!(GetCapture(), canvas);
-            let appearance = input(field(NAV + 13), BM_CLICK, 0, 0);
+            let appearance = input(
+                field(NAV + appearance_settings::PAGE as u16),
+                BM_CLICK,
+                0,
+                0,
+            );
             eprintln!(
                 "design {round} us (dispatch,total): visit={visit:?} down={down:?} drag={moves:?} up={up:?} direct={direct:?} appearance={appearance:?}"
             );
@@ -2471,6 +2572,14 @@ fn language_choice_persists_rebuilds_labels_and_preserves_user_text() {
     });
 }
 
+pub(super) fn organizer_actions(page: usize) -> &'static [usize] {
+    match page {
+        6 => &[4300, 4201, 4303, 4302],
+        8 => &[4201],
+        9 => &[4300, 4105, 4301],
+        _ => &[],
+    }
+}
 #[test]
 fn english_pages_and_timer_tabs_fit_native_controls() {
     on_isolated_desktop(|| unsafe {
@@ -2514,8 +2623,10 @@ fn english_pages_and_timer_tabs_fit_native_controls() {
                         &format!("English code={code} focus"),
                         &mut failures,
                     );
-                    for tab in 1..4 {
-                        SendMessageW(app.field(agenda::ID), WM_COMMAND, 4300 + tab, 0);
+                }
+                if matches!(page, 6 | 9) {
+                    for &tab in organizer_actions(page).iter().filter(|&&tab| tab > 4300) {
+                        SendMessageW(app.field(agenda::ID), WM_COMMAND, tab, 0);
                         audit_native_layout(
                             app.hwnd,
                             &format!("English dark={dark} code={code} timer={tab}"),
@@ -2573,7 +2684,6 @@ fn settings_pages_fit_the_minimum_window_without_outer_scrollbars() {
             5,
             6,
             7,
-            12,
             appearance_settings::PAGE,
             settings::PANEL,
         ] {
@@ -2654,15 +2764,10 @@ fn ui_audit_text_and_geometry_across_pages_and_timer_tabs() {
                             failures.push(format!("{tag}: unnecessary outer scrollbar"));
                         }
                         audit_native_layout(app.hwnd, &tag, &mut failures);
-                        if matches!(page, 8 | 9) {
-                            for tab in 0..if page == 9 { 4 } else { 6 } {
+                        if matches!(page, 6 | 8 | 9) {
+                            for &tab in organizer_actions(page) {
                                 let view = app.field(agenda::ID);
-                                SendMessageW(
-                                    view,
-                                    WM_COMMAND,
-                                    if page == 9 { 4300 } else { 4200 } + tab,
-                                    0,
-                                );
+                                SendMessageW(view, WM_COMMAND, tab, 0);
                                 audit_native_layout(
                                     app.hwnd,
                                     &format!("{tag} tab={tab}"),
@@ -4060,7 +4165,7 @@ fn settings_actions_follow_native_changes_across_pages_and_invalid_edits() {
         click(NAV + settings::PANEL as u16);
         click(panel_settings::CHECK);
         verify(true);
-        click(NAV + 13);
+        click(NAV + appearance_settings::PAGE as u16);
         verify(true);
         click(NAV + settings::PANEL as u16);
         click(panel_settings::CHECK);
@@ -4421,12 +4526,11 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             settings_key: None,
             settings_cache: vec![],
             organizer: store,
-            agenda_state: [None, None],
+            agenda_state: HashMap::new(),
             holidays: Rc::new(RefCell::new(holidays::Catalog::default())),
             history: Default::default(),
             holiday_queue: Default::default(),
             holiday_active: None,
-            agenda_scope: None,
             notices: Default::default(),
             next_notice: Instant::now(),
             panel_cache: vec![],
@@ -4453,9 +4557,9 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             weather: None,
             location: Default::default(),
             proxy_test: Default::default(),
+            cloud: Default::default(),
             update: None,
-            migration_source: None,
-            migration: None,
+
             monitor_snapshot: monitors::Snapshot {
                 displays: vec![],
                 warnings: vec![],
@@ -4597,6 +4701,17 @@ fn render_settings_artifacts() {
                 let mut app = app_for_check(dark, 120, &output.join("unused-agenda.json"));
                 let english = std::env::var("LITETRAY_RENDER_LANGUAGE").as_deref() == Ok("en");
                 if english {
+                    for entry in &mut app.organizer.borrow_mut().data.entries {
+                        entry.title = match entry.kind {
+                            organizer::Kind::Todo => "Read for 30 minutes",
+                            organizer::Kind::Event => "Plan next week",
+                            organizer::Kind::Birthday => "Alex’s birthday",
+                            organizer::Kind::Anniversary => "Anniversary",
+                            organizer::Kind::Countdown => "Summer trip",
+                            organizer::Kind::Alarm => "Morning alarm",
+                        }
+                        .into();
+                    }
                     app.saved.language = Language::En;
                     app.draft.language = Language::En;
                     app.recreate_resources();
@@ -4681,7 +4796,13 @@ fn render_settings_artifacts() {
                     cache_error: None,
                 });
                 let today = Local::now().date_naive();
-                let events = if (today.month(), today.day()) == (12, 18) {
+                let events = if english && (today.month(), today.day()) == (12, 18) {
+                    [
+                        ("1997", "W3C publishes HTML 4.0"),
+                        ("1978", "Third Plenum opens in Beijing"),
+                        ("1892", "The Nutcracker premieres"),
+                    ]
+                } else if (today.month(), today.day()) == (12, 18) {
                     [
                         ("1987", "我国制成第一部完全国产化机器人"),
                         ("1978", "中国共产党十一届三中全会召开"),
@@ -4724,7 +4845,26 @@ fn render_settings_artifacts() {
                             if dark { "dark" } else { "light" }
                         )),
                     );
-                    if matches!(page, 8 | 9) || page == compatibility::PAGE {
+                    if page == 1 {
+                        let mode = if dark { "dark" } else { "light" };
+                        let preview = app.field(widgets::PREVIEW);
+                        let mut bounds = RECT::default();
+                        GetClientRect(preview, &mut bounds);
+                        SetWindowPos(
+                            preview,
+                            null_mut(),
+                            0,
+                            0,
+                            app.scale(560),
+                            bounds.bottom,
+                            SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
+                        );
+                        write_window(
+                            preview,
+                            &output.join(format!("settings-{mode}-taskbar.bmp")),
+                        );
+                    }
+                    if matches!(page, 6 | 8 | 9) || page == compatibility::PAGE {
                         SendMessageW(app.page_host, WM_VSCROLL, SB_BOTTOM as usize, 0);
                         write_window(
                             app.hwnd,
@@ -4790,12 +4930,14 @@ fn render_settings_artifacts() {
                                 if dark { "dark" } else { "light" }
                             )),
                         );
-                        for tab in 1..4 {
-                            SendMessageW(app.field(agenda::ID), WM_COMMAND, 4300 + tab, 0);
+                    }
+                    if matches!(page, 6 | 9) {
+                        for &tab in organizer_actions(page).iter().filter(|&&tab| tab > 4300) {
+                            SendMessageW(app.field(agenda::ID), WM_COMMAND, tab, 0);
                             write_window(
                                 app.hwnd,
                                 &output.join(format!(
-                                    "settings-{}-9-tab{tab}.bmp",
+                                    "settings-{}-{page}-tab{tab}.bmp",
                                     if dark { "dark" } else { "light" }
                                 )),
                             );
@@ -4856,7 +4998,7 @@ fn render_settings_artifacts() {
 }
 
 #[test]
-#[ignore = "Renders only the proxy page on a non-input desktop; set LITETRAY_RENDER_DIR"]
+#[ignore = "Renders General with a manual proxy on a non-input desktop; set LITETRAY_RENDER_DIR"]
 fn render_proxy_settings_artifacts() {
     on_isolated_desktop(|| unsafe {
         let output = std::path::PathBuf::from(std::env::var_os("LITETRAY_RENDER_DIR").unwrap());
@@ -4899,6 +5041,72 @@ fn render_proxy_settings_artifacts() {
 }
 
 #[test]
+fn settings_background_forwards_client_drag_in_screen_coordinates() {
+    unsafe extern "system" fn capture(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        data: usize,
+    ) -> LRESULT {
+        unsafe {
+            if msg == WM_NCLBUTTONDOWN && w == HTCAPTION as usize {
+                (*(data as *const Cell<Option<LPARAM>>)).set(Some(l));
+                return 0;
+            }
+            DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
+    on_isolated_desktop(|| unsafe {
+        let mut app = app_for_check(
+            false,
+            96,
+            &std::env::temp_dir().join("litetray-drag-background-check.json"),
+        );
+        let seen: Cell<Option<LPARAM>> = Cell::new(None);
+        assert_ne!(
+            SetWindowSubclass(app.hwnd, Some(capture), 97, &seen as *const _ as usize),
+            0
+        );
+        let drag = |target: HWND, x: i32, y: i32| {
+            assert!(!target.is_null());
+            let mut point = POINT { x, y };
+            ClientToScreen(target, &mut point);
+            SendMessageW(target, WM_LBUTTONDOWN, 1, x as isize | ((y as isize) << 16));
+            assert_eq!(
+                seen.take(),
+                Some(point.x as u16 as isize | ((point.y as u16 as isize) << 16))
+            );
+        };
+        for page in [0, 4, 6, 8, 9, appearance_settings::PAGE, settings::PANEL] {
+            app.page = page;
+            app.render();
+            drag(app.hwnd, 8, 90);
+            drag(app.page_host, 6, 2);
+            if !app.sidebar.is_null() {
+                drag(app.sidebar, 2, 2);
+            }
+            if page == 0 {
+                drag(app.field(dashboard::ID), 2, 2);
+            }
+            if matches!(page, 6 | 8 | 9) {
+                drag(app.field(agenda::ID), 2, 2);
+            }
+            if page == 6 {
+                let list = GetDlgItem(app.field(agenda::ID), 4000);
+                let row_height = SendMessageW(list, LB_GETITEMHEIGHT, 0, 0) as i32;
+                drag(list, 20, row_height + 24);
+                assert_eq!(SendMessageW(list, LB_GETCURSEL, 0, 0), LB_ERR as isize);
+            }
+        }
+        RemoveWindowSubclass(app.hwnd, Some(capture), 97);
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+    });
+}
+
+#[test]
 fn native_agenda_editor_persists_six_types_and_timer_actions() {
     on_isolated_desktop(|| {
         use litetray::organizer::{Kind, Store};
@@ -4913,25 +5121,60 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
             app.organizer.borrow_mut().data.entries.clear();
             app.page = 8;
             app.render();
-            let view = app.field(agenda::ID);
-            assert_eq!(GetWindow(view, GW_CHILD), GetDlgItem(view, 4005));
+            let mut view = app.field(agenda::ID);
+            assert_ne!(
+                GetWindowLongW(GetDlgItem(view, 4005), GWL_STYLE) as u32 & WS_VISIBLE,
+                0
+            );
+            let kind_choice = |view, index| {
+                SendMessageW(GetDlgItem(view, 4200), CB_SETCURSEL, index, 0);
+                SendMessageW(
+                    view,
+                    WM_COMMAND,
+                    4200 | ((CBN_SELCHANGE as usize) << 16),
+                    GetDlgItem(view, 4200) as isize,
+                );
+            };
             assert_eq!(
                 GetWindowLongW(GetDlgItem(view, 4000), GWL_STYLE) as u32 & WS_VISIBLE,
                 0
             );
             assert!(GetDlgItem(view, 4011).is_null());
-            assert_eq!(window_text(GetDlgItem(view, 4201)), "日程");
+            assert_eq!(window_text(GetDlgItem(view, 4200)), "日程");
             assert_eq!(window_text(GetDlgItem(view, 4015)), "准时");
             SetWindowTextW(GetDlgItem(view, 4010), wide("未保存的日程").as_ptr());
-            SendMessageW(view, WM_COMMAND, 4200, 0);
+            kind_choice(view, 0);
             SetWindowTextW(GetDlgItem(view, 4010), wide("未保存的待办").as_ptr());
-            SendMessageW(view, WM_COMMAND, 4201, 0);
+            kind_choice(view, 1);
             assert_eq!(window_text(GetDlgItem(view, 4010)), "未保存的日程");
-            SendMessageW(view, WM_COMMAND, 4200, 0);
+            kind_choice(view, 0);
             assert_eq!(window_text(GetDlgItem(view, 4010)), "未保存的待办");
             for (index, kind) in Kind::ALL.into_iter().enumerate() {
-                SendMessageW(view, WM_COMMAND, 4200 + index, 0);
+                if kind == Kind::Alarm {
+                    assert_eq!(SendMessageW(GetDlgItem(view, 4000), LB_GETCOUNT, 0, 0), 5);
+                    app.page = 6;
+                    app.render();
+                    view = app.field(agenda::ID);
+                    assert_eq!(window_text(GetDlgItem(view, 4013)), "08:00");
+                    assert_eq!(window_text(GetDlgItem(view, 4014)), "每天");
+                    let repeat = GetDlgItem(view, 4014);
+                    SendMessageW(repeat, CB_SETCURSEL, 0, 0);
+                    SendMessageW(
+                        view,
+                        WM_COMMAND,
+                        4014 | ((CBN_SELCHANGE as usize) << 16),
+                        repeat as isize,
+                    );
+                    assert_ne!(
+                        GetWindowLongW(GetDlgItem(view, 4012), GWL_STYLE) as u32 & WS_VISIBLE,
+                        0
+                    );
+                    assert_eq!(window_text(GetDlgItem(view, 4015)), "准时");
+                }
                 SendMessageW(view, WM_COMMAND, 4001, 0);
+                if kind != Kind::Alarm {
+                    kind_choice(view, index);
+                }
                 assert_eq!(
                     GetWindowLongW(GetDlgItem(view, 4021), GWL_STYLE) as u32 & WS_VISIBLE,
                     0
@@ -4961,6 +5204,21 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
             let restored = Store::open(&file);
             assert!(restored.error.is_none());
             assert_eq!(restored.data.entries.len(), 6);
+            let list = GetDlgItem(view, 4000);
+            let mut row = RECT::default();
+            assert_ne!(
+                SendMessageW(list, LB_GETITEMRECT, 0, &mut row as *mut RECT as isize),
+                LB_ERR as isize
+            );
+            let switch = (row.right - 24) as isize | (((row.bottom + row.top) as isize / 2) << 16);
+            SetWindowTextW(GetDlgItem(view, 4010), wide("闹钟编辑中").as_ptr());
+            SendMessageW(list, WM_LBUTTONDOWN, 1, switch);
+            assert!(!Store::open(&file).data.entries[5].enabled);
+            assert_eq!(SendMessageW(GetDlgItem(view, 4018), BM_GETCHECK, 0, 0), 0);
+            assert_eq!(window_text(GetDlgItem(view, 4010)), "闹钟编辑中");
+            SendMessageW(list, WM_LBUTTONDOWN, 1, switch);
+            assert!(Store::open(&file).data.entries[5].enabled);
+            assert_eq!(Store::open(&file).data.entries[5].title, "测试闹钟");
             app.page = 9;
             app.render();
             let view = app.field(agenda::ID);
@@ -4982,14 +5240,28 @@ fn native_agenda_editor_persists_six_types_and_timer_actions() {
                 GetWindowLongW(GetDlgItem(view, 4000), GWL_STYLE) as u32 & WS_VISIBLE,
                 0
             );
+            assert!(!visible(4123) && !visible(4124));
+            SendMessageW(view, WM_COMMAND, 4142, 0);
+            assert_eq!(window_text(GetDlgItem(view, 4121)), "15");
             SendMessageW(view, WM_COMMAND, 4122, 0);
+            assert!(visible(4123) && visible(4124));
+            assert_eq!(app.organizer.borrow().data.timers[0].title, "计时器");
             assert!(app.organizer.borrow().data.timers[0].due.is_some());
             SendMessageW(view, WM_COMMAND, 4123, 0);
             assert!(app.organizer.borrow().data.timers[0].due.is_none());
             SendMessageW(view, WM_COMMAND, 4123, 0);
             assert!(app.organizer.borrow().data.timers[0].due.is_some());
+            SendMessageW(view, WM_COMMAND, 4300, 0);
+            assert!(!visible(4103));
             SendMessageW(view, WM_COMMAND, 4102, 0);
+            assert!(visible(4103));
             assert_eq!(app.organizer.borrow().data.timers.len(), 2);
+            app.page = 6;
+            app.render();
+            let view = app.field(agenda::ID);
+            let visible =
+                |id| GetWindowLongW(GetDlgItem(view, id), GWL_STYLE) as u32 & WS_VISIBLE != 0;
+            assert_eq!(window_text(GetDlgItem(view, 4010)), "闹钟编辑中");
             SendMessageW(view, WM_COMMAND, 4303, 0);
             let choose_tone = |tone| {
                 SendMessageW(GetDlgItem(view, 4400), CB_SETCURSEL, tone, 0);
@@ -5043,7 +5315,7 @@ fn organizer_pages_fit_the_viewport_without_page_scrollbars() {
             96,
             &std::env::temp_dir().join("litetray-layout-check-unused.json"),
         );
-        for (page, height) in [(8, 820), (9, 820), (8, 920), (9, 920)] {
+        for (page, height) in [(6, 820), (8, 820), (9, 820), (6, 920), (8, 920), (9, 920)] {
             SetWindowPos(
                 app.hwnd,
                 null_mut(),
@@ -5083,14 +5355,9 @@ fn organizer_pages_fit_the_viewport_without_page_scrollbars() {
                 GetWindowLongW(app.page_host, GWL_STYLE) as u32 & WS_VSCROLL,
                 0
             );
-            for tab in 0..if page == 9 { 4 } else { 6 } {
+            for &tab in organizer_actions(page) {
                 let view = app.field(agenda::ID);
-                SendMessageW(
-                    view,
-                    WM_COMMAND,
-                    if page == 9 { 4300 } else { 4200 } + tab,
-                    0,
-                );
+                SendMessageW(view, WM_COMMAND, tab, 0);
                 let mut child = GetWindow(view, GW_CHILD);
                 while !child.is_null() {
                     if GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0 {

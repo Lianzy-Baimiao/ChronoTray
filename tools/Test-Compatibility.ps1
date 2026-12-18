@@ -26,7 +26,7 @@ try {
     $env:LITETRAY_DATA_DIR=$data
     $live=Join-Path $directory 'current.json'
     Run-Export 'current' @('--compatibility-report',('"'+$live+'"'))
-    $report=Get-Content -LiteralPath $live -Raw|ConvertFrom-Json
+    $report=Get-Content -LiteralPath $live -Raw -Encoding UTF8|ConvertFrom-Json
     if($report.scope -ne 'disk_only' -or $report.explorer_accessed -ne $false -or $report.network_accessed -ne $false -or $report.loaded_modules_checked -ne $false -or $report.runtime_topology_checked -ne $false -or $report.modules.Count -ne 3 -or $report.features.Count -ne 4) {throw 'Invalid compatibility report'}
     $hash=(Get-FileHash -LiteralPath $live).Hash
     Run-Export 'existing-output' @('--compatibility-report',('"'+$live+'"')) $false
@@ -36,7 +36,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $offline 'System32\taskbar.dll'),'not a PE')
     $missing=Join-Path $directory 'offline.json'
     Run-Export 'offline' @('--compatibility-report',('"'+$missing+'"'),'--system-root',('"'+$offline+'"'))
-    $result=Get-Content -LiteralPath $missing -Raw|ConvertFrom-Json
+    $result=Get-Content -LiteralPath $missing -Raw -Encoding UTF8|ConvertFrom-Json
     if($null -ne $result.os_build -or $null -ne $result.profile_id -or [string]::IsNullOrWhiteSpace($result.profile_selection_reason) -or $result.all_profile_images_matched -ne $false -or $result.modules[0].status -ne 'invalid_image' -or $result.modules[1].status -ne 'missing' -or $result.features[0].status -ne 'inspection_failed') {throw 'Offline failures misreported as support'}
     if((Get-FileHash -LiteralPath $config).Hash -ne $before -or (Test-Path -LiteralPath (Join-Path $data 'symbols')) -or (Test-Path -LiteralPath (Join-Path $data 'adapters'))) {throw 'Disk export changed config or created symbol caches'}
     [pscustomobject]@{Passed=$true; Checks=5; CurrentImagesMatched=$report.all_profile_images_matched; Logs=$directory}
