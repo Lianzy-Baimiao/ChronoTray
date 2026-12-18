@@ -298,7 +298,8 @@ pub(super) unsafe fn create(
         };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
-            WS_EX_CONTROLPARENT,
+            // Present the timer tabs and their native children in one paint pass.
+            WS_EX_CONTROLPARENT | if page == TIMERS { WS_EX_COMPOSITED } else { 0 },
             class.as_ptr(),
             wide(tr(if page == TIMERS {
                 "计时器"
@@ -583,9 +584,12 @@ pub(super) unsafe fn open_tab(hwnd: HWND, tab: usize) {
 impl View {
     unsafe fn select_tab(&mut self, tab: usize) {
         unsafe {
-            self.tab = tab;
             self.message.clear();
             set_text(self.field(MESSAGE), "");
+            if self.page == TIMERS && self.tab == tab {
+                return;
+            }
+            self.tab = tab;
             self.update_tabs();
             InvalidateRect(self.hwnd, null(), 0);
         }
@@ -1193,10 +1197,11 @@ impl View {
                 96,
             );
             SendMessageW(clock, WM_SETFONT, self.fonts[2] as usize, 0);
-            let start_x = (width - 300) / 2;
-            self.button("开始专注", FOCUS_TOGGLE, start_x, 260, 182);
-            self.button("重置", FOCUS_RESET, start_x + 194, 260, 106);
+            self.button("开始专注", FOCUS_TOGGLE, (width - 182) / 2, 260, 182);
+            // Keep conditional controls out of both groups so they never flash
+            // on screen before we check the running timers and selection.
             self.groups.push((0, self.children[start..].to_vec()));
+            self.button("重置", FOCUS_RESET, (width - 300) / 2 + 194, 260, 106);
 
             let start = self.children.len();
             self.control(
@@ -1237,6 +1242,7 @@ impl View {
                 );
             }
             self.button("开始计时", TIMER_START, width - 132, 132, 112);
+            self.groups.push((1, self.children[start..].to_vec()));
             self.list(20, 180, width - 40, TIMER_ROW * 2 + 2);
             self.control(
                 "STATIC",
@@ -1250,7 +1256,6 @@ impl View {
             );
             self.button("暂停", TIMER_TOGGLE, 20, 296, (width - 52) / 2);
             self.button("删除", TIMER_DELETE, width / 2 + 6, 296, (width - 52) / 2);
-            self.groups.push((1, self.children[start..].to_vec()));
         }
     }
     unsafe fn reminder_layout(&mut self, width: i32, height: i32) {
@@ -1447,7 +1452,19 @@ impl View {
             if self.page == 9 {
                 return;
             }
-            self.update_timer_labels();
+            if self.page == TIMERS {
+                let countdown = self.tab == 1;
+                self.set_visible(LIST, countdown && !self.ids.is_empty());
+                self.set_visible(EMPTY_TIMERS, countdown && self.ids.is_empty());
+                if countdown {
+                    self.set_visible(FOCUS_RESET, false);
+                } else {
+                    self.set_visible(TIMER_TOGGLE, false);
+                    self.set_visible(TIMER_DELETE, false);
+                }
+                self.update_timer_labels();
+                return;
+            }
             if self.tab == 3 {
                 self.update_sound_fields();
                 return;
@@ -1461,32 +1478,16 @@ impl View {
                 );
                 return;
             }
-            if self.page == TIMERS && self.tab == 0 {
-                return;
-            }
-            let empty = self.field(if self.page == TIMERS {
-                EMPTY_TIMERS
-            } else {
-                EMPTY
-            });
-            ShowWindow(
-                self.field(LIST),
-                if self.ids.is_empty() {
-                    SW_HIDE
-                } else {
-                    SW_SHOWNA
-                },
-            );
-            ShowWindow(
-                empty,
-                if self.ids.is_empty() {
-                    SW_SHOWNA
-                } else {
-                    SW_HIDE
-                },
-            );
-            if self.page != TIMERS {
-                self.update_editor();
+            self.set_visible(LIST, !self.ids.is_empty());
+            self.set_visible(EMPTY, self.ids.is_empty());
+            self.update_editor();
+        }
+    }
+    unsafe fn set_visible(&self, id: u16, visible: bool) {
+        unsafe {
+            let hwnd = self.field(id);
+            if (GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0) != visible {
+                ShowWindow(hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
             }
         }
     }
@@ -1696,15 +1697,9 @@ impl View {
                     .timers
                     .iter()
                     .find(|t| t.id == self.selected && t.phase == Phase::Countdown);
-                ShowWindow(
-                    self.field(TIMER_DELETE),
-                    if selected.is_some() {
-                        SW_SHOWNA
-                    } else {
-                        SW_HIDE
-                    },
-                );
-                if let Some(timer) = selected.filter(|t| !t.finished) {
+                self.set_visible(TIMER_DELETE, selected.is_some());
+                let unfinished = selected.filter(|t| !t.finished);
+                if let Some(timer) = unfinished {
                     set_text(
                         self.field(TIMER_TOGGLE),
                         if timer.due.is_some() {
@@ -1713,10 +1708,8 @@ impl View {
                             "继续"
                         },
                     );
-                    ShowWindow(self.field(TIMER_TOGGLE), SW_SHOWNA);
-                } else {
-                    ShowWindow(self.field(TIMER_TOGGLE), SW_HIDE);
                 }
+                self.set_visible(TIMER_TOGGLE, unfinished.is_some());
                 return;
             }
             if let Some(timer) = store
@@ -1769,30 +1762,23 @@ impl View {
     }
     unsafe fn focus_actions(&self, active: bool) {
         unsafe {
-            let reset = self.field(FOCUS_RESET);
-            let visible = GetWindowLongW(reset, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-            if active == visible {
-                return;
-            }
-            ShowWindow(reset, if active { SW_SHOWNA } else { SW_HIDE });
-            let mut client: RECT = std::mem::zeroed();
+            let toggle = self.field(FOCUS_TOGGLE);
+            let mut client = RECT::default();
             GetClientRect(self.hwnd, &mut client);
-            let mut bounds: RECT = std::mem::zeroed();
-            GetWindowRect(reset, &mut bounds);
-            let mut point = POINT {
-                x: bounds.left,
-                y: bounds.top,
-            };
-            ScreenToClient(self.hwnd, &mut point);
-            SetWindowPos(
-                self.field(FOCUS_TOGGLE),
-                null_mut(),
-                (client.right - self.s(if active { 300 } else { 182 })) / 2,
-                point.y,
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            let x = (client.right - self.s(if active { 300 } else { 182 })) / 2;
+            let bounds = widgets::field_box(toggle, self.hwnd);
+            if bounds.left != x {
+                SetWindowPos(
+                    toggle,
+                    null_mut(),
+                    x,
+                    bounds.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            self.set_visible(FOCUS_RESET, active);
         }
     }
     unsafe fn load_entry(&mut self, entry: &Entry) {
@@ -2464,6 +2450,12 @@ unsafe fn draw_item(view: &View, item: &DRAWITEMSTRUCT) {
                 t.field
             } else if primary {
                 t.accent
+            } else if tab && view.page == TIMERS && !active_tab && !t.high_contrast {
+                if hover || selected {
+                    design::blend(t.surface, t.tint, 45)
+                } else {
+                    t.surface
+                }
             } else if active_tab
                 || active_preset
                 || hover
@@ -2561,6 +2553,105 @@ unsafe fn choose_sound_file(owner: HWND) -> Result<Option<std::path::PathBuf>, S
         let length = path.iter().position(|c| *c == 0).ok_or("文件路径过长")?;
         Ok(Some(std::ffi::OsString::from_wide(&path[..length]).into()))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn timer_tabs_never_flash_a_second_selection_or_unavailable_actions() {
+    unsafe extern "system" fn watch(
+        hwnd: HWND,
+        msg: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        data: usize,
+    ) -> LRESULT {
+        unsafe {
+            if msg == WM_SHOWWINDOW && w != 0 {
+                (*(data as *const Cell<i32>)).set(GetDlgCtrlID(hwnd));
+            }
+            DefSubclassProc(hwnd, msg, w, l)
+        }
+    }
+    visual_checks::on_isolated_desktop(|| unsafe {
+        let profile = proxy_checks::Profile::new();
+        let mut app =
+            visual_checks::app_for_check(true, 120, &profile.directory.join("agenda.json"));
+        app.draft.interface.skin = config::Skin::Code;
+        app.draft.interface.corners = config::CornerStyle::Square;
+        app.draft.interface.calendar_layout = config::CalendarLayout::Stacked;
+        app.saved.interface = app.draft.interface.clone();
+        app.recreate_resources();
+        app.prewarm_panels();
+        let popup = app.panel;
+        ShowWindow(popup, SW_SHOWNOACTIVATE);
+        panel::show_timer(popup, true, app.organizer.clone());
+        let timer = panel::timer(popup);
+        let field = |id: u16| GetDlgItem(timer, i32::from(id));
+        let shown = Cell::new(0);
+        let unexpected = [LIST, FOCUS_RESET, TIMER_TOGGLE, TIMER_DELETE];
+        for id in unexpected {
+            assert_ne!(
+                SetWindowSubclass(field(id), Some(watch), 99, &shown as *const _ as usize),
+                0
+            );
+        }
+        let theme = design::Theme::new(true);
+        let mut rect = RECT::default();
+        GetClientRect(field(TIMER_TAB), &mut rect);
+        let frame = design::PaintBuffer::offscreen(rect.right, rect.bottom).unwrap();
+        let check_tabs = |current| {
+            if !theme.high_contrast {
+                for index in [0, 1] {
+                    let button = field(TIMER_TAB + index);
+                    SendMessageW(
+                        button,
+                        WM_PRINTCLIENT,
+                        frame.dc as usize,
+                        PRF_CLIENT as isize,
+                    );
+                    let color = GetPixel(frame.dc, rect.right / 8, rect.bottom / 2);
+                    assert_eq!(
+                        color == theme.tint,
+                        index == current,
+                        "color={color:x} current={current} tab={index}"
+                    );
+                }
+            }
+        };
+        let mut current = 0;
+        for tab in [1, 1, 0, 0, 1, 0] {
+            RedrawWindow(timer, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            let button = field(TIMER_TAB + tab);
+            assert_ne!(IsWindowVisible(button), 0);
+            SendMessageW(button, WM_MOUSEMOVE, 0, 0x00080008);
+            check_tabs(current);
+            SendMessageW(button, WM_LBUTTONDOWN, 1, 0x00080008);
+            check_tabs(current);
+            SendMessageW(button, WM_LBUTTONUP, 0, 0x00080008);
+            check_tabs(tab);
+            if tab == current {
+                let mut dirty = RECT::default();
+                GetUpdateRect(timer, &mut dirty, 0);
+                let bounds = widgets::field_box(button, timer);
+                assert!(
+                    dirty.bottom <= bounds.bottom,
+                    "reselecting a tab repainted its content"
+                );
+            }
+            SendMessageW(button, WM_MOUSELEAVE, 0, 0);
+            current = tab;
+            assert_eq!(IsWindowVisible(field(EMPTY_TIMERS)) != 0, tab == 1);
+            assert_eq!(IsWindowVisible(field(FOCUS_TOGGLE)) != 0, tab == 0);
+        }
+        for id in unexpected {
+            RemoveWindowSubclass(field(id), Some(watch), 99);
+        }
+        app.close_panel();
+        DestroyWindow(app.hwnd);
+        app.release_resources();
+        assert_eq!(shown.get(), 0, "temporarily visible control");
+    });
 }
 
 #[cfg(test)]
