@@ -28,7 +28,7 @@ Customize the Windows 11 clock and mirror tray icons across monitors. Click the 
 
 - **Clock → Input & displays** lets you choose which monitors show the clock and enable tray mirroring separately. Customize both clock lines with your own format, fonts, colors and weather.
 - **Design → Clock flyout** lets you switch between side-by-side and stacked layouts. Choose and reorder the calendar, weather, lunar date, agenda, historical events and Chinese almanac.
-- **Design → Appearance** offers Standard and Code styles, three palettes, rounded or square corners, and top or side navigation.
+- **Design → Appearance** offers Standard and Code styles, nine preset palettes, custom foreground and background colors, rounded or square corners, and top or side navigation.
 - **Reminders** brings together tasks, events, birthdays, anniversaries, countdowns, alarms and focus preferences. To start a Pomodoro session or countdown, click the taskbar clock and select **Timer**.
 - **Settings → Cloud sync** syncs items and preferences across PCs using an HTTPS WebDAV folder or a private GitHub or Gitee repository. Choose what to sync, then test the connection. The first sync combines items and uses existing cloud settings.
 
