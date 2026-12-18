@@ -142,6 +142,7 @@ struct Driver<B: Backend> {
     enabled: bool,
     revision: u64,
     recovery: Recovery,
+    last_frame_time: Option<DateTime<Local>>,
     unsupported_modules: bool,
     connection: Option<B::Session>,
     pending: Option<Pending<B::Prepared>>,
@@ -211,6 +212,7 @@ impl<B: Backend> Service<B> {
                 weather: None,
                 revision: 0,
                 recovery: Recovery::connecting(now),
+                last_frame_time: None,
                 unsupported_modules: false,
                 connection: None,
                 pending: None,
@@ -443,8 +445,18 @@ impl<B: Backend> Service<B> {
             return 200;
         }
         if matches!(driver.recovery.phase(), Phase::Running { .. }) {
-            clock::next_tick_millis(clock::needs_second_ticks(&driver.config.clock), wall_time)
-                .min(5000)
+            let seconds = clock::needs_second_ticks(&driver.config.clock);
+            // WM_TIMER can arrive early and the native update itself can span
+            // the boundary. Never schedule past a unit we haven't displayed.
+            let unit = if seconds { 1 } else { 60 };
+            if driver.config.tray.clock_enabled
+                && driver.last_frame_time.is_some_and(|last| {
+                    last.timestamp().div_euclid(unit) != wall_time.timestamp().div_euclid(unit)
+                })
+            {
+                return 50;
+            }
+            clock::next_tick_millis(seconds, wall_time).min(5000)
         } else {
             1000
         }
@@ -567,6 +579,7 @@ impl<B: Backend> Driver<B> {
                 clock::frame_with_weather(&self.config.clock, self.weather.as_ref(), wall_time);
             match connection.update(&frame) {
                 Ok(()) => {
+                    self.last_frame_time = Some(wall_time);
                     self.recovery.healthy(now);
                     if self.recovery.is_stable(now) {
                         connection.healthy();
@@ -623,6 +636,7 @@ impl<B: Backend> Driver<B> {
                     Ok(connection) => {
                         crate::event_log::record("connected", "taskbar session active");
                         self.connection = Some(connection);
+                        self.last_frame_time = Some(wall_time);
                         self.recovery.connected(now);
                     }
                     Err(failure) => {
@@ -1217,6 +1231,36 @@ mod tests {
         assert_eq!(service.tick_millis(time(0)), 1000);
         assert_eq!(service.snapshot().status, Status::Restoring);
         assert_eq!(native.prepared.get(), 1);
+    }
+    #[test]
+    fn rescheduling_after_a_display_boundary_catches_up_the_last_frame() {
+        let (service, native, mut config) = fixture();
+        config.clock.show_seconds = true;
+        service.configure(config.clone(), 0).unwrap();
+        connect(&service, &native);
+
+        // WM_TIMER arrived just early. Updating the native clock and the UI
+        // took 7 ms, so scheduling now targets a different displayed second.
+        let boundary = Local.timestamp_opt(1_700_000_040, 0).unwrap();
+        let early = boundary - chrono::Duration::milliseconds(3);
+        let after = boundary + chrono::Duration::milliseconds(4);
+        service.tick(1000, early).unwrap();
+        assert_eq!(service.tick_millis(after), 50);
+        service.tick(1050, after).unwrap();
+        assert!(service.tick_millis(after) > 900);
+
+        config.clock.show_seconds = false;
+        config.clock.time_format = "HH:mm".into();
+        config.clock.bottom_line.clear();
+        config.clock.tooltip_line.clear();
+        service.configure(config, 2000).unwrap();
+        service.tick(2000, early).unwrap();
+        assert_eq!(service.tick_millis(after), 50);
+        service.tick(2050, after).unwrap();
+        assert_eq!(
+            service.tick_millis(boundary + chrono::Duration::seconds(1)),
+            5000
+        );
     }
     #[test]
     fn invalidations_coalesce_and_discard_old_preflight_results() {

@@ -32,11 +32,12 @@ pub fn needs_second_ticks(config: &ClockConfig) -> bool {
             })
 }
 
-/// Time until the next displayed second or minute. Keep the UI timer at least 50 ms.
+/// Aim just past the boundary because Windows can dispatch WM_TIMER up to
+/// one system tick early. Recalculate from wall time so the margin never drifts.
 pub fn next_tick_millis(second_ticks: bool, now: DateTime<Local>) -> u32 {
     let period = if second_ticks { 1000 } else { 60_000 };
     let elapsed = now.second() * 1000 + now.timestamp_subsec_millis();
-    (period - elapsed % period).max(50)
+    (period - elapsed % period + 16).clamp(50, period)
 }
 
 /// Separate date/time patterns make lower-case `yyyymmdd` unambiguous:
@@ -305,8 +306,10 @@ mod tests {
         assert_eq!(next_tick_millis(true, minute), 1000);
 
         let mid = minute + chrono::Duration::milliseconds(49_250);
-        assert_eq!(next_tick_millis(false, mid), 10_750);
-        assert_eq!(next_tick_millis(true, mid), 750);
+        assert_eq!(next_tick_millis(false, mid), 10_766);
+        assert_eq!(next_tick_millis(true, mid), 766);
+        let next = mid + chrono::Duration::milliseconds(766);
+        assert_eq!(next_tick_millis(true, next), 1000);
 
         let last_ms = minute + chrono::Duration::milliseconds(59_999);
         assert_eq!(next_tick_millis(false, last_ms), 50);
