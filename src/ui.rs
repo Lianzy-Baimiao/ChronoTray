@@ -837,21 +837,6 @@ impl App {
             )
         }
     }
-    unsafe fn edit(&mut self, label: &str, value: &str, id: u16, x: i32, y: i32, w: i32) {
-        unsafe {
-            self.label(label, x, y, w, 22);
-            self.control(
-                "EDIT",
-                value,
-                id,
-                WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                x,
-                y + 25,
-                w,
-                30,
-            );
-        }
-    }
     unsafe fn check(&mut self, label: &str, checked: bool, id: u16, x: i32, y: i32, w: i32) {
         unsafe {
             let hwnd = self.control(

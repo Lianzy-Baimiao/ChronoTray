@@ -13,6 +13,9 @@ const TEST: u16 = 687;
 const SYNC: u16 = 688;
 pub(super) const FORGET: u16 = 689;
 const MESSAGE: u16 = 690;
+const ADDRESS_LABEL: u16 = 691;
+const USER_LABEL: u16 = 692;
+const SECRET_LABEL: u16 = 693;
 const PERIOD: Duration = Duration::from_secs(300);
 const NO_SECRET: &str = "请填写应用密码或访问令牌";
 const EDITING: &str = "请先完成当前编辑，再同步";
@@ -91,53 +94,44 @@ impl App {
                 94,
                 210,
             );
-            self.edit(
-                if dav { "目录地址" } else { "私有仓库" },
-                &c.cloud.address,
-                ADDRESS,
-                x,
-                148,
-                w,
-            );
-            let example = if dav {
-                "https://dav.example.com/LiteTray/"
-            } else {
-                "owner/repository"
-            };
-            SendMessageW(
-                self.field(ADDRESS),
-                EM_SETCUEBANNER,
-                0,
-                wide(example).as_ptr() as isize,
-            );
-            let split = if dav { (w + 16) / 2 } else { 0 };
-            if dav {
-                self.edit("用户名", &c.cloud.username, USER, x, 220, split - 16);
-            }
-            self.label(
-                if dav { "应用密码" } else { "访问令牌" },
-                x + split,
-                220,
-                w - split,
-                22,
-            );
+            let split = (w + 16) / 2;
             let secret = self.cloud.secret.clone();
-            self.control(
-                "EDIT",
-                &secret,
-                SECRET,
-                WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
-                x + split,
-                245,
-                w - split,
-                30,
-            );
+            for (id, label_id, label, value, left, top, width) in [
+                (ADDRESS, ADDRESS_LABEL, "", &c.cloud.address, x, 148, w),
+                (
+                    USER,
+                    USER_LABEL,
+                    "用户名",
+                    &c.cloud.username,
+                    x,
+                    220,
+                    split - 16,
+                ),
+                (SECRET, SECRET_LABEL, "", &secret, x + split, 220, w - split),
+            ] {
+                self.control(
+                    "STATIC",
+                    label,
+                    label_id,
+                    SS_LEFT as u32,
+                    left,
+                    top,
+                    width,
+                    22,
+                );
+                let mut style = WS_TABSTOP | ES_AUTOHSCROLL as u32;
+                if id == SECRET {
+                    style |= ES_PASSWORD as u32;
+                }
+                self.control("EDIT", value, id, style, left, top + 25, width, 30);
+            }
             SendMessageW(
                 self.field(SECRET),
                 EM_SETCUEBANNER,
                 0,
                 wide(tr("留空沿用已保存的凭据")).as_ptr() as isize,
             );
+            self.update_cloud_provider_fields(dav);
             self.button("测试连接", TEST, x, 295, 142);
             self.button("清除凭据", FORGET, x + 154, 295, 180);
             self.divider(x, 346, w);
@@ -171,6 +165,61 @@ impl App {
             self.button("立即同步", SYNC, x + w - 170, 528, 170);
             self.control("STATIC", "", MESSAGE, SS_LEFT as u32, x, 574, w, 44);
             self.refresh_cloud();
+        }
+    }
+    unsafe fn update_cloud_provider_fields(&self, dav: bool) {
+        unsafe {
+            set_text(
+                self.field(ADDRESS_LABEL),
+                if dav { "目录地址" } else { "私有仓库" },
+            );
+            set_text(
+                self.field(SECRET_LABEL),
+                if dav { "应用密码" } else { "访问令牌" },
+            );
+            let example = if dav {
+                "https://dav.example.com/LiteTray/"
+            } else {
+                "owner/repository"
+            };
+            SendMessageW(
+                self.field(ADDRESS),
+                EM_SETCUEBANNER,
+                0,
+                wide(example).as_ptr() as isize,
+            );
+
+            // Use the live field bounds so the credential row follows page scrolling and DPI.
+            let bounds = |id| {
+                let mut rect = RECT::default();
+                GetWindowRect(self.field(id), &mut rect);
+                MapWindowPoints(
+                    null_mut(),
+                    self.page_host,
+                    (&mut rect as *mut RECT).cast(),
+                    2,
+                );
+                rect
+            };
+            let address = bounds(ADDRESS);
+            let left = if dav {
+                bounds(USER).right + self.scale(16)
+            } else {
+                address.left
+            };
+            for (user, secret) in [(USER_LABEL, SECRET_LABEL), (USER, SECRET)] {
+                let row = bounds(user);
+                ShowWindow(self.field(user), if dav { SW_SHOWNA } else { SW_HIDE });
+                SetWindowPos(
+                    self.field(secret),
+                    null_mut(),
+                    left,
+                    row.top,
+                    address.right - left,
+                    row.bottom - row.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
         }
     }
     unsafe fn refresh_cloud(&self) {
@@ -226,8 +275,12 @@ impl App {
                     settings.username.clear();
                     self.cloud.discard();
                     self.draft.cloud = settings;
-                    self.render();
-                    SetFocus(self.field(SERVICE));
+                    // CBN_SELCHANGE runs on the combo's native click stack. Rebuilding
+                    // the page here would destroy the control before it returns.
+                    set_text(self.field(ADDRESS), "");
+                    set_text(self.field(USER), "");
+                    set_text(self.field(SECRET), "");
+                    self.update_cloud_provider_fields(self.draft.cloud.provider == Service::WebDav);
                 }
             } else {
                 if matches!(id, ADDRESS | USER) {
@@ -477,6 +530,78 @@ mod tests {
         fn drop(&mut self) {
             let _ = credentials::delete(&self.0);
         }
+    }
+
+    #[test]
+    fn cloud_provider_native_dropdown_survives_mouse_selection() {
+        visual_checks::on_isolated_desktop(|| unsafe {
+            let profile = proxy_checks::Profile::new();
+            let mut app =
+                visual_checks::app_for_check(true, 120, &profile.directory.join("agenda.json"));
+            app.page = PAGE;
+            app.render();
+            let hwnd = app.hwnd;
+            ShowWindow(hwnd, SW_SHOW);
+            let combo = app.field(SERVICE);
+            let host = app.page_host;
+            let address = app.field(ADDRESS);
+            let secret = app.field(SECRET);
+            STATE.with(|state| *state.borrow_mut() = Some(app));
+            SetFocus(combo);
+            for (index, expected) in [
+                (1, Service::GitHub),
+                (2, Service::Gitee),
+                (0, Service::WebDav),
+            ] {
+                set_text(address, "old-target");
+                set_text(secret, "draft-only");
+                SendMessageW(combo, CB_SHOWDROPDOWN, 1, 0);
+                assert_ne!(SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0), 0);
+                let mut info: COMBOBOXINFO = std::mem::zeroed();
+                info.cbSize = size_of::<COMBOBOXINFO>() as u32;
+                assert_ne!(GetComboBoxInfo(combo, &mut info), 0);
+                let mut row = RECT::default();
+                assert_ne!(
+                    SendMessageW(
+                        info.hwndList,
+                        LB_GETITEMRECT,
+                        index,
+                        &mut row as *mut _ as isize
+                    ),
+                    LB_ERR as isize
+                );
+                let point = ((row.top + row.bottom) as isize / 2) << 16 | 12;
+                SendMessageW(info.hwndList, WM_LBUTTONDOWN, 1, point);
+                SendMessageW(info.hwndList, WM_LBUTTONUP, 0, point);
+                STATE.with(|state| {
+                    let state = state.borrow();
+                    let app = state.as_ref().unwrap();
+                    assert_eq!(app.draft.cloud.provider, expected);
+                    assert_eq!(app.page_host, host);
+                    assert_eq!(app.field(SERVICE), combo);
+                    assert_ne!(IsWindow(combo), 0);
+                    assert_eq!(GetFocus(), combo);
+                    assert_eq!(app.field(SECRET), secret);
+                    assert!(!app.cloud.has_secret_change());
+                    assert!(app.draft.cloud.preferences && app.draft.cloud.entries);
+                    let mut full = RECT::default();
+                    let mut input = RECT::default();
+                    GetWindowRect(address, &mut full);
+                    GetWindowRect(secret, &mut input);
+                    assert_eq!(input.right, full.right);
+                    assert_eq!(input.left > full.left, expected == Service::WebDav);
+                    assert_eq!(
+                        GetWindowLongW(app.field(USER), GWL_STYLE) as u32 & WS_VISIBLE != 0,
+                        expected == Service::WebDav
+                    );
+                    assert_eq!(app.text(SECRET), "");
+                    assert_eq!(app.text(ADDRESS), "");
+                });
+            }
+            let mut app = STATE.with(|state| state.borrow_mut().take().unwrap());
+            DestroyWindow(hwnd);
+            app.release_resources();
+        });
     }
 
     #[test]
