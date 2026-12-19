@@ -7,7 +7,7 @@ $previousLanguage = $env:LITETRAY_RENDER_LANGUAGE
 try {
     $env:LITETRAY_RENDER_DIR = $output
     $env:LITETRAY_RENDER_LANGUAGE = $Language
-    & (Join-Path $PSScriptRoot 'Invoke-Cargo.ps1') -CargoArguments @('test','--bin','LiteTray','render_settings_artifacts','--','--ignored','--nocapture')
+    & (Join-Path $PSScriptRoot 'Invoke-Cargo.ps1') -CargoArguments @('test','--bin','ChronoTray','render_settings_artifacts','--','--ignored','--nocapture')
     Add-Type -AssemblyName System.Drawing
     Get-ChildItem -LiteralPath $output -Filter 'settings-*.bmp' | ForEach-Object {
         $bitmap = [Drawing.Bitmap]::FromFile($_.FullName)

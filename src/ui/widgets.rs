@@ -121,7 +121,7 @@ pub(super) fn prewarm_fonts() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         let _ = thread::Builder::new()
-            .name("LiteTray fonts".into())
+            .name("ChronoTray fonts".into())
             .spawn(|| {
                 fonts();
             });

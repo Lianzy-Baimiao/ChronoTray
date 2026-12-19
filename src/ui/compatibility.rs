@@ -1,11 +1,11 @@
 //! Disk inspection is a background operation, independent of page lifetime.
 //! Show driver acknowledgements separately from the last system file scan.
 use super::*;
-use litetray::compatibility::{
+use chronotray::compatibility::{
     self as inventory, Feature, FeatureStatus, Report, SupportProfile, ValidationScenario,
     ValidationStatus,
 };
-use litetray::taskbar_service::{Snapshot as ServiceSnapshot, Status};
+use chronotray::taskbar_service::{Snapshot as ServiceSnapshot, Status};
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -458,7 +458,7 @@ impl State {
                 (Feature::ClockInput, Activity::Running)
                     if config.clock.click_action == ClickAction::SystemCalendar =>
                 {
-                    "点击使用系统日历，音量操作由 LiteTray 处理"
+                    "点击使用系统日历，音量操作由 ChronoTray 处理"
                 }
                 (Feature::ClockInput, Activity::Running)
                     if !config.clock.volume_scroll && !config.clock.volume_mute =>
@@ -527,7 +527,7 @@ impl State {
                 if desktop {
                     "独立时钟正在运行，稍后会自动重试原生适配。"
                 } else {
-                    "保持联网，LiteTray 会自动重试适配。"
+                    "保持联网，ChronoTray 会自动重试适配。"
                 },
                 CHECK,
             )
@@ -573,7 +573,7 @@ impl State {
             } else if rows[2].activity == Activity::NoDisplay {
                 (
                     "这台电脑已适配",
-                    "接入副屏后，LiteTray 会自动尝试复制托盘。",
+                    "接入副屏后，ChronoTray 会自动尝试复制托盘。",
                     TRAY_SETTINGS,
                 )
             } else {
@@ -1355,7 +1355,7 @@ mod tests {
     }
     #[test]
     fn active_connection_reports_each_feature_independently_and_respects_fallbacks() {
-        use litetray::taskbar_service::ActiveFeatures;
+        use chronotray::taskbar_service::ActiveFeatures;
         let mut config = Config::default();
         config.tray.clock_enabled = true;
         config.tray.enabled = true;

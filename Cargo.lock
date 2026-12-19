@@ -102,6 +102,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "chronotray"
+version = "5.25.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "getrandom",
+ "litetray-adapter-protocol",
+ "litetray-event-log",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tyme4rs",
+ "ureq",
+ "url",
+ "windows",
+ "windows-core",
+ "windows-sys",
+ "winresource",
+]
+
+[[package]]
 name = "cookie"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -528,28 +550,6 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
-name = "litetray"
-version = "5.24.0"
-dependencies = [
- "base64",
- "chrono",
- "getrandom",
- "litetray-adapter-protocol",
- "litetray-event-log",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tyme4rs",
- "ureq",
- "url",
- "windows",
- "windows-core",
- "windows-sys",
- "winresource",
-]
 
 [[package]]
 name = "litetray-adapter-protocol"

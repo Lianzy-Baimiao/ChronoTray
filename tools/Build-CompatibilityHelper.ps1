@@ -32,7 +32,7 @@ $identityScript | & $pythonExecutable - $sourceDirectory $manifest
 if ($LASTEXITCODE -ne 0) { throw 'Cannot calculate the compatibility helper source identity.' }
 $arguments = @(
     '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--console',
-    '--name', 'LiteTray.Compatibility', '--distpath', $output,
+    '--name', 'ChronoTray.Compatibility', '--distpath', $output,
     '--workpath', (Join-Path $buildDirectory 'pyinstaller'), '--specpath', $buildDirectory,
     '--add-data', ($manifest + ';.'), '--collect-all', 'capstone', '--hidden-import', 'pefile',
     (Join-Path $sourceDirectory 'runtime_probe.py')
@@ -48,7 +48,7 @@ try {
     $env:PATH = $previousPath
 }
 if ($LASTEXITCODE -ne 0) { throw 'Compatibility helper packaging failed.' }
-$executable = Join-Path $output 'LiteTray.Compatibility.exe'
+$executable = Join-Path $output 'ChronoTray.Compatibility.exe'
 if (-not (Test-Path -LiteralPath $executable)) { throw 'Compatibility helper executable was not produced.' }
 $licenseDirectory = Join-Path $output 'Compatibility-Licenses'
 $licenseScript = @'

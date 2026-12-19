@@ -16,11 +16,11 @@
 
 点击任务栏时间，选择面板顶部的“计时器”，即可使用番茄钟或倒计时。默认专注 25 分钟，短休息 5 分钟，每四轮长休息 15 分钟。点击番茄钟左上角的齿轮，在“专注设置”中修改时长和轮数。每个阶段结束后手动启动下一阶段。倒计时可以同时运行多个，支持暂停、继续、删除和重启恢复。
 
-数据保存在 `%LOCALAPPDATA%\LiteTray\agenda.json`。通知需要 LiteTray 后台运行，并遵循 Windows 通知设置。退出后不会唤醒电脑；下次启动补发到期计时器和最近 24 小时内未发送的日程提醒，最近 50 条通知留在本机。无法读取的日程文件会保留，并阻止覆盖。当前支持 **农历显示**，生日/纪念日的农历重复尚未实现。
+数据保存在 `%LOCALAPPDATA%\LiteTray\agenda.json`。通知需要 ChronoTray 后台运行，并遵循 Windows 通知设置。退出后不会唤醒电脑；下次启动补发到期计时器和最近 24 小时内未发送的日程提醒，最近 50 条通知留在本机。无法读取的日程文件会保留，并阻止覆盖。当前支持 **农历显示**，生日/纪念日的农历重复尚未实现。
 
 ## 云同步
 
-进入“偏好 → 云同步”，在各台电脑上填写同一目标。选择同步内容，点击“测试连接”，再点击“保存并同步”。测试只读取目标。开启自动同步后，LiteTray 会在启动、保存或修改事项后尝试同步，并每 5 分钟检查一次。
+进入“偏好 → 云同步”，在各台电脑上填写同一目标。选择同步内容，点击“测试连接”，再点击“保存并同步”。测试只读取目标。开启自动同步后，ChronoTray 会在启动、保存或修改事项后尝试同步，并每 5 分钟检查一次。
 
 - WebDAV 需要已创建的 HTTPS 目录、用户名和应用密码。服务器需支持强 ETag 和条件写入。
 - GitHub 或 Gitee 需要已初始化的私有仓库，填写 `owner/repository` 和有读写文件权限的访问令牌。同步文件位于默认分支，Git 会保留历史版本。
@@ -32,17 +32,17 @@
 
 ## 使用与设置
 
-在“界面 → 外观”选择配色预设，或点“前景”“背景”打开取色器。浅色和深色模式各自保存一组自定义颜色。若文字与背景过于接近，LiteTray 会调整文字对比度并在底栏提示。确认预览后点“保存设置”。
+在“界面 → 外观”选择配色预设，或点“前景”“背景”打开取色器。浅色和深色模式各自保存一组自定义颜色。若文字与背景过于接近，ChronoTray 会调整文字对比度并在底栏提示。确认预览后点“保存设置”。
 
-拖动设置窗口中的空白区域可以移动窗口。关闭设置窗口会收至托盘；从托盘菜单或常规设置退出程序。配置保存在 `%LOCALAPPDATA%\LiteTray`。开机启动默认关闭。启用后，Windows 计划任务会在当前用户登录时以普通权限在后台启动 LiteTray。
+拖动设置窗口中的空白区域可以移动窗口。关闭设置窗口会收至托盘；从托盘菜单或常规设置退出程序。配置保存在 `%LOCALAPPDATA%\LiteTray`。开机启动默认关闭。启用后，Windows 计划任务会在当前用户登录时以普通权限在后台启动 ChronoTray。
 
 首页可以启用任务栏时钟，快捷操作只保存时钟开关。进入“时钟 → 时钟内容”可预览时钟、修改模板或恢复系统时钟。在“时钟 → 交互与多屏”选择点击时钟打开时间弹层或系统日历，设置滚轮调音量、中键静音、时钟显示范围和副屏图标。使用 `--background` 参数可在后台运行。
 
 时钟宽度留空时按两行实际内容自动扩展和收缩（配置中 `width: 0`）；需要固定宽度时可填 80–600。自动模式直接使用 XAML 的 Auto 布局，不按字符数估算。在“交互与多屏”勾选“复制主屏托盘图标和隐藏图标入口”并保存，副屏使用主屏的原生数据模型、显隐及内容宽度；时钟和图标复制可以独立开启。源屏保留原位图标。已增加原生输入坐标修正、隐藏图标弹层定位和系统菜单的跨 XAML 根代理。
 
-LiteTray 支持 Windows 11 x64。21H2 仅支持主屏时钟。系统更新后，LiteTray 会重新核对任务栏模块，首次自动适配可能需要联网下载微软符号文件。可在“偏好 → 兼容性”查看各项功能的适配情况和运行状态。退出后，适配器会在资源管理器下次重启时卸载。
+ChronoTray 支持 Windows 11 x64。21H2 仅支持主屏时钟。系统更新后，ChronoTray 会重新核对任务栏模块，首次自动适配可能需要联网下载微软符号文件。可在“偏好 → 兼容性”查看各项功能的适配情况和运行状态。退出后，适配器会在资源管理器下次重启时卸载。
 
-设置窗口标题和“关于”页显示当前版本号。使用便携版时，请先退出旧版本，再从新目录启动 LiteTray。新版检测到其他目录的旧实例时会显示双方路径。`LITETRAY_DATA_DIR` 可指定独立开发配置目录，凭据管理器仍按 Windows 用户共享。
+设置窗口标题和“关于”页显示当前版本号。使用便携版时，请先退出旧版本，再从新目录启动 ChronoTray。新版检测到其他目录的旧实例时会显示双方路径。`LITETRAY_DATA_DIR` 可指定独立开发配置目录，凭据管理器仍按 Windows 用户共享。
 
 ### 时间弹层
 
@@ -80,7 +80,7 @@ LiteTray 支持 Windows 11 x64。21H2 仅支持主屏时钟。系统更新后，
 
 支持调整顺序和刷新间隔。来源失败或过期后依次尝试，全部失败时使用有效缓存，并标记非实时。首次失败显示暂无数据；不会用示例值填充正式界面。天气服务 Key 存放于 Windows 凭据管理器，不写入配置 JSON。各服务的发布用途和额度须遵守其条款。
 
-启用“启动时检查更新”后，LiteTray 每次启动只请求一次最近 30 个公开 Release。手动检查会继续查找更早的 Release 和 Tag。两种检查都匿名访问 GitHub，结果显示在“关于与更新”。
+启用“启动时检查更新”后，ChronoTray 每次启动只请求一次最近 30 个公开 Release。手动检查会继续查找更早的 Release 和 Tag。两种检查都匿名访问 GitHub，结果显示在“关于与更新”。
 
 ## 构建与检查
 
@@ -90,8 +90,8 @@ LiteTray 支持 Windows 11 x64。21H2 仅支持主屏时钟。系统更新后，
 .\tools\Invoke-Cargo.ps1 build --workspace --release --locked
 .\tools\Invoke-Cargo.ps1 test --workspace --all-targets --locked
 .\tools\Invoke-Cargo.ps1 -CargoArguments @('clippy','--workspace','--all-targets','--locked','--','-D','warnings')
-.\tools\Test-XamlClock.ps1 -BinaryPath <release目录>\LiteTray.exe
-.\tools\Test-ShellSource.ps1 -BinaryPath <release目录>\LiteTray.exe
+.\tools\Test-XamlClock.ps1 -BinaryPath <release目录>\ChronoTray.exe
+.\tools\Test-ShellSource.ps1 -BinaryPath <release目录>\ChronoTray.exe
 .\tools\Render-Panel.ps1
 .\tools\Render-UI.ps1
 ```
@@ -103,14 +103,14 @@ LiteTray 支持 Windows 11 x64。21H2 仅支持主屏时钟。系统更新后，
 ```powershell
 .\tools\Build-Setup.ps1
 # 使用已构建的同版本完整包：
-.\tools\Build-Setup.ps1 -SkipBuild -BinaryPath .\dist\LiteTray-ui5101-weather-icons\LiteTray.exe
+.\tools\Build-Setup.ps1 -SkipBuild -BinaryPath .\dist\ChronoTray-ui5101-weather-icons\ChronoTray.exe
 ```
 
-输出命名为 `dist/LiteTray-<版本>-Setup-x64.exe`（当前为 `LiteTray-5.11.6-Setup-x64.exe`），旁边包含同名 SHA-256 校验文件和版本清单。中文安装向导默认按用户安装至 `%LOCALAPPDATA%\Programs\LiteTray`，创建开始菜单入口，可选桌面图标；无需管理员权限。升级正常退出旧宿主，使用按内容哈希区分的版本目录，已有开机启动项会指向新版。安装和卸载保留 `%LOCALAPPDATA%\LiteTray` 下的配置、日程及缓存；卸载不会删除用户凭据。安装程序不关闭 Windhawk，也不重启 Explorer。详见 [安装包说明](installer.md)。
+输出命名为 `dist/ChronoTray-<版本>-Setup-x64.exe`（当前为 `ChronoTray-5.25.0-Setup-x64.exe`），旁边包含同名 SHA-256 校验文件和版本清单。中文安装向导默认按用户安装至 `%LOCALAPPDATA%\Programs\ChronoTray`，创建开始菜单入口，可选桌面图标；无需管理员权限。升级正常退出旧宿主，使用按内容哈希区分的版本目录，已有开机启动项会指向新版。安装和卸载保留 `%LOCALAPPDATA%\LiteTray` 下的配置、日程及缓存；卸载不会删除用户凭据。安装程序不关闭 Windhawk，也不重启 Explorer。详见 [安装包说明](installer.md)。
 
 `Test-XamlClock` 与 `Test-ShellSource` 只创建自身控件，不访问 Explorer。当前 124 项自动测试通过，包含设置首次打开与最小化恢复、100 次跨入口打开、弹层内六类日程持久化、错误输入、删除、翻页、草稿保留，以及日程通知去重、计时器重启、日历切换重绘、农历闰月、放假补班与离线缓存回归。设置激活测试在独立进程及非输入桌面上运行，不切换用户桌面。任务栏适配代码未在 5.3/5.4 改动，5.2 的 153 项原生 XAML 检查覆盖集合变化、替换/恢复、Auto 宽度、输入路由、菜单祖先接口和绑定恢复。界面渲染覆盖十个页面的浅深色、所有计时 Tab、最小窗口尺寸、外层滚轮隔离及日历／弹层编辑区的多 DPI 状态。`--self-test-app-icon` 检查可执行文件图标资源及不同 DPI 的加载尺寸。
 
-2026-11-06 用户重新授权后，实际 GUI 启动与 Explorer 接入均成功。新增显式命令 `--test-secondary-clock <report.json>`：不打开窗口、不发送鼠标键盘输入，只向已核对的副屏原生时钟写入 6 次测试内容，检查系统刷新后仍保持，随后停止并检查恢复。没有副屏时拒绝修改。该命令确实会暂时更改副屏任务栏，不属于隔离自检；测试期间应关闭其他 LiteTray 原位连接。
+2026-11-06 用户重新授权后，实际 GUI 启动与 Explorer 接入均成功。新增显式命令 `--test-secondary-clock <report.json>`：不打开窗口、不发送鼠标键盘输入，只向已核对的副屏原生时钟写入 6 次测试内容，检查系统刷新后仍保持，随后停止并检查恢复。没有副屏时拒绝修改。该命令确实会暂时更改副屏任务栏，不属于隔离自检；测试期间应关闭其他 ChronoTray 原位连接。
 
 `--test-secondary-tray <report.json>` 在同一后台流程中额外检查副屏生成的原生应用图标数量、独立复制模式和停止恢复；用长短天气文字检查原生宽度确实自动变化。此命令不模拟鼠标点击，不能代替菜单和回调位置验收。
 

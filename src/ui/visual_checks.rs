@@ -2321,7 +2321,7 @@ fn settings_clock_navigation_stays_responsive() {
 #[test]
 fn compatibility_results_update_controls_without_rebuilding_or_switching_pages() {
     on_isolated_desktop(|| unsafe {
-        use litetray::compatibility::{Feature, FeatureStatus, ModuleStatus};
+        use chronotray::compatibility::{Feature, FeatureStatus, ModuleStatus};
         let mut app = app_for_check(
             false,
             96,
@@ -2787,7 +2787,7 @@ fn language_choice_persists_rebuilds_labels_and_preserves_user_text() {
         app.render();
         assert_eq!(window_text(app.field(SAVE)), "Save settings");
         assert_eq!(window_text(app.field(NAV + 1)), "Clock content");
-        assert_eq!(window_text(app.field(901)), "LiteTray");
+        assert_eq!(window_text(app.field(901)), "ChronoTray");
         assert_eq!(window_text(app.field(settings::main_id(4))), "Settings");
         assert_ne!(settings::main_id(4), settings::main_id(5));
         assert_eq!(window_text(app.field(settings::main_id(5))), "About");
@@ -3622,7 +3622,7 @@ fn settings_font_pickers_add_installed_names_on_first_use() {
             &std::env::temp_dir().join("litetray-font-list-unused.json"),
         );
         let installed = widgets::fonts();
-        let missing = "LiteTray 未安装的字体";
+        let missing = "ChronoTray 未安装的字体";
         app.draft.clock.top_style.font_family = Some(missing.into());
         app.page = 7;
         app.render();
@@ -4273,7 +4273,7 @@ fn closing_settings_saves_valid_edits_and_keeps_failed_saves_open() {
 }
 #[test]
 fn home_clock_restore_retry_never_requires_reenabling_the_clock() {
-    use litetray::taskbar_service::Status;
+    use chronotray::taskbar_service::Status;
     use settings::{HomeClockAction, home_clock_action};
     for enabled in [false, true] {
         assert_eq!(
@@ -4807,12 +4807,12 @@ fn settings_date_patterns_preview_validate_and_survive_navigation() {
     });
 }
 fn compatibility_snapshot_for_check() -> compatibility::Snapshot {
-    use litetray::compatibility::{
+    use chronotray::compatibility::{
         Feature, FeatureReport, FeatureStatus, ModuleReport, ModuleStatus, Report,
     };
     // Deterministic display data, never a scan of the host or evidence of a
     // live session. Every settings fixture suppresses automatic collection.
-    let supported_profiles = litetray::compatibility::support_catalog().unwrap();
+    let supported_profiles = chronotray::compatibility::support_catalog().unwrap();
     let profile = supported_profiles
         .iter()
         .find(|profile| profile.profile_id == "windows11-26300.9818-x64")
@@ -4824,7 +4824,7 @@ fn compatibility_snapshot_for_check() -> compatibility::Snapshot {
             name: module.name.clone(),
             relative_path: module.relative_path.clone(),
             status: ModuleStatus::Matched,
-            image: Some(litetray::pe::ImageIdentity {
+            image: Some(chronotray::pe::ImageIdentity {
                 machine: module.identity.machine,
                 image_size: module.identity.image_size,
                 timestamp: module.identity.timestamp,
@@ -4835,7 +4835,7 @@ fn compatibility_snapshot_for_check() -> compatibility::Snapshot {
                 pdb_age: module.identity.pdb_age,
             }),
             reason: None,
-            recognition: Some(litetray::compatibility::RecognitionReport {
+            recognition: Some(chronotray::compatibility::RecognitionReport {
                 basis: litetray_adapter_protocol::compatibility::MatchBasis::ExactImage,
                 evidence_profile: profile.profile_id.clone(),
                 implementation: "Synthetic display fixture; not live evidence".into(),
@@ -4931,7 +4931,7 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
-            wide("LiteTray visual fixture").as_ptr(),
+            wide("ChronoTray visual fixture").as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             0,
             0,
@@ -5445,12 +5445,12 @@ fn render_settings_artifacts() {
                         let mut enabled = app.saved.clone();
                         enabled.tray.clock_enabled = true;
                         enabled.tray.enabled = true;
-                        let session = litetray::taskbar_service::Snapshot {
+                        let session = chronotray::taskbar_service::Snapshot {
                             enabled: true,
                             clock_enabled: true,
-                            status: litetray::taskbar_service::Status::Running,
+                            status: chronotray::taskbar_service::Status::Running,
                             reason: None,
-                            active: Some(litetray::taskbar_service::ActiveFeatures {
+                            active: Some(chronotray::taskbar_service::ActiveFeatures {
                                 clocks: 2,
                                 requested_clocks: 2,
                                 tray: Some(true),
@@ -5478,11 +5478,11 @@ fn render_settings_artifacts() {
                                     if scenario == "unsupported"
                                         || matches!(
                                             item.feature,
-                                            litetray::compatibility::Feature::TrayMirroring
-                                                | litetray::compatibility::Feature::SystemAreas
+                                            chronotray::compatibility::Feature::TrayMirroring
+                                                | chronotray::compatibility::Feature::SystemAreas
                                         )
                                     {
-                                        item.status = litetray::compatibility::FeatureStatus::UnsupportedModules;
+                                        item.status = chronotray::compatibility::FeatureStatus::UnsupportedModules;
                                     }
                                 }
                             }
@@ -5899,7 +5899,7 @@ fn flyout_edges_stay_fixed_through_timer_and_editing() {
 #[test]
 fn countdown_deletion_clears_vacated_row_and_requires_new_selection() {
     on_isolated_desktop(|| unsafe {
-        use litetray::organizer::Store;
+        use chronotray::organizer::Store;
         let directory = std::env::temp_dir().join(format!(
             "litetray-countdowns-{}-{}",
             std::process::id(),
@@ -5998,7 +5998,7 @@ fn countdown_deletion_clears_vacated_row_and_requires_new_selection() {
 #[test]
 fn native_agenda_editor_persists_six_types_and_timer_actions() {
     on_isolated_desktop(|| {
-        use litetray::organizer::{Kind, Store};
+        use chronotray::organizer::{Kind, Store};
         unsafe {
             let directory = std::env::temp_dir().join(format!(
                 "litetray-ui-{}-{}",

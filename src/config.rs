@@ -225,7 +225,7 @@ pub struct UpdateConfig {
 impl Default for UpdateConfig {
     fn default() -> Self {
         Self {
-            repository: "Lianzy-Baimiao/LiteTray".into(),
+            repository: "Lianzy-Baimiao/ChronoTray".into(),
             include_prerelease: false,
             check_on_startup: false,
         }
@@ -355,8 +355,16 @@ pub fn load(path: &Path) -> Result<Config, String> {
             if bytes.len() > 1024 * 1024 {
                 return Err("配置文件过大".into());
             }
-            let config: Config =
+            let mut config: Config =
                 serde_json::from_slice(&bytes).map_err(|e| format!("配置解析失败：{e}"))?;
+            // GitHub redirects the old repository, but update requests reject redirects.
+            if config
+                .updates
+                .repository
+                .eq_ignore_ascii_case("Lianzy-Baimiao/LiteTray")
+            {
+                config.updates.repository = UpdateConfig::default().repository;
+            }
             config.validate()?;
             Ok(config)
         }
@@ -409,6 +417,25 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upgrade_preserves_update_preferences_and_custom_repositories() {
+        let path =
+            std::env::temp_dir().join(format!("chronotray-updates-{}.json", std::process::id()));
+        for (previous, expected) in [
+            ("lianzy-baimiao/LiteTray", "Lianzy-Baimiao/ChronoTray"),
+            ("custom/LiteTray", "custom/LiteTray"),
+        ] {
+            let mut config = Config::default();
+            config.updates.repository = previous.into();
+            config.updates.include_prerelease = true;
+            save(&path, &config).unwrap();
+            let restored = load(&path).unwrap();
+            assert_eq!(restored.updates.repository, expected);
+            assert!(restored.updates.include_prerelease);
+        }
+        fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn clock_style_roundtrip_defaults_and_validation() {
         let mut c: Config = serde_json::from_str(r#"{"clock":{"top_line":"%time%"}}"#).unwrap();

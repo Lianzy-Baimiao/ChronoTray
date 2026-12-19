@@ -164,7 +164,7 @@ impl Card {
                 0,
                 t.text,
             );
-            if let Some(day) = litetray::almanac::for_date(date) {
+            if let Some(day) = chronotray::almanac::for_date(date) {
                 add(None, day.lunar, 1, t.text);
                 add(None, day.cycles, 1, t.muted);
                 let good = if t.high_contrast {

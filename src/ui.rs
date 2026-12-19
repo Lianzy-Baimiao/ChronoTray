@@ -41,7 +41,7 @@ mod weather_location;
 mod weather_refresh;
 mod widgets;
 use chrono::{Local, Utc};
-use litetray::{
+use chronotray::{
     clock,
     config::{self, Appearance, ClickAction, Config, MonitorScope, Provider},
     festivals, holidays, http,
@@ -267,7 +267,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             let other = FindWindowW(wide(&settings_class).as_ptr(), null());
             let result = (|| {
                 if other.is_null() {
-                    return Err("另一个 LiteTray 实例正在启动或退出，请稍后再试。".into());
+                    return Err("另一个 ChronoTray 实例正在启动或退出，请稍后再试。".into());
                 }
                 // Sharing a profile is a single-instance invariant. A copy in
                 // another directory must not silently impersonate this build.
@@ -277,10 +277,10 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
                     MessageBoxW(
                         null_mut(),
                         wide(&format!(
-                            "另一个目录的 LiteTray 正在运行，本次新版尚未启动。\r\n\r\n正在运行：\r\n{running}\r\n\r\n你刚打开：\r\n{}\r\n\r\n请从旧版的“常规设置 → 退出程序”或托盘菜单退出，再重新打开新版。只点窗口右上角关闭会收至托盘。",
+                            "另一个目录的 ChronoTray 正在运行，本次新版尚未启动。\r\n\r\n正在运行：\r\n{running}\r\n\r\n你刚打开：\r\n{}\r\n\r\n请从旧版的“常规设置 → 退出程序”或托盘菜单退出，再重新打开新版。只点窗口右上角关闭会收至托盘。",
                             requested.display()
                         )).as_ptr(),
-                        wide(tr("LiteTray · 需要先退出旧版")).as_ptr(),
+                        wide(tr("ChronoTray · 需要先退出旧版")).as_ptr(),
                         MB_OK | MB_ICONINFORMATION,
                     );
                     return Ok(());
@@ -346,7 +346,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class_name.as_ptr(),
-            wide(&format!("LiteTray · {UI_REVISION}")).as_ptr(),
+            wide(&format!("{} · {UI_REVISION}", tr("ChronoTray · 托盘日历"))).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -472,7 +472,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         app.start_weather(false);
         app.start_update(UpdateTrigger::Startup);
         if init.elapsed().as_millis() >= 500 {
-            litetray::event_log::record(
+            chronotray::event_log::record(
                 "slow UI startup",
                 &format!(
                     "resources {} ms, render {} ms, tray {} ms, workers {} ms",
@@ -532,7 +532,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         });
         CloseHandle(mutex);
         RoUninitialize();
-        litetray::platform::sound::stop();
+        chronotray::platform::sound::stop();
         Ok(())
     }
 }
@@ -570,7 +570,7 @@ impl App {
         unsafe {
             SetWindowTextW(
                 self.hwnd,
-                wide(&format!("LiteTray · {UI_REVISION}")).as_ptr(),
+                wide(&format!("{} · {UI_REVISION}", tr("ChronoTray · 托盘日历"))).as_ptr(),
             );
             self.shell_layout = None;
             self.release_resources();
@@ -1115,11 +1115,7 @@ impl App {
                 self.children.push(self.sidebar);
                 let brand = self.control(
                     "STATIC",
-                    if interface::code() {
-                        "> LiteTray"
-                    } else {
-                        "LiteTray"
-                    },
+                    "托盘日历",
                     901,
                     SS_LEFT as u32,
                     if top { 48 } else { 46 },
@@ -1127,7 +1123,12 @@ impl App {
                     106,
                     28,
                 );
-                SendMessageW(brand, WM_SETFONT, self.title_font as usize, 1);
+                let font = if top && i18n::english() {
+                    self.font
+                } else {
+                    self.title_font
+                };
+                SendMessageW(brand, WM_SETFONT, font as usize, 1);
                 self.create_navigation(width);
                 ShowWindow(self.sidebar, SW_SHOWNA);
                 let status = self.control(
@@ -1679,12 +1680,12 @@ impl App {
         self.taskbar
             .as_ref()
             .map(|service| service.snapshot())
-            .filter(|state| state.status != litetray::taskbar_service::Status::Busy)
+            .filter(|state| state.status != chronotray::taskbar_service::Status::Busy)
             .map_or(self.saved.tray.clock_enabled, |state| state.clock_enabled)
     }
 
     unsafe fn sync_desktop_clocks(&mut self) {
-        use litetray::taskbar_service::Status;
+        use chronotray::taskbar_service::Status;
         let snapshot = self.taskbar.as_ref().map(|service| service.snapshot());
         if snapshot
             .as_ref()
@@ -1719,7 +1720,7 @@ impl App {
         } else if self.desktop_clocks.is_empty() {
             "所选屏幕当前不可用，可在交互与多屏中更改显示范围。"
         } else {
-            "独立时钟显示在所选屏幕的任务栏上方，点击可打开 LiteTray 日历。"
+            "独立时钟显示在所选屏幕的任务栏上方，点击可打开 ChronoTray 日历。"
         }
     }
 
@@ -1773,13 +1774,13 @@ impl App {
                         self.field(212),
                         i32::from(!matches!(
                             state.status,
-                            litetray::taskbar_service::Status::Preparing
-                                | litetray::taskbar_service::Status::Busy
+                            chronotray::taskbar_service::Status::Preparing
+                                | chronotray::taskbar_service::Status::Busy
                         )),
                     );
                     set_text(
                         self.field(213),
-                        if state.status == litetray::taskbar_service::Status::Unsupported
+                        if state.status == chronotray::taskbar_service::Status::Unsupported
                             && state.clock_enabled
                         {
                             "关闭独立时钟"
@@ -1788,7 +1789,7 @@ impl App {
                         },
                     );
                     EnableWindow(self.field(213), i32::from(state.clock_enabled));
-                    let status = if state.status == litetray::taskbar_service::Status::Unsupported
+                    let status = if state.status == chronotray::taskbar_service::Status::Unsupported
                         && state.clock_enabled
                     {
                         let message = tr(self.desktop_clock_message());
@@ -2031,7 +2032,7 @@ impl App {
             data.uFlags = NIF_INFO;
             data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME | NIIF_NOSOUND;
             let sound = self.organizer.borrow().data.sound.clone();
-            if let Err(error) = litetray::platform::sound::play(&sound, false) {
+            if let Err(error) = chronotray::platform::sound::play(&sound, false) {
                 self.set_status(error);
             }
             for (target, source) in data
@@ -2065,7 +2066,7 @@ impl App {
             data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             data.uCallbackMessage = WM_TRAY;
             data.hIcon = app_icon::load(self.dpi, false);
-            let tip = wide(tr("LiteTray · 日历与天气\n左键展开面板，右键打开菜单"));
+            let tip = wide(tr("ChronoTray · 托盘日历\n左键展开面板，右键打开菜单"));
             for (dest, src) in data.szTip.iter_mut().zip(tip) {
                 *dest = src;
             }
@@ -2265,7 +2266,7 @@ impl App {
             let hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | WS_EX_TOPMOST | WS_EX_COMPOSITED,
                 wide(PANEL_CLASS).as_ptr(),
-                wide(tr("LiteTray 日历与天气")).as_ptr(),
+                wide(tr("ChronoTray 日历与天气")).as_ptr(),
                 WS_POPUP | WS_BORDER | WS_CLIPCHILDREN,
                 anchor.left,
                 anchor.top,
@@ -2826,7 +2827,7 @@ impl App {
                     };
                     open_target(&link);
                 }
-                607 => open_target("https://github.com/Lianzy-Baimiao/LiteTray"),
+                607 => open_target("https://github.com/Lianzy-Baimiao/ChronoTray"),
                 _ if self.page == 5 => {
                     if let Some(url) = about::destination(id) {
                         open_target(url);
@@ -2872,18 +2873,18 @@ unsafe fn running_executable(window: HWND) -> Result<String, String> {
         let mut pid = 0;
         GetWindowThreadProcessId(window, &mut pid);
         if pid == 0 {
-            return Err("无法识别正在运行的 LiteTray，请退出旧实例后重试。".into());
+            return Err("无法识别正在运行的 ChronoTray，请退出旧实例后重试。".into());
         }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
-            return Err("无法核对已运行的 LiteTray 版本，请退出旧实例后重试。".into());
+            return Err("无法核对已运行的 ChronoTray 版本，请退出旧实例后重试。".into());
         }
         let mut path = vec![0u16; 32768];
         let mut length = path.len() as u32;
         let success = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) != 0;
         CloseHandle(process);
         if !success {
-            return Err("无法读取已运行的 LiteTray 路径，请退出旧实例后重试。".into());
+            return Err("无法读取已运行的 ChronoTray 路径，请退出旧实例后重试。".into());
         }
         Ok(String::from_utf16_lossy(&path[..length as usize]))
     }
@@ -2931,7 +2932,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             id.get() != 0 && msg == id.get()
         });
         if created {
-            litetray::event_log::record("invalidate", "TaskbarCreated");
+            chronotray::event_log::record("invalidate", "TaskbarCreated");
             TRAY_READD.with(|pending| pending.set(true));
             PANELS_INVALIDATED.with(|pending| pending.set(true));
             schedule_environment_check(hwnd, false);
@@ -2945,7 +2946,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     | PBT_APMRESUMECRITICAL
             )
         {
-            litetray::event_log::record("invalidate", &format!("power resume 0x{w:x}"));
+            chronotray::event_log::record("invalidate", &format!("power resume 0x{w:x}"));
             PANELS_INVALIDATED.with(|pending| pending.set(true));
             schedule_environment_check(hwnd, false);
         }
@@ -2959,7 +2960,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             if msg == WM_DISPLAYCHANGE {
                 PANELS_INVALIDATED.with(|pending| pending.set(true));
             }
-            litetray::event_log::record(
+            chronotray::event_log::record(
                 if msg == WM_DISPLAYCHANGE {
                     "invalidate"
                 } else {
@@ -2988,8 +2989,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 taskbar_clock::WM_PREPARED => service.preparation_pending(),
                 WM_TASKBAR_CONFIGURED => matches!(
                     service.snapshot().status,
-                    litetray::taskbar_service::Status::Waiting
-                        | litetray::taskbar_service::Status::Restoring
+                    chronotray::taskbar_service::Status::Waiting
+                        | chronotray::taskbar_service::Status::Restoring
                 ),
                 _ => w == 1 || service.environment_pending(),
             };
@@ -3097,7 +3098,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         }
                     }
                     let busy = app.taskbar.as_ref().is_some_and(|service| {
-                        service.snapshot().status == litetray::taskbar_service::Status::Busy
+                        service.snapshot().status == chronotray::taskbar_service::Status::Busy
                     });
                     if !busy {
                         KillTimer(hwnd, 3);

@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const HELPER: &str = "LiteTray.Compatibility.exe";
+const HELPER: &str = "ChronoTray.Compatibility.exe";
 const MODULES: [&str; 4] = [
     "System32/taskbar.dll",
     "System32/twinui.pcshell.dll",

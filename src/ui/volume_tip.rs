@@ -1,7 +1,7 @@
 //! Passive feedback anchored to the clock which produced the audio action.
 //! Independent of App borrows, so modal settings cannot lose this notification.
 use super::*;
-use litetray::platform::volume::{self, Feedback, Level};
+use chronotray::platform::volume::{self, Feedback, Level};
 
 const CLASS: &str = "LiteTray.Volume.1";
 const HIDE: usize = 1;

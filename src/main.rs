@@ -4,10 +4,10 @@ mod ui;
 
 fn main() {
     let result = run();
-    litetray::taskbar_safety::flush(std::time::Duration::from_millis(200));
-    litetray::event_log::flush(std::time::Duration::from_millis(100));
+    chronotray::taskbar_safety::flush(std::time::Duration::from_millis(200));
+    chronotray::event_log::flush(std::time::Duration::from_millis(100));
     if let Err(error) = result {
-        eprintln!("LiteTray: {error}");
+        eprintln!("ChronoTray: {error}");
         #[cfg(windows)]
         if !std::env::args().any(|a| {
             matches!(
@@ -37,8 +37,8 @@ fn main() {
                 use windows_sys::Win32::UI::WindowsAndMessaging::*;
                 MessageBoxW(
                     std::ptr::null_mut(),
-                    litetray::platform::wide(&error).as_ptr(),
-                    litetray::platform::wide("LiteTray").as_ptr(),
+                    chronotray::platform::wide(&error).as_ptr(),
+                    chronotray::platform::wide("ChronoTray").as_ptr(),
                     MB_OK | MB_ICONERROR,
                 );
             }
@@ -48,7 +48,7 @@ fn main() {
 }
 #[cfg(windows)]
 fn run() -> Result<(), String> {
-    use litetray::{config, http, platform, update, weather};
+    use chronotray::{config, http, platform, update, weather};
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     // Setup runs these commands synchronously, before profile access or UI initialization.
     match arguments.first().map(String::as_str) {
@@ -81,7 +81,7 @@ fn run() -> Result<(), String> {
                 );
             }
         };
-        let report = litetray::compatibility::collect(&root, build)?;
+        let report = chronotray::compatibility::collect(&root, build)?;
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new()
@@ -273,7 +273,7 @@ fn run() -> Result<(), String> {
         }
         Some("--help") => {
             println!(
-                "LiteTray [--settings | --calendar | --clock-preview | --background | --show-secondary [calendar|agenda|alarms|timers|clock|weather-format|appearance|proxy|interface] | --diagnose [file] | --compatibility-report <new-report.json> [--system-root <Windows-directory>] | --weather-check [file] | --check-updates | --self-test-app-icon | --self-test-clock | --self-test-shell-source | --self-test-preview-recovery | --test-secondary-clock <report.json> | --test-secondary-tray <report.json> | --test-taskbar-compatibility <new-report.json> [--clock-only] (LIVE primary takeover and restore; isolated test systems only) | --prepare-symbols [cache] | --probe-taskbar [file] | --inspect-taskbar [file]]"
+                "ChronoTray [--settings | --calendar | --clock-preview | --background | --show-secondary [calendar|agenda|alarms|timers|clock|weather-format|appearance|proxy|interface] | --diagnose [file] | --compatibility-report <new-report.json> [--system-root <Windows-directory>] | --weather-check [file] | --check-updates | --self-test-app-icon | --self-test-clock | --self-test-shell-source | --self-test-preview-recovery | --test-secondary-clock <report.json> | --test-secondary-tray <report.json> | --test-taskbar-compatibility <new-report.json> [--clock-only] (LIVE primary takeover and restore; isolated test systems only) | --prepare-symbols [cache] | --probe-taskbar [file] | --inspect-taskbar [file]]"
             );
             Ok(())
         }
@@ -294,5 +294,5 @@ fn run() -> Result<(), String> {
 }
 #[cfg(not(windows))]
 fn run() -> Result<(), String> {
-    Err("LiteTray 桌面程序仅支持 Windows".into())
+    Err("ChronoTray 桌面程序仅支持 Windows".into())
 }

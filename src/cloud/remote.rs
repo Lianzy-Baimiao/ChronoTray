@@ -180,7 +180,7 @@ impl Remote {
             bytes
         } else {
             let mut data =
-                serde_json::json!({"message":"Sync LiteTray", "content": STANDARD.encode(bytes)});
+                serde_json::json!({"message":"Sync ChronoTray", "content": STANDARD.encode(bytes)});
             if let Some(sha) = revision {
                 data["sha"] = sha.into();
             }

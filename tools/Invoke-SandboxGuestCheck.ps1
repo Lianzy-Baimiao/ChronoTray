@@ -104,7 +104,7 @@ try {
 {"schema_version":1,"tray":{"enabled":false,"clock_enabled":false},"weather":{"enabled":false},"updates":{"check_on_startup":false},"start_with_windows":false}
 '@,$utf8)
     $env:LITETRAY_DATA_DIR=$profile
-    $binary = Join-Path $app 'LiteTray.exe'
+    $binary = Join-Path $app 'ChronoTray.exe'
     $checks = @(
         @{name='compatibility';arguments=@('--compatibility-report',('"'+(Join-Path $output 'compatibility.json')+'"'));json='compatibility.json'},
         @{name='diagnostics';arguments=@('--diagnose',('"'+(Join-Path $output 'diagnostics.json')+'"'));json='diagnostics.json'},

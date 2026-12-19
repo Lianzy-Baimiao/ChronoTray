@@ -26,9 +26,9 @@ if (-not $SkipBuild) {
 $metadataText = & cargo metadata --format-version 1 --no-deps --locked --manifest-path (Join-Path $projectRoot 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Cargo release version.' }
 $metadata = ($metadataText -join "`n") | ConvertFrom-Json
-$package = @($metadata.packages | Where-Object { $_.name -eq 'litetray' })
+$package = @($metadata.packages | Where-Object { $_.name -eq 'chronotray' })
 if ($package.Count -ne 1 -or $package[0].version -notmatch '^\d+\.\d+\.\d+$') {
-    throw 'The LiteTray package must have one numeric major.minor.patch release version.'
+    throw 'The ChronoTray package must have one numeric major.minor.patch release version.'
 }
 $version = $package[0].version
 if (-not $SkipBuild) {
@@ -39,18 +39,18 @@ if (-not $SkipBuild) {
         } else {
             $metadata.target_directory
         }
-        $BinaryPath = Join-Path $target 'release\LiteTray.exe'
+        $BinaryPath = Join-Path $target 'release\ChronoTray.exe'
     }
     $helperOutput = Split-Path $BinaryPath -Parent
     & (Join-Path $PSScriptRoot 'Build-CompatibilityHelper.ps1') -OutputDirectory $helperOutput | Out-Null
 }
-$payload = Join-Path $projectRoot 'build\installer-payload'
+$payload = Join-Path $projectRoot 'build\chronotray-installer-payload'
 & (Join-Path $PSScriptRoot 'Package.ps1') -BinaryPath $BinaryPath -OutputDirectory $payload | Out-Null
-$executableVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $payload 'LiteTray.exe'))
+$executableVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $payload 'ChronoTray.exe'))
 if ($executableVersion.ProductVersion -ne $version -or $executableVersion.FileVersion -ne $version) {
     throw "The packaged executable version ($($executableVersion.ProductVersion)) does not match Cargo ($version). Rebuild before packaging."
 }
-$names = @('LiteTray.exe','litetray_taskbar_adapter.dll','LiteTray.Compatibility.exe')
+$names = @('ChronoTray.exe','litetray_taskbar_adapter.dll','ChronoTray.Compatibility.exe')
 $hashes = @($names | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $payload $_) -Algorithm SHA256).Hash.ToLowerInvariant() })
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
@@ -63,11 +63,11 @@ $arguments = @(
     '/Q', "/DPayloadDir=$payload", "/DAppVersion=$version", "/DBuildId=$buildId",
     "/DExeHash=$($hashes[0])", "/DAdapterHash=$($hashes[1])",
     "/DHelperHash=$($hashes[2])",
-    "/O$output", (Join-Path $projectRoot 'installer\LiteTray.iss')
+    "/O$output", (Join-Path $projectRoot 'installer\ChronoTray.iss')
 )
 & $CompilerPath @arguments
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-$setupBase = "LiteTray-$version-Setup-x64"
+$setupBase = "ChronoTray-$version-Setup-x64"
 $setupName = "$setupBase.exe"
 $setup = Join-Path $output $setupName
 $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -77,7 +77,7 @@ $manifest = [ordered]@{
     buildId = $buildId
     setup = $setupName
     sha256 = $setupHash
-    executable = "versions\$buildId\LiteTray.exe"
+    executable = "versions\$buildId\ChronoTray.exe"
     binaries = [ordered]@{}
 }
 for ($i = 0; $i -lt $names.Count; $i++) { $manifest.binaries[$names[$i]] = $hashes[$i] }

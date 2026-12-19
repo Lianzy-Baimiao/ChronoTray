@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $hostProcess = Get-Process -Id $ProcessId
-if ([IO.Path]::GetFileName($hostProcess.Path) -ne 'LiteTray.exe') {
+if ([IO.Path]::GetFileName($hostProcess.Path) -ne 'ChronoTray.exe') {
     throw 'The target must be the running LiteTray host.'
 }
 if (-not (Test-Path -LiteralPath $LogPath)) { throw 'The running host event log is required.' }

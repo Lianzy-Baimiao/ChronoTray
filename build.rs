@@ -5,13 +5,10 @@ fn main() {
             .set_icon_with_id("assets/projects/fluentcal.ico", "2")
             .set_icon_with_id("assets/projects/liteview.ico", "3")
             .set_icon_with_id("assets/projects/airplay3.ico", "4")
-            .set("ProductName", "LiteTray")
-            .set(
-                "FileDescription",
-                "LiteTray — native Windows tray and calendar",
-            )
+            .set("ProductName", "ChronoTray")
+            .set("FileDescription", "ChronoTray · 托盘日历")
             .set_manifest(include_str!("assets/app.manifest"))
-            .compile_for("LiteTray")
+            .compile_for("ChronoTray")
             .expect("Windows resources could not be compiled");
     }
     println!("cargo:rerun-if-changed=assets/app.manifest");

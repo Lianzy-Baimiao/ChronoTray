@@ -1,4 +1,4 @@
-//! Appearance belongs to LiteTray's UI thread and owned windows. Backdrops
+//! Appearance belongs to ChronoTray's UI thread and owned windows. Backdrops
 //! use DWM; the Explorer adapter does not receive these settings.
 use super::*;
 use config::{CornerStyle, InterfaceConfig, InterfaceStyle};

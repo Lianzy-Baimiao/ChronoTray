@@ -941,7 +941,7 @@ unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
             }
         }
         if let Some(area) = geo.cell(Almanac)
-            && let Some(day) = litetray::almanac::for_date(v.calendar.selected)
+            && let Some(day) = chronotray::almanac::for_date(v.calendar.selected)
         {
             add(&day.suitable, 58, area.top + 14, geo.width - 80);
             add(&day.avoid, 58, area.top + 49, geo.width - 80);
@@ -2158,7 +2158,7 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 heading.push_str(" · ");
                 heading.push_str(&holiday.name);
             }
-            let details = litetray::almanac::for_date(v.calendar.selected)
+            let details = chronotray::almanac::for_date(v.calendar.selected)
                 .map(|day| day.summary)
                 .unwrap_or_else(|| tr("该日期暂无农历数据").into());
             let heading_width = typography::line_width(&heading, v.fonts[0]).unwrap_or(s(100));
@@ -2197,7 +2197,7 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
             );
         }
         if let Some(area) = geo.cell(Almanac) {
-            if let Some(day) = litetray::almanac::for_date(v.calendar.selected) {
+            if let Some(day) = chronotray::almanac::for_date(v.calendar.selected) {
                 for (label, value, color, y) in [
                     ("宜", day.suitable, t.secondary(), 14),
                     ("忌", day.avoid, t.warm(), 49),

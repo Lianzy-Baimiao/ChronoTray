@@ -110,7 +110,7 @@ impl Client {
             .timeout_global(Some(Duration::from_secs(timeout_seconds)))
             .max_redirects(0)
             .user_agent(concat!(
-                "LiteTray/",
+                "ChronoTray/",
                 env!("CARGO_PKG_VERSION"),
                 " (https://github.com/Lianzy-Baimiao)"
             ))

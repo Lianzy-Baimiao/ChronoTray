@@ -255,7 +255,7 @@ mod tests {
                     if url.ends_with("page=1") {
                         Value::Array(vec![release("v0.1.0", false); 100])
                     } else {
-                        json!([{"draft":false,"tag_name":"v1.11.0","name":"Release notes","html_url":"https://github.com/Lianzy-Baimiao/LiteTray/releases/tag/v1.11.0"}])
+                        json!([{"draft":false,"tag_name":"v1.11.0","name":"Release notes","html_url":"https://github.com/Lianzy-Baimiao/ChronoTray/releases/tag/v1.11.0"}])
                     }
                 } else {
                     json!([{"name":"v1.11.0"},{"name":"v9.0.0-beta.1"}])
@@ -296,7 +296,7 @@ mod tests {
         assert!(!status.text().contains("Token"));
     }
     fn release(tag: &str, pre: bool) -> Value {
-        json!({"draft":false,"tag_name":tag,"prerelease":pre,"html_url":format!("https://github.com/Lianzy-Baimiao/LiteTray/releases/tag/{tag}")})
+        json!({"draft":false,"tag_name":tag,"prerelease":pre,"html_url":format!("https://github.com/Lianzy-Baimiao/ChronoTray/releases/tag/{tag}")})
     }
     #[test]
     fn startup_checks_one_release_page_even_when_full_or_rate_limited() {

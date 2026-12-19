@@ -202,7 +202,7 @@ try {
         throw 'The XAML clock prerequisite did not confirm isolated success.'
     }
     $app = Join-Path $work 'app'
-    $binary = Join-Path $app 'LiteTray.exe'
+    $binary = Join-Path $app 'ChronoTray.exe'
     $null = Invoke-RecordedCheck 'shell-source' @('--self-test-shell-source') 'shell-source.stdout.json' 90000 {
         param($result)
         if ($result.explorer_accessed -ne $false -or

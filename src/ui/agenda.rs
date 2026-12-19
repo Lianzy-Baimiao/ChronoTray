@@ -2,7 +2,7 @@
 //! calendar and background notification pump.
 use super::*;
 use chrono::{NaiveDate, NaiveTime};
-use litetray::organizer::{Entry, FocusSettings, Kind, Phase, Repeat, Store};
+use chronotray::organizer::{Entry, FocusSettings, Kind, Phase, Repeat, Store};
 pub(super) const ID: u16 = 960;
 pub(super) const HISTORY_TAB: usize = 2;
 pub(super) const CHANGED: u32 = WM_APP + 84;
@@ -1675,7 +1675,7 @@ impl View {
     unsafe fn sync_sound_button(&mut self) {
         unsafe {
             let stop = self.field(SOUND_STOP);
-            let playing = litetray::platform::sound::is_playing();
+            let playing = chronotray::platform::sound::is_playing();
             if (GetWindowLongW(stop, GWL_STYLE) as u32 & WS_VISIBLE != 0) != playing {
                 ShowWindow(stop, if playing { SW_SHOWNA } else { SW_HIDE });
                 if playing {
@@ -1969,9 +1969,9 @@ impl View {
                     }
                 }
                 SOUND_PREVIEW => {
-                    litetray::platform::sound::play(&self.read_sound()?, true)?;
+                    chronotray::platform::sound::play(&self.read_sound()?, true)?;
                     self.sync_sound_button();
-                    self.message = if litetray::platform::sound::is_playing() {
+                    self.message = if chronotray::platform::sound::is_playing() {
                         PREVIEW_MESSAGE
                     } else {
                         "静音"
@@ -1979,7 +1979,7 @@ impl View {
                     .into();
                 }
                 SOUND_STOP => {
-                    litetray::platform::sound::stop();
+                    chronotray::platform::sound::stop();
                     self.sync_sound_button();
                     self.message = "已停止响铃".into();
                 }

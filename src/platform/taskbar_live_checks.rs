@@ -501,7 +501,7 @@ fn check(config: &Config, mirror: bool) -> Value {
         let active = connection.as_ref().expect("prepared connection");
         let mut frame = crate::clock::frame(&selected.clock, "副屏连接测试", chrono::Local::now());
         frame.text.top = "LT CHECK 01".into();
-        frame.text.bottom = "LiteTray 副屏".into();
+        frame.text.bottom = "ChronoTray 副屏".into();
         active.start(frame.clone())?;
         report["checks"]
             .as_array_mut()
@@ -510,9 +510,9 @@ fn check(config: &Config, mirror: bool) -> Value {
         for tick in 1..=6 {
             frame.text.top = format!("LT CHECK {tick:02}");
             frame.text.bottom = if tick == 3 {
-                "LiteTray 自适应宽度检查：这是一行更长的天气文字"
+                "ChronoTray 自适应宽度检查：这是一行更长的天气文字"
             } else {
-                "LiteTray 副屏"
+                "ChronoTray 副屏"
             }
             .into();
             active.update(frame.clone())?;

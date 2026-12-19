@@ -26,7 +26,7 @@ fn logon_task_migrates_updates_and_removes_only_its_installation() {
                 .join(scheduler.name.to_string())
                 .join("中文 测试 & 1");
             let old = root.join(r"versions\old\LiteTray.exe");
-            let new = root.join(r"versions\new\LiteTray.exe");
+            let new = root.join(r"versions\new\ChronoTray.exe");
             let other = root.join(r"portable\versions\other\LiteTray.exe");
             scheduler.update(Change::Upgrade, &old)?;
             assert!(scheduler.existing()?.is_none());

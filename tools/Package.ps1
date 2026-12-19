@@ -3,20 +3,20 @@ param([string]$BinaryPath,[string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $projectRoot=Split-Path $PSScriptRoot -Parent
 if (-not $BinaryPath) {
-    $standard=Join-Path $projectRoot 'target\release\LiteTray.exe'
-    $local=Join-Path $env:USERPROFILE '.cargo-target\litetray\release\LiteTray.exe'
+    $standard=Join-Path $projectRoot 'target\release\ChronoTray.exe'
+    $local=Join-Path $env:USERPROFILE '.cargo-target\litetray\release\ChronoTray.exe'
     $BinaryPath=if(Test-Path -LiteralPath $standard){$standard}else{$local}
 }
 if(-not (Test-Path -LiteralPath $BinaryPath)){throw 'Build the release executable first.'}
 $adapter=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_taskbar_adapter.dll'
 if(-not(Test-Path -LiteralPath $adapter)){throw 'Build the complete release workspace; the adapter DLL is required.'}
-$helper=Join-Path (Split-Path $BinaryPath -Parent) 'LiteTray.Compatibility.exe'
+$helper=Join-Path (Split-Path $BinaryPath -Parent) 'ChronoTray.Compatibility.exe'
 if(-not(Test-Path -LiteralPath $helper)){throw 'Build the automatic compatibility helper with tools/Build-CompatibilityHelper.ps1 for this binary directory.'}
 $output = if ($OutputDirectory) {
     $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 } else {
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path -LiteralPath $BinaryPath).Path).ProductVersion
-    Join-Path $projectRoot "dist\LiteTray-$version-windows-x64"
+    Join-Path $projectRoot "dist\ChronoTray-$version-windows-x64"
 }
 [IO.Directory]::CreateDirectory($output)|Out-Null
 function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
@@ -27,9 +27,9 @@ function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
         (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash) { return }
     Copy-Item -LiteralPath $Source -Destination $Destination
 }
-Copy-BinaryIfChanged $BinaryPath (Join-Path $output 'LiteTray.exe')
+Copy-BinaryIfChanged $BinaryPath (Join-Path $output 'ChronoTray.exe')
 Copy-BinaryIfChanged $adapter (Join-Path $output 'litetray_taskbar_adapter.dll')
-Copy-BinaryIfChanged $helper (Join-Path $output 'LiteTray.Compatibility.exe')
+Copy-BinaryIfChanged $helper (Join-Path $output 'ChronoTray.Compatibility.exe')
 $licenses = Join-Path (Split-Path $BinaryPath -Parent) 'Compatibility-Licenses'
 if (-not (Test-Path -LiteralPath (Join-Path $licenses 'components.json'))) {
     throw 'Build the compatibility helper and its bundled license directory before packaging.'
@@ -130,7 +130,7 @@ foreach($name in $documents){
     [IO.Directory]::CreateDirectory((Split-Path $destination -Parent))|Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $name) -Destination $destination
 }
-$hashes=foreach($name in (@('LiteTray.exe','litetray_taskbar_adapter.dll','LiteTray.Compatibility.exe','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents+$licenseFiles)){
+$hashes=foreach($name in (@('ChronoTray.exe','litetray_taskbar_adapter.dll','ChronoTray.Compatibility.exe','README.md','THIRD-PARTY-NOTICES.md')+$contentDlls+$documents+$licenseFiles)){
     $hash=Get-FileHash -LiteralPath (Join-Path $output $name) -Algorithm SHA256
     $hash.Hash.ToLowerInvariant()+'  '+$name
 }

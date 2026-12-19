@@ -76,7 +76,7 @@ fn reserve_fault(counter: &AtomicU32) -> Option<usize> {
 
 fn path() -> Option<&'static [u16]> {
     PATH.get_or_init(|| {
-        // Only Explorer writes the shared log. Self-tests in LiteTray.exe or
+        // Only Explorer writes the shared log. Self-tests in ChronoTray.exe or
         // cargo test processes intentionally provoke failures.
         if !host_is_explorer() {
             return None;

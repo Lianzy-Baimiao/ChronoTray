@@ -1,7 +1,7 @@
-//! Ordinary LiteTray windows for displaying the saved clock when the taskbar
+//! Ordinary ChronoTray windows for displaying the saved clock when the taskbar
 //! implementation is unavailable. All HWNDs and GDI resources belong to this UI thread.
 use super::*;
-use litetray::platform::volume;
+use chronotray::platform::volume;
 use litetray_adapter_protocol::activation::{Input, Options};
 use litetray_adapter_protocol::clock::{Alignment, Frame, Style};
 use std::collections::hash_map::Entry;

@@ -1,10 +1,10 @@
 [package]
-name = "litetray"
-version = "5.24.0"
+name = "chronotray"
+version = "5.25.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Native Windows taskbar, clock, calendar and weather companion"
-repository = "https://github.com/Lianzy-Baimiao/LiteTray"
+repository = "https://github.com/Lianzy-Baimiao/ChronoTray"
 license = "Apache-2.0"
 publish = false
 
@@ -63,5 +63,5 @@ strip = true
 panic = "abort"
 
 [[bin]]
-name = "LiteTray"
+name = "ChronoTray"
 path = "src/main.rs"

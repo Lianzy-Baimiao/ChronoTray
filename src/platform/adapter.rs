@@ -80,7 +80,7 @@ pub fn self_test_clock_owner() -> Result<(), String> {
         let window = CreateWindowExW(
             0,
             super::wide("STATIC").as_ptr(),
-            super::wide("LiteTray isolated child receiver").as_ptr(),
+            super::wide("ChronoTray isolated child receiver").as_ptr(),
             0,
             0,
             0,
@@ -143,7 +143,7 @@ pub fn self_test_clock_owner() -> Result<(), String> {
             || target_pid == 0
             || target_pid == GetCurrentProcessId()
         {
-            return Err("隔离测试目标不是另一 LiteTray 进程的时钟端点".into());
+            return Err("隔离测试目标不是另一 ChronoTray 进程的时钟端点".into());
         }
         use windows_sys::Win32::System::Threading::*;
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, target_pid);

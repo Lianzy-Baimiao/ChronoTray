@@ -217,7 +217,7 @@ impl Scheduler {
     }
 }
 
-// Setup stores each build in <app>\versions\<build>\LiteTray.exe. Paths
+// Setup stores each build in <app>\versions\<build>\ChronoTray.exe. Paths
 // may differ in case and an older build can already have been removed.
 fn same_install(exe: &Path, target: &Path) -> bool {
     let Some(versions) = exe.parent().and_then(Path::parent) else {
@@ -226,9 +226,9 @@ fn same_install(exe: &Path, target: &Path) -> bool {
     versions
         .file_name()
         .is_some_and(|name| name.eq_ignore_ascii_case("versions"))
-        && target
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case("LiteTray.exe"))
+        && target.file_name().is_some_and(|name| {
+            name.eq_ignore_ascii_case("ChronoTray.exe") || name.eq_ignore_ascii_case("LiteTray.exe")
+        })
         && target
             .parent()
             .and_then(Path::parent)

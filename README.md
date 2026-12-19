@@ -1,10 +1,10 @@
-# LiteTray
+# ChronoTray · 托盘日历
 
 **English** · [简体中文](README.zh-CN.md)
 
-Customize the Windows 11 clock and mirror tray icons across monitors. Click the clock to see your calendar, weather and plans for the day.
+ChronoTray (formerly LiteTray) is an open-source Windows 11 taskbar calendar. Customize the Windows 11 clock and mirror tray icons across monitors. Click the clock to see your calendar, weather and plans for the day.
 
-[**Download for Windows x64**](https://github.com/Lianzy-Baimiao/LiteTray/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/usage.md)
+[**Download for Windows x64**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/usage.md)
 
 <p align="center">
   <picture>
@@ -34,7 +34,7 @@ Customize the Windows 11 clock and mirror tray icons across monitors. Click the 
 
 ## Installation and compatibility
 
-On Windows 11 x64, run `LiteTray-<version>-Setup-x64.exe` to install for your account, or extract `LiteTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
+On Windows 11 x64, run `ChronoTray-<version>-Setup-x64.exe` to install for your account, or extract `ChronoTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
 
 Windows 11 21H2 supports the primary clock only. Automatic setup needs internet access to download Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
 
@@ -43,4 +43,4 @@ Windows 11 21H2 supports the primary clock only. Automatic setup needs internet 
 
 ---
 
-[Report an issue](https://github.com/Lianzy-Baimiao/LiteTray/issues) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Support on Afdian](https://ifdian.net/a/lianzy)
+[Report an issue](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Support on Afdian](https://ifdian.net/a/lianzy)

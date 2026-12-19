@@ -246,7 +246,7 @@ unsafe fn same_installation(pid: u32) -> bool {
         let parent = std::path::Path::new(&dll).parent();
         parent.is_some_and(|parent| {
             parent
-                .join("LiteTray.exe")
+                .join("ChronoTray.exe")
                 .to_string_lossy()
                 .eq_ignore_ascii_case(&host)
         })

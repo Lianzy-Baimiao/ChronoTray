@@ -1,5 +1,5 @@
 use super::*;
-use litetray::cloud::{self, Provider as Service, Settings};
+use chronotray::cloud::{self, Provider as Service, Settings};
 
 pub(super) const PAGE: usize = 14;
 const SERVICE: u16 = 680;
@@ -178,7 +178,7 @@ impl App {
                 if dav { "应用密码" } else { "访问令牌" },
             );
             let example = if dav {
-                "https://dav.example.com/LiteTray/"
+                "https://dav.example.com/ChronoTray/"
             } else {
                 "owner/repository"
             };
@@ -403,7 +403,7 @@ impl App {
         let tx = self.tx.clone();
         let hwnd = self.hwnd as usize;
         thread::Builder::new()
-            .name("LiteTray cloud".into())
+            .name("ChronoTray cloud".into())
             .spawn(move || {
                 i18n::set_language(config.language);
                 let target = config.cloud.clone();

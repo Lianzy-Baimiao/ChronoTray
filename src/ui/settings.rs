@@ -457,9 +457,9 @@ pub(super) enum HomeClockAction {
 }
 pub(super) fn home_clock_action(
     enabled: bool,
-    status: Option<litetray::taskbar_service::Status>,
+    status: Option<chronotray::taskbar_service::Status>,
 ) -> HomeClockAction {
-    use litetray::taskbar_service::Status;
+    use chronotray::taskbar_service::Status;
     if status == Some(Status::RestoreBlocked) {
         HomeClockAction::RetryRestore
     } else if enabled {
@@ -636,7 +636,7 @@ impl App {
             let (x, w) = content_column(width, 664);
             self.section("启动与语言", x, 96, w);
             self.check(
-                "登录 Windows 时启动 LiteTray",
+                "登录 Windows 时启动 ChronoTray",
                 c.start_with_windows,
                 502,
                 x,
@@ -663,7 +663,7 @@ impl App {
             self.button("打开配置目录", 503, x, 424, w);
             self.button("导出诊断信息", 504, x, 470, w);
             self.divider(x, 524, w);
-            self.button("退出 LiteTray", EXIT, x, 544, w);
+            self.button("退出 ChronoTray", EXIT, x, 544, w);
             self.sync_proxy_controls();
         }
     }

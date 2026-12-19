@@ -67,7 +67,7 @@ impl App {
                 app_icon::load(interface::layout_dpi(self.dpi) * 2, true) as usize,
                 0,
             );
-            let name = self.label("LiteTray", x + 80, 106, w - 370, 32);
+            let name = self.label("ChronoTray · 托盘日历", x + 80, 106, w - 370, 32);
             SendMessageW(name, WM_SETFONT, self.title_font as usize, 0);
             self.caption(
                 &format!("{UI_REVISION}  ·  Lianzy-Baimiao"),

@@ -59,7 +59,7 @@ foreach ($line in [IO.File]::ReadAllLines($manifest)) {
     }
     $files.Add([pscustomobject]@{ relative_path=$relative; sha256=$digest; source=$source })
 }
-foreach ($required in @('LiteTray.exe','litetray_taskbar_adapter.dll')) {
+foreach ($required in @('ChronoTray.exe','litetray_taskbar_adapter.dll')) {
     if (-not $names.Contains($required)) { throw "Required binary absent from package manifest: $required" }
 }
 $runId = 'sandbox-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)

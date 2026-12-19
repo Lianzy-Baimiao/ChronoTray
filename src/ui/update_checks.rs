@@ -57,7 +57,7 @@ fn release_matching_the_settings_version_is_already_up_to_date() {
                     serde_json::json!([{
                         "draft": false,
                         "tag_name": tag,
-                        "html_url": format!("https://github.com/Lianzy-Baimiao/LiteTray/releases/tag/{tag}")
+                        "html_url": format!("https://github.com/Lianzy-Baimiao/ChronoTray/releases/tag/{tag}")
                     }])
                 } else {
                     serde_json::json!([{"name": tag}])

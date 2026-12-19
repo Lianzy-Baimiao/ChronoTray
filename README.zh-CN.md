@@ -1,10 +1,10 @@
-# LiteTray · 轻托盘
+# ChronoTray · 托盘日历
 
 [English](README.md) · **简体中文**
 
-在每块屏幕上查看时间、天气和托盘图标。单击任务栏时钟，打开日历和今天的安排。
+ChronoTray（托盘日历，原 LiteTray）是一款开源的 Windows 11 任务栏日历。你可以在每块屏幕上查看时间、天气和托盘图标。单击任务栏时钟，打开日历和今天的安排。
 
-[**下载 Windows x64 版**](https://github.com/Lianzy-Baimiao/LiteTray/releases/latest) · [更新记录](CHANGELOG.md) · [使用指南](docs/usage.md)
+[**下载 Windows x64 版**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [更新记录](CHANGELOG.md) · [使用指南](docs/usage.md)
 
 <p align="center">
   <picture>
@@ -34,13 +34,13 @@
 
 ## 安装与兼容性
 
-支持 Windows 11 x64。下载 `LiteTray-<版本>-Setup-x64.exe` 为当前用户安装，或解压 `LiteTray-<版本>-windows-x64.zip` 直接运行。配置和日程保存在 `%LOCALAPPDATA%\LiteTray`。
+支持 Windows 11 x64。下载 `ChronoTray-<版本>-Setup-x64.exe` 为当前用户安装，或解压 `ChronoTray-<版本>-windows-x64.zip` 直接运行。配置和日程保存在 `%LOCALAPPDATA%\LiteTray`。
 
 Windows 11 21H2 仅支持主屏时钟。首次自动适配需要联网下载微软符号文件。可在 **偏好 → 兼容性** 查看本机支持的功能。[兼容性说明](docs/compatibility.md)
 
 > [!WARNING]
-> 时钟和托盘复制会向资源管理器加载适配器，调用未公开的 Windows 接口。适配器出错可能导致资源管理器重启，任务栏和桌面短暂消失。退出 LiteTray 后，适配器会在资源管理器下次重启时卸载。
+> 时钟和托盘复制会向资源管理器加载适配器，调用未公开的 Windows 接口。适配器出错可能导致资源管理器重启，任务栏和桌面短暂消失。退出 ChronoTray 后，适配器会在资源管理器下次重启时卸载。
 
 ---
 
-[反馈问题](https://github.com/Lianzy-Baimiao/LiteTray/issues) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md) · [爱发电](https://ifdian.net/a/lianzy)
+[反馈问题](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md) · [爱发电](https://ifdian.net/a/lianzy)

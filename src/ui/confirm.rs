@@ -162,7 +162,7 @@ impl Dialog {
             );
             let message = tr(match self.prompt {
                 Prompt::Close => "关闭设置前，要保存本次修改吗？",
-                Prompt::Exit => "退出 LiteTray 前，要保存本次修改吗？",
+                Prompt::Exit => "退出 ChronoTray 前，要保存本次修改吗？",
                 Prompt::Discard => "放弃所有页面尚未保存的设置？",
             });
             design::text(

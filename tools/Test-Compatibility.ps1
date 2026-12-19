@@ -5,7 +5,7 @@ $executable=(Resolve-Path -LiteralPath $BinaryPath).Path
 $directory=Join-Path ([IO.Path]::GetTempPath()) ('litetray-compatibility-'+[Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($directory)|Out-Null
 # Copy only the EXE: disk export must work without either adapter DLL.
-$isolated=Join-Path $directory 'LiteTray.exe'
+$isolated=Join-Path $directory 'ChronoTray.exe'
 Copy-Item -LiteralPath $executable -Destination $isolated
 $data=Join-Path $directory 'profile'
 [IO.Directory]::CreateDirectory($data)|Out-Null
