@@ -39,7 +39,7 @@ On Windows 11 x64, run `LiteTray-<version>-Setup-x64.exe` to install for your ac
 Windows 11 21H2 supports the primary clock only. Automatic setup needs internet access to download Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
 
 > [!WARNING]
-> **This development build can cause File Explorer to restart.** The clock and tray features load an adapter into Explorer that uses undocumented Windows interfaces. If it fails, the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
+> The clock and tray features load an adapter into File Explorer that uses undocumented Windows interfaces. If the adapter fails, Explorer may restart and the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
 
 ---
 

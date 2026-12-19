@@ -75,7 +75,7 @@ use windows_sys::Win32::{
 };
 
 const CLASS: &str = "LiteTray.Settings.1";
-const UI_REVISION: &str = concat!("开发版 ", env!("CARGO_PKG_VERSION"));
+const UI_REVISION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const SS_LEFT: i32 = 0;
 const SS_ICON: i32 = 3;
 const SS_RIGHT: i32 = 2;
@@ -126,13 +126,6 @@ const PAGES: [&str; 15] = [
     "时间弹层",
     "云同步",
 ];
-fn revision_label() -> String {
-    if i18n::english() {
-        UI_REVISION.replace("开发版", "Dev")
-    } else {
-        UI_REVISION.into()
-    }
-}
 thread_local! {static STATE:RefCell<Option<App>>=const{RefCell::new(None)};}
 // Independent of App's modal-dialog borrow. Each native call retains its own
 // Rc, so reentrant window teardown cannot unload a module still on the stack.
@@ -353,7 +346,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class_name.as_ptr(),
-            wide(&format!("LiteTray · {}", revision_label())).as_ptr(),
+            wide(&format!("LiteTray · {UI_REVISION}")).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -577,7 +570,7 @@ impl App {
         unsafe {
             SetWindowTextW(
                 self.hwnd,
-                wide(&format!("LiteTray · {}", revision_label())).as_ptr(),
+                wide(&format!("LiteTray · {UI_REVISION}")).as_ptr(),
             );
             self.shell_layout = None;
             self.release_resources();

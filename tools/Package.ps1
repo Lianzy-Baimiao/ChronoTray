@@ -12,7 +12,12 @@ $adapter=Join-Path (Split-Path $BinaryPath -Parent) 'litetray_taskbar_adapter.dl
 if(-not(Test-Path -LiteralPath $adapter)){throw 'Build the complete release workspace; the adapter DLL is required.'}
 $helper=Join-Path (Split-Path $BinaryPath -Parent) 'LiteTray.Compatibility.exe'
 if(-not(Test-Path -LiteralPath $helper)){throw 'Build the automatic compatibility helper with tools/Build-CompatibilityHelper.ps1 for this binary directory.'}
-$output=if($OutputDirectory){$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)}else{Join-Path $projectRoot 'dist\LiteTray-dev-windows-x64'}
+$output = if ($OutputDirectory) {
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+} else {
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path -LiteralPath $BinaryPath).Path).ProductVersion
+    Join-Path $projectRoot "dist\LiteTray-$version-windows-x64"
+}
 [IO.Directory]::CreateDirectory($output)|Out-Null
 function Copy-BinaryIfChanged([string]$Source, [string]$Destination) {
     # Explorer may retain an identical adapter DLL after a test. Do not try to

@@ -70,7 +70,7 @@ impl App {
             let name = self.label("LiteTray", x + 80, 106, w - 370, 32);
             SendMessageW(name, WM_SETFONT, self.title_font as usize, 0);
             self.caption(
-                &format!("{}  ·  Lianzy-Baimiao", revision_label()),
+                &format!("{UI_REVISION}  ·  Lianzy-Baimiao"),
                 x + 80,
                 142,
                 w - 370,
