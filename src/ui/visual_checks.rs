@@ -6425,6 +6425,7 @@ fn device_notifications_preserve_open_calendar_until_display_layout_changes() {
         };
         std::env::set_var("LITETRAY_DATA_DIR", &profile.directory);
         let mut app = app_for_check(false, 96, &profile.directory.join("agenda.json"));
+        app.render();
         app.monitor_snapshot = displays::collect();
         assert!(!app.monitor_snapshot.displays.is_empty());
         app.prewarm_panels();
@@ -6454,6 +6455,48 @@ fn device_notifications_preserve_open_calendar_until_display_layout_changes() {
             STATE.with(|state| state.borrow().as_ref().unwrap().panel),
             popup
         );
+
+        // Windows broadcasts settings changes alongside device notifications.
+        // An open calendar must survive both the broadcast and an already
+        // queued prewarm, including while the next clock click is in progress.
+        let mut bounds = RECT::default();
+        GetWindowRect(popup, &mut bounds);
+        let anchor = popup::Rect {
+            left: bounds.left,
+            right: bounds.left + 80,
+            top: bounds.top,
+            bottom: bounds.top + 40,
+        };
+        panel::open(popup, anchor, false);
+        for message in [
+            WM_SETTINGCHANGE,
+            WM_THEMECHANGED,
+            WM_DWMCOLORIZATIONCOLORCHANGED,
+        ] {
+            SendMessageW(hwnd, message, 0, 0);
+            SendMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
+            assert_ne!(
+                IsWindowVisible(popup),
+                0,
+                "broadcast {message} closed the calendar"
+            );
+            assert_eq!(GetDlgItem(popup, dashboard::ID as i32), view);
+            let mut current = RECT::default();
+            GetWindowRect(popup, &mut current);
+            assert_eq!((current.left, current.top), (bounds.left, bounds.top));
+        }
+        STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            let app = state.as_mut().unwrap();
+            assert_eq!(app.panel, popup);
+            app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
+            assert_eq!(
+                IsWindowVisible(popup),
+                0,
+                "the next release must close the calendar"
+            );
+            ShowWindow(popup, SW_SHOWNOACTIVATE);
+        });
 
         // A changed work area must still rebuild the attached layout, even
         // when the only available notification was the generic device event.

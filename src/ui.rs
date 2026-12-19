@@ -565,6 +565,12 @@ impl App {
         design::Theme::new(self.dark()).text
     }
     unsafe fn recreate_resources(&mut self) {
+        unsafe {
+            self.clear_attached_panels();
+            self.refresh_resources();
+        }
+    }
+    unsafe fn refresh_resources(&mut self) {
         i18n::set_language(self.saved.language);
         let previous_interface = interface::current();
         interface::configure(&self.draft.interface);
@@ -574,7 +580,6 @@ impl App {
                 wide(&format!("LiteTray · {}", revision_label())).as_ptr(),
             );
             self.shell_layout = None;
-            self.clear_attached_panels();
             self.release_resources();
             let face = design::font_face();
             self.font = make_font(interface::text_pixels(14, self.dpi), 400, &face);
@@ -672,6 +677,11 @@ impl App {
     }
     unsafe fn prewarm_panels(&mut self) {
         unsafe {
+            // A clock click may have opened the flyout before this queued
+            // prewarm runs. Preparing another monitor would hide it.
+            if !self.panel.is_null() && IsWindowVisible(self.panel) != 0 {
+                return;
+            }
             let mut areas: Vec<RECT> = vec![];
             unsafe extern "system" fn collect(
                 monitor: HMONITOR,
@@ -3366,14 +3376,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         SetTimer(hwnd, 2, 500, None);
                     }
                     design::invalidate_theme();
-                    {
-                        let fields = app.input_snapshot();
-                        let _ = app.collect_page();
-                        app.recreate_resources();
-                        app.render();
-                        app.restore_inputs(fields);
-                        PostMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
-                    }
+                    let fields = app.input_snapshot();
+                    let _ = app.collect_page();
+                    // A broadcast between clock press and release must not
+                    // destroy the flyout the release is about to toggle.
+                    app.refresh_resources();
+                    app.render();
+                    app.restore_inputs(fields);
                     Some(0)
                 }
                 WM_ERASEBKGND => {
