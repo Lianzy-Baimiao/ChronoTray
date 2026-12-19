@@ -6982,6 +6982,77 @@ fn clock_regression_focus_change_between_down_and_release_closes_once() {
         SendMessageW(popup, WM_ACTIVATE, WA_INACTIVE as usize, app.hwnd as isize);
         app.show_panel_at(anchor, PanelOrigin::TaskbarClock);
         assert_eq!(IsWindowVisible(popup), 0, "release reopened the calendar");
+
+        // Explorer can move the clock while the calendar is open. Reproduce
+        // the 52 px shift observed on 22000.318 on the isolated desktop.
+        let class = wide("Shell_TrayWnd");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(DefWindowProcW),
+            hInstance: GetModuleHandleW(null()),
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        assert_ne!(RegisterClassW(&wc), 0);
+        let bar = CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            null(),
+            WS_POPUP,
+            info.rcWork.right - 360,
+            info.rcWork.bottom - 48,
+            360,
+            48,
+            null_mut(),
+            null_mut(),
+            wc.hInstance,
+            null(),
+        );
+        assert!(!bar.is_null());
+        ShowWindow(bar, SW_SHOWNOACTIVATE);
+        let old = popup::Rect {
+            left: info.rcWork.right - 332,
+            right: info.rcWork.right - 92,
+            top: info.rcWork.bottom - 48,
+            bottom: info.rcWork.bottom,
+        };
+        let shifted = popup::Rect {
+            left: old.left + 52,
+            right: old.right + 52,
+            ..old
+        };
+        let press = |x| {
+            panel::open(popup, old, false);
+            let point = POINT {
+                x,
+                y: old.bottom - 4,
+            };
+            assert_eq!(WindowFromPoint(point), bar);
+            panel::pointer_down(
+                popup,
+                point,
+                1,
+                windows_sys::Win32::System::SystemInformation::GetTickCount64() as u32,
+            );
+        };
+        press(old.right + 22);
+        app.show_panel_at(shifted, PanelOrigin::TaskbarClock);
+        assert_eq!(
+            IsWindowVisible(popup),
+            0,
+            "shifted clock reopened the calendar"
+        );
+
+        // A neighboring icon or an area vacated by the clock sends no toggle.
+        for x in [old.right + 66, old.left + 10] {
+            press(x);
+            std::thread::sleep(Duration::from_millis(350));
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, popup, WM_TIMER, WM_TIMER, PM_REMOVE) != 0 {
+                DispatchMessageW(&msg);
+            }
+            assert_eq!(IsWindowVisible(popup), 0, "tray click kept calendar open");
+        }
+        DestroyWindow(bar);
         app.close_panel();
         DestroyWindow(app.hwnd);
         app.release_resources();

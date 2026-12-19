@@ -507,13 +507,26 @@ unsafe fn belongs_to_panel(hwnd: HWND, target: HWND) -> bool {
         false
     }
 }
-// A clock tap toggles on release. Deactivation can reach us while the
-// button is still down, or just before the queued activation arrives.
-fn awaiting_toggle(state: &State) -> bool {
-    state.clock_press.is_some_and(|pressed| unsafe {
-        GetAsyncKeyState(VK_LBUTTON as i32) < 0
-            || GetTickCount64().saturating_sub(pressed) < OPEN_GRACE
-    })
+// Explorer can shift the clock while the flyout is open (e.g. as icons
+// load at logon). Only the release event has the current XAML bounds.
+unsafe fn may_toggle(hwnd: HWND, anchor: popup::Rect, point: POINT) -> bool {
+    contains(anchor, point)
+        || unsafe {
+            shell_window(WindowFromPoint(point))
+                && MonitorFromPoint(point, MONITOR_DEFAULTTONULL)
+                    == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+        }
+}
+// Keep the flyout visible through a long press and the queued activation.
+fn awaiting_toggle(state: &mut State) -> bool {
+    let Some(pressed) = &mut state.clock_press else {
+        return false;
+    };
+    let now = unsafe { GetTickCount64() };
+    if unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0 {
+        *pressed = now;
+    }
+    now.saturating_sub(*pressed) < OPEN_GRACE
 }
 pub(super) unsafe fn pointer_down(hwnd: HWND, point: POINT, buttons: u16, time: u32) {
     unsafe {
@@ -535,7 +548,7 @@ pub(super) unsafe fn pointer_down(hwnd: HWND, point: POINT, buttons: u16, time: 
         }
         // The clock's left click is handled by the existing toggle on release.
         // Hiding on down there would make that same release reopen the panel.
-        let clock_toggle = buttons == input::LEFT_DOWN && contains(s.anchor, point);
+        let clock_toggle = buttons == input::LEFT_DOWN && may_toggle(hwnd, s.anchor, point);
         s.clock_press = clock_toggle.then(|| GetTickCount64());
         let inside =
             PtInRect(&bounds, point) != 0 || belongs_to_panel(hwnd, WindowFromPoint(point));
@@ -565,13 +578,19 @@ unsafe fn observe(hwnd: HWND) {
         s.buttons = pressed;
         let mut point: POINT = std::mem::zeroed();
         GetCursorPos(&mut point);
-        if click && contains(s.anchor, point) && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+        if click && GetAsyncKeyState(VK_LBUTTON as i32) < 0 && may_toggle(hwnd, s.anchor, point) {
             s.clock_press = Some(GetTickCount64());
         }
-        if GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE || awaiting_toggle(&s) {
+        if awaiting_toggle(&mut s) || GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE {
             return;
         }
-        s.clock_press = None;
+        // No clock activation followed the taskbar press. Dismiss even if
+        // the target was a tray icon that never took foreground focus.
+        if s.clock_press.take().is_some() {
+            drop(s);
+            hide(hwnd);
+            return;
+        }
         let foreground = GetForegroundWindow();
         let mut bounds: RECT = std::mem::zeroed();
         GetWindowRect(hwnd, &mut bounds);
@@ -619,10 +638,10 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                 if !detached(hwnd) && IsWindowVisible(hwnd) != 0 {
                     let target = l as HWND;
                     let opening = state(hwnd)
-                        .and_then(|s| s.try_borrow().ok())
-                        .is_none_or(|s| {
+                        .and_then(|s| s.try_borrow_mut().ok())
+                        .is_none_or(|mut s| {
                             GetTickCount64().saturating_sub(s.opened) < OPEN_GRACE
-                                || awaiting_toggle(&s)
+                                || awaiting_toggle(&mut s)
                         });
                     if !opening
                         && !target.is_null()
