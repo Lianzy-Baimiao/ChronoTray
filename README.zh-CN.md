@@ -1,8 +1,11 @@
 # ChronoTray · 托盘日历
 
+[![哔哩哔哩](https://img.shields.io/badge/-%E5%93%94%E5%93%A9%E5%93%94%E5%93%A9-FB7299?style=flat-square&logo=bilibili&logoColor=white)](https://space.bilibili.com/231697508)
+[![爱发电](https://img.shields.io/badge/-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6?style=flat-square&logo=afdian&logoColor=white)](https://ifdian.net/a/lianzy)
+
 [English](README.md) · **简体中文**
 
-ChronoTray（托盘日历，原 LiteTray）是一款开源的 Windows 11 任务栏日历。你可以在每块屏幕上查看时间、天气和托盘图标。单击任务栏时钟，打开日历和今天的安排。
+ChronoTray（托盘日历）是一款开源的 Windows 11 任务栏日历。你可以在每块屏幕上查看时间、天气和托盘图标。单击任务栏时钟，打开日历和今天的安排。
 
 [**下载 Windows x64 版**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [更新记录](CHANGELOG.md) · [使用指南](docs/usage.md)
 
@@ -43,4 +46,4 @@ Windows 11 21H2 仅支持主屏时钟。首次自动适配需要联网下载微�
 
 ---
 
-[反馈问题](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md) · [爱发电](https://ifdian.net/a/lianzy)
+[反馈问题](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [第三方声明](THIRD-PARTY-NOTICES.md)

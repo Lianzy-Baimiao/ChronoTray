@@ -1,8 +1,11 @@
 # ChronoTray · 托盘日历
 
+[![Bilibili](https://img.shields.io/badge/-Bilibili-FB7299?style=flat-square&logo=bilibili&logoColor=white)](https://space.bilibili.com/231697508)
+[![Afdian](https://img.shields.io/badge/-Afdian-946CE6?style=flat-square&logo=afdian&logoColor=white)](https://ifdian.net/a/lianzy)
+
 **English** · [简体中文](README.zh-CN.md)
 
-ChronoTray (formerly LiteTray) is an open-source Windows 11 taskbar calendar. Customize the Windows 11 clock and mirror tray icons across monitors. Click the clock to see your calendar, weather and plans for the day.
+ChronoTray is an open-source Windows 11 taskbar calendar. Customize the Windows 11 clock and mirror tray icons across monitors. Click the clock to see your calendar, weather and plans for the day.
 
 [**Download for Windows x64**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/usage.md)
 
@@ -43,4 +46,4 @@ Windows 11 21H2 supports the primary clock only. Automatic setup needs internet 
 
 ---
 
-[Report an issue](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Support on Afdian](https://ifdian.net/a/lianzy)
+[Report an issue](https://github.com/Lianzy-Baimiao/ChronoTray/issues) · [Apache 2.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
