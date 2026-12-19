@@ -29,6 +29,19 @@ fn drag_layout(hash: &str) -> Option<DragAddresses> {
             scale: 0x601cc,
             scale_callers: [0x5fddd, 0xa89c4, 0x173e99],
         }),
+        // SystemTray.dll from 26340.10280 and 29728.1002 respectively.
+        // Return addresses correspond to HotSpotOffset, ElementPointToScreenPoint
+        // and DragWindow. ScreenRectForElement applies its own XamlRoot scale.
+        "76f559767ce4ae936065df6146d93ba02ecf5807b1e6409c9af3548435f4fb4e" => Some(DragAddresses {
+            bounds: 0xac674,
+            scale: 0x631fc,
+            scale_callers: [0x62e0d, 0xabd34, 0x175ff9],
+        }),
+        "497d082b1b0af6f3ce84da6a55c2f962cc0f3e62e0e8a1ee3c569f71913ea98e" => Some(DragAddresses {
+            bounds: 0xa7840,
+            scale: 0x5f2fc,
+            scale_callers: [0x5f0cd, 0xa6ef8, 0x175a9e],
+        }),
         _ => None,
     }
 }
