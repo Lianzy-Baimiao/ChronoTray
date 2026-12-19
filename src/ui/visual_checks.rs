@@ -796,6 +796,10 @@ fn selected_calendar_day_has_antialiased_corners() {
     });
 }
 
+// Concurrent desktop creation can exhaust the 20s child timeout. Queue the
+// two kinds of desktop tests in the parent before starting their timers.
+static DESKTOP_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 // Exercise real ShowWindow/restore and message routing without showing any
 // test window on the user's input desktop. Never call SwitchDesktop.
 pub(super) fn on_isolated_desktop(check: impl FnOnce() + Send + 'static) {
@@ -807,6 +811,7 @@ pub(super) fn on_isolated_desktop(check: impl FnOnce() + Send + 'static) {
             os::windows::process::CommandExt,
             process::{Command, Stdio},
         };
+        let _guard = DESKTOP_TEST.lock().unwrap_or_else(|err| err.into_inner());
         let name = thread::current().name().unwrap().to_owned();
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--exact", &name, "--test-threads=1", "--nocapture"]);
@@ -909,6 +914,7 @@ fn on_startup_desktop(show: SHOW_WINDOW_CMD, check: impl FnOnce() + Send + 'stat
         return;
     }
     use windows_sys::Win32::{Security::SECURITY_ATTRIBUTES, Storage::FileSystem::*};
+    let _guard = DESKTOP_TEST.lock().unwrap_or_else(|err| err.into_inner());
     unsafe {
         let name = thread::current().name().unwrap().to_owned();
         let executable = std::env::current_exe().unwrap();
