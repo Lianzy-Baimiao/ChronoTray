@@ -57,6 +57,20 @@ pub const IID_IBindingExpressionBase: windows_sys::core::GUID =
 pub struct IBindingExpressionBase_Vtbl {
     pub base__: windows_sys::core::IInspectable_Vtbl,
 }
+pub const IID_IBrush: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0x8806a321_1e06_422c_a1cc_01696559e021);
+#[repr(C)]
+pub struct IBrush_Vtbl {
+    pub base__: windows_sys::core::IInspectable_Vtbl,
+    pub Opacity:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_sys::core::HRESULT,
+    pub SetOpacity:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_sys::core::HRESULT,
+    Transform: usize,
+    SetTransform: usize,
+    RelativeTransform: usize,
+    SetRelativeTransform: usize,
+}
 pub const IID_IContentControl: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0xa26dd1dc_cd44_435c_be94_01d6241c231c);
 #[repr(C)]
@@ -510,6 +524,12 @@ pub struct IGeneralTransform_Vtbl {
         Rect,
         *mut Rect,
     ) -> windows_sys::core::HRESULT,
+}
+pub const IID_IInline: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0x0c92712d_1bc9_4931_8cb1_1aeadf1cc685);
+#[repr(C)]
+pub struct IInline_Vtbl {
+    pub base__: windows_sys::core::IInspectable_Vtbl,
 }
 pub const IID_IItemsControl: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0xf4a91dd8_d979_4381_8652_bda0342a765e);
@@ -1099,6 +1119,22 @@ pub struct IPropertyValueStatics_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_sys::core::HRESULT,
 }
+pub const IID_IRun: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0x59553c83_0e14_49bd_b84b_c526f3034349);
+#[repr(C)]
+pub struct IRun_Vtbl {
+    pub base__: windows_sys::core::IInspectable_Vtbl,
+    pub Text: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_sys::core::HSTRING,
+    ) -> windows_sys::core::HRESULT,
+    pub SetText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_sys::core::HSTRING,
+    ) -> windows_sys::core::HRESULT,
+    FlowDirection: usize,
+    SetFlowDirection: usize,
+}
 pub const IID_ISolidColorBrush: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0x9d850850_66f3_48df_9a8f_824bd5e070af);
 #[repr(C)]
@@ -1167,7 +1203,10 @@ pub struct ITextBlock_Vtbl {
         *mut core::ffi::c_void,
         windows_sys::core::HSTRING,
     ) -> windows_sys::core::HRESULT,
-    Inlines: usize,
+    pub Inlines: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
     Padding: usize,
     SetPadding: usize,
     pub LineHeight:
@@ -1240,6 +1279,63 @@ pub struct ITextBlockStatics_Vtbl {
     LineStackingStrategyProperty: usize,
     IsTextSelectionEnabledProperty: usize,
     SelectedTextProperty: usize,
+}
+pub const IID_ITextElement: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0xe83b0062_d776_4f92_baea_40e77d4791d5);
+#[repr(C)]
+pub struct ITextElement_Vtbl {
+    pub base__: windows_sys::core::IInspectable_Vtbl,
+    pub Name: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_sys::core::HSTRING,
+    ) -> windows_sys::core::HRESULT,
+    pub FontSize:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_sys::core::HRESULT,
+    pub SetFontSize:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_sys::core::HRESULT,
+    pub FontFamily: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
+    pub SetFontFamily: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
+    FontWeight: usize,
+    SetFontWeight: usize,
+    FontStyle: usize,
+    SetFontStyle: usize,
+    FontStretch: usize,
+    SetFontStretch: usize,
+    pub CharacterSpacing:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_sys::core::HRESULT,
+    pub SetCharacterSpacing:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i32) -> windows_sys::core::HRESULT,
+    pub Foreground: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
+    pub SetForeground: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
+    pub Language: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_sys::core::HSTRING,
+    ) -> windows_sys::core::HRESULT,
+    pub SetLanguage: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_sys::core::HSTRING,
+    ) -> windows_sys::core::HRESULT,
+    ContentStart: usize,
+    ContentEnd: usize,
+    ElementStart: usize,
+    ElementEnd: usize,
+    pub FindName: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_sys::core::HSTRING,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_sys::core::HRESULT,
 }
 pub const IID_IToolTipServiceStatics: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0x86e649f8_e245_48aa_a8c8_d1073ed76319);

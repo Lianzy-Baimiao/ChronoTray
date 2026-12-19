@@ -23,11 +23,11 @@
 .\tools\Build-Setup.ps1 -SkipBuild -BinaryPath <完整发布目录>\ChronoTray.exe
 ```
 
-脚本通过 Cargo 元数据读取根包版本；设置页、更新检测、HTTP 标识及 EXE 文件资源也使用这一版本。打包时先核对 EXE 的产品版本和文件版本，拒绝将旧程序装进新版本安装包，包括使用 `-SkipBuild` 时。脚本打包宿主、适配 DLL、图标资源、产品说明及第三方声明。Inno Setup 可通过 `-CompilerPath` 指定，输出目录可通过 `-OutputDirectory` 指定。以 5.25.0 为例，默认产物：
+脚本通过 Cargo 元数据读取根包版本；设置页、更新检测、HTTP 标识及 EXE 文件资源也使用这一版本。打包时先核对 EXE 的产品版本和文件版本，拒绝将旧程序装进新版本安装包，包括使用 `-SkipBuild` 时。脚本打包宿主、适配 DLL、图标资源、产品说明及第三方声明。Inno Setup 可通过 `-CompilerPath` 指定，输出目录可通过 `-OutputDirectory` 指定。以 5.25.1 为例，默认产物：
 
-- `dist/ChronoTray-5.25.0-Setup-x64.exe`
-- `dist/ChronoTray-5.25.0-Setup-x64.exe.sha256`：校验内容使用对应的完整安装包文件名。
-- `dist/ChronoTray-5.25.0-Setup-x64.manifest.json`：版本、安装包文件名、二进制摘要和安装后的相对 EXE 路径。
+- `dist/ChronoTray-5.25.1-Setup-x64.exe`
+- `dist/ChronoTray-5.25.1-Setup-x64.exe.sha256`：校验内容使用对应的完整安装包文件名。
+- `dist/ChronoTray-5.25.1-Setup-x64.manifest.json`：版本、安装包文件名、二进制摘要和安装后的相对 EXE 路径。
 
 GitHub Releases 使用相同的命名规则。不同版本可同时保存在下载目录中，不会混成多个 `Setup.exe`。
 

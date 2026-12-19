@@ -60,7 +60,7 @@ impl Override {
     }
 }
 pub(crate) struct Decorations {
-    // A combined native TextBlock has no independent bottom-row properties.
+    // Combined clocks have one block. Their Runs carry individual line colors.
     values: [Option<Override>; 5],
     suppressed_tooltips: Vec<Override>,
     pub(crate) refresh_combined_tooltips: bool,
@@ -157,10 +157,20 @@ impl Decorations {
         self.suppressed_tooltips = suppressed;
         Ok(())
     }
-    pub(crate) fn prepare(&mut self, frame: &Frame) -> Result<Option<Prepared>, String> {
+    pub(crate) fn prepare(
+        &mut self,
+        frame: &Frame,
+        inline_colors: bool,
+    ) -> Result<Option<Prepared>, String> {
         self.validate()?;
         let next = Applied {
-            top: frame.style.top_color.clone(),
+            // An uncolored Run must inherit the system brush, even when the
+            // other line specifies an explicit color.
+            top: if inline_colors {
+                None
+            } else {
+                frame.style.top_color.clone()
+            },
             bottom: frame.style.bottom_color.clone(),
             alignment: [
                 frame
@@ -201,7 +211,7 @@ impl Decorations {
                 continue;
             };
             let value = match i {
-                0 => frame.style.top_color.as_deref().map(brush).transpose()?,
+                0 => next.top.as_deref().map(brush).transpose()?,
                 1 => frame.style.bottom_color.as_deref().map(brush).transpose()?,
                 2 | 3 => alignment_box(next.alignment[i - 2], &target.property)?,
                 _ => frame.text.tooltip.as_deref().map(boxed_text).transpose()?,
@@ -317,7 +327,7 @@ impl Drop for Decorations {
         let _ = self.restore();
     }
 }
-fn brush(color: &str) -> Result<Object, String> {
+pub(crate) fn brush(color: &str) -> Result<Object, String> {
     litetray_adapter_protocol::clock::validate_color(color)?;
     load(&format!(
         r#"<SolidColorBrush xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Color="{color}"/>"#

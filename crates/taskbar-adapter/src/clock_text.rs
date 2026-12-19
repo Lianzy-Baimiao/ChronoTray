@@ -3,6 +3,7 @@
 //! custom value before returning. Other properties retain conflict detection.
 use crate::{
     clock::boxed_text,
+    clock_inlines::Rows,
     property::{Property, property, same_object},
     xaml::{Object, check, factory},
     xaml_abi::*,
@@ -32,12 +33,25 @@ struct Handler {
     context: Weak<Context>,
 }
 static LIVE_HANDLERS: AtomicU32 = AtomicU32::new(0);
+struct Desired {
+    value: Object,
+    styled: Option<(Rc<Rows>, String, usize)>,
+}
+impl Desired {
+    fn write(&self, snapshot: &mut Property) -> Result<(), String> {
+        snapshot.set(&self.value)?;
+        if let Some((rows, text, split)) = &self.styled {
+            rows.write(snapshot, text, *split)?;
+        }
+        Ok(())
+    }
+}
 struct Context {
     thread: u32,
     target: Object,
     property: Object,
     snapshot: RefCell<Option<Property>>,
-    desired: RefCell<Option<Object>>,
+    desired: RefCell<Option<Rc<Desired>>>,
     active: Cell<bool>,
     busy: Cell<bool>,
     error: RefCell<Option<String>>,
@@ -62,7 +76,7 @@ impl Context {
         let desired = self.desired.borrow().clone().ok_or("时钟显示值缺失")?;
         // Native setter has written its new value. Capture before reapplying.
         let mut latest = Property::capture(&sender, self.property.clone())?;
-        let result = latest.set(&desired);
+        let result = desired.write(&mut latest);
         *self.snapshot.borrow_mut() = Some(latest);
         result
     }
@@ -199,9 +213,16 @@ impl TextLayer {
         }
         Ok(())
     }
-    pub(crate) fn set(&mut self, text: &str) -> Result<(), String> {
+    pub(crate) fn set(
+        &mut self,
+        text: &str,
+        rows: Option<(&Rc<Rows>, usize)>,
+    ) -> Result<(), String> {
         self.validate()?;
-        let value = boxed_text(text)?;
+        let value = Rc::new(Desired {
+            value: boxed_text(text)?,
+            styled: rows.map(|(rows, split)| (rows.clone(), text.to_owned(), split)),
+        });
         if self.token.is_none() {
             let mut token = 0;
             unsafe {
@@ -232,7 +253,7 @@ impl TextLayer {
             .borrow_mut()
             .take()
             .ok_or("时钟文本正在更新")?;
-        let result = snapshot.set(&value);
+        let result = value.write(&mut snapshot);
         *self.context.snapshot.borrow_mut() = Some(snapshot);
         result
     }

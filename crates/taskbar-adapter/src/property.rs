@@ -19,6 +19,9 @@ pub(crate) struct Property {
     written: Option<Object>,
 }
 impl Property {
+    pub(crate) fn target(&self) -> &Object {
+        &self.target
+    }
     pub(crate) fn capture(target: &Object, property: Object) -> Result<Self, String> {
         unsafe {
             let dependency = target.query(&IID_IDependencyObject)?;

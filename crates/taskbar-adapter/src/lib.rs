@@ -3,6 +3,7 @@
 //! hooks and process-lifetime cached-menu guards; see ABI.md.
 #![cfg(windows)]
 mod clock;
+mod clock_inlines;
 mod clock_style;
 mod clock_style_checks;
 mod clock_text;

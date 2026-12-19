@@ -5,6 +5,65 @@ use crate::{
     xaml::{Object, StringHandle, check},
     xaml_abi::*,
 };
+use windows_core::Interface;
+
+fn measured_height(node: &Object) -> Result<f32, String> {
+    let element = node.query(&IID_IUIElement)?;
+    let available = Size {
+        Width: 600.,
+        Height: 200.,
+    };
+    let mut desired = Size {
+        Width: 0.,
+        Height: 0.,
+    };
+    unsafe {
+        let table = element.table::<IUIElement_Vtbl>();
+        check((table.Measure)(element.raw(), available), "Measure clock")?;
+        check(
+            (table.DesiredSize)(element.raw(), &mut desired),
+            "Clock desired size",
+        )?;
+    }
+    Ok(desired.Height)
+}
+
+pub(crate) fn check_runs(node: &Object, expected: &[(&str, f64, [u8; 4])]) -> Result<(), String> {
+    let items = crate::clock_inlines::collection(node)?;
+    let count = items.Size().map_err(|e| e.to_string())?;
+    require(
+        count as usize == expected.len(),
+        &format!("expected {} runs, got {count}", expected.len()),
+    )?;
+    for (i, (content, size, rgba)) in expected.iter().enumerate() {
+        let item = items.GetAt(i as u32).map_err(|e| e.to_string())?;
+        unsafe {
+            let run = Object::query_borrowed(item.as_raw(), &IID_IRun)?;
+            let text = run.string(run.table::<IRun_Vtbl>().Text, 8192)?;
+            let element = run.query(&IID_ITextElement)?;
+            let table = element.table::<ITextElement_Vtbl>();
+            let mut actual_size = 0.;
+            check(
+                (table.FontSize)(element.raw(), &mut actual_size),
+                "Run.FontSize",
+            )?;
+            let brush = crate::property::property(&element, table.Foreground)?
+                .query(&IID_ISolidColorBrush)?;
+            let mut color: Color = std::mem::zeroed();
+            check(
+                (brush.table::<ISolidColorBrush_Vtbl>().Color)(brush.raw(), &mut color),
+                "Run color",
+            )?;
+            require(
+                text == *content
+                    && actual_size == *size
+                    && [color.R, color.G, color.B, color.A] == *rgba,
+                &format!("run {i} text, size or foreground"),
+            )?;
+        }
+    }
+    Ok(())
+}
 fn text(node: &Object) -> Result<String, String> {
     let node = node.query(&IID_ITextBlock)?;
     unsafe { node.string(node.table::<ITextBlock_Vtbl>().Text, 4096) }
@@ -114,6 +173,8 @@ pub(crate) fn run() -> Result<Vec<&'static str>, String> {
         "compact_clock_initial_display_and_live_size_switches",
         "compact_clock_preserves_native_visibility_and_restore",
         "compact_clock_optional_two_lines_and_live_preference_changes",
+        "compact_clock_independent_colors_and_sizes_across_refresh_and_resize",
+        "compact_clock_style_only_changes_empty_lines_and_literal_text",
     ])
 }
 
@@ -175,19 +236,26 @@ fn compact_display() -> Result<(), String> {
     }
     let mut frame: litetray_adapter_protocol::clock::Frame = serde_json::from_value(serde_json::json!({
         "text": {"top": "12:34", "bottom": "晴 24°C"},
-        "style": {"font_family": "Segoe UI", "font_size": 12, "width": 0, "compact_two_lines": true}
+        "style": {"font_family": "Segoe UI", "font_size": 12, "width": 0, "compact_two_lines": true,
+                  "top_color": "#FF8000", "bottom_color": "#00FFFF", "bottom_style": {"font_size": 17}}
     })).map_err(|e| e.to_string())?;
     lease.update(&frame, true)?;
     require(
         text(&time)? == "12:34\n晴 24°C",
         "explicit compact two-line display",
     )?;
+    let expected = [
+        ("12:34\n", 12., [255, 128, 0, 255]),
+        ("晴 24°C", 17., [0, 255, 255, 255]),
+    ];
+    check_runs(&time, &expected)?;
     unsafe {
         let native = StringHandle::new("Latest native time")?;
         check(
             (time_text.table::<ITextBlock_Vtbl>().SetText)(time_text.raw(), native.0),
             "native refresh with forced two lines",
         )?;
+        check_runs(&time, &expected)?;
         check(
             (element.table::<IUIElement_Vtbl>().SetVisibility)(element.raw(), Visibility(0)),
             "return to regular taskbar",
@@ -209,14 +277,44 @@ fn compact_display() -> Result<(), String> {
         text(&time)? == "12:34\n晴 24°C",
         "two-line preference survives size change",
     )?;
+    check_runs(&time, &expected)?;
+    // Vary only one style dimension at a time, without changing the text.
+    let height = measured_height(&time)?;
+    frame.style.bottom_style.font_size = None;
+    lease.update(&frame, true)?;
+    check_runs(&time, &[expected[0], ("晴 24°C", 12., [0, 255, 255, 255])])?;
+    require(
+        measured_height(&time)? < height,
+        "smaller second line reduces native text height",
+    )?;
+    frame.style.bottom_color = frame.style.top_color.clone();
+    lease.update(&frame, true)?;
+    check_runs(&time, &[("12:34\n晴 24°C", 12., [255, 128, 0, 255])])?;
+    frame.style.bottom_style.font_size = Some(10);
+    lease.update(&frame, true)?;
+    check_runs(&time, &[expected[0], ("晴 24°C", 10., [255, 128, 0, 255])])?;
+    frame.style.bottom_style.font_size = Some(17);
+    frame.style.bottom_color = Some("#00FFFF".into());
     frame.style.compact_two_lines = false;
     lease.update(&frame, true)?;
     require(
         text(&time)? == "12:34 · 晴 24°C",
         "switch back to single line without restarting",
     )?;
+    check_runs(&time, &[("12:34 · ", 12., [255, 128, 0, 255]), expected[1]])?;
     lease.tick("", "晴 25°C")?;
     require(text(&time)? == "晴 25°C", "compact bottom-only format")?;
+    check_runs(&time, &[("晴 25°C", 17., [0, 255, 255, 255])])?;
+    lease.tick("", "")?;
+    require(text(&time)?.is_empty(), "empty clock hides both runs")?;
+    lease.tick(" 晴\n天 ", " <雨 & 雪> ")?;
+    check_runs(
+        &time,
+        &[
+            ("晴 天 · ", 12., [255, 128, 0, 255]),
+            ("<雨 & 雪>", 17., [0, 255, 255, 255]),
+        ],
+    )?;
     lease.restore()?;
     require(
         text(&time)? == "Latest native time" && crate::xaml::visibility(&date)? == Some(false),

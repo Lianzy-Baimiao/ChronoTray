@@ -1,6 +1,7 @@
 //! Reversible clock properties. Capture every original value before writing
 //! any target. Keep bindings as bindings and unset values as unset values.
 use crate::{
+    clock_inlines::Rows,
     property::{Original, Property, property, same_object},
     xaml::{Object, StringHandle, check, factory},
     xaml_abi::*,
@@ -47,7 +48,7 @@ fn boxed_number(number: f64) -> Result<Object, String> {
         Object::owned(value)
     }
 }
-fn font_family(name: &str) -> Result<Object, String> {
+pub(crate) fn font_family(name: &str) -> Result<Object, String> {
     unsafe {
         let name = StringHandle::new(name)?;
         let factory = factory("Windows.UI.Xaml.Media.FontFamily", &IID_IFontFamilyFactory)?;
@@ -66,6 +67,26 @@ fn font_family(name: &str) -> Result<Object, String> {
     }
 }
 
+struct Display<'a> {
+    text: Cow<'a, str>,
+    // Byte offset of the second Run, including the separator in the first.
+    split: Option<usize>,
+}
+impl Display<'_> {
+    fn joined(top: &str, bottom: &str, separator: &str) -> Self {
+        let mut text = top.to_owned();
+        if !top.is_empty() && !bottom.is_empty() {
+            text.push_str(separator);
+        }
+        let split = text.len();
+        text.push_str(bottom);
+        Self {
+            text: Cow::Owned(text),
+            split: Some(split),
+        }
+    }
+}
+
 /// Holds references to the selected native TextBlocks and their original
 /// properties. Must be restored and dropped on the same XAML thread.
 pub(crate) struct ClockLease {
@@ -76,6 +97,7 @@ pub(crate) struct ClockLease {
     decorations: crate::clock_style::Decorations,
     native_text: Option<Vec<crate::clock_text::TextLayer>>,
     native_date: Option<Object>,
+    styled_rows: Option<Rc<Rows>>,
     compact_two_lines: bool,
     combined: bool,
     before_restore: Option<Rc<dyn Fn()>>,
@@ -163,6 +185,7 @@ impl ClockLease {
                 },
                 native_text: None,
                 native_date: None,
+                styled_rows: None,
                 compact_two_lines: false,
                 combined: rows.len() == 1,
                 before_restore: None,
@@ -199,22 +222,28 @@ impl ClockLease {
         frame.validate()?;
         self.compact_two_lines = frame.style.compact_two_lines;
         let result = (|| {
-            let prepared = self.decorations.prepare(frame)?;
-            if style_changed {
-                let style = &frame.style;
-                self.apply_lines(
-                    &frame.text.top,
-                    &frame.text.bottom,
-                    [&style.top_style, &style.bottom_style].map(|line| {
-                        (
-                            line.font_size.unwrap_or(style.font_size) as f64,
-                            line.font_family.as_deref().unwrap_or(&style.font_family),
-                        )
-                    }),
-                    style.width as f64,
-                )?;
+            let style = &frame.style;
+            let fonts = [&style.top_style, &style.bottom_style].map(|line| {
+                (
+                    line.font_size.unwrap_or(style.font_size) as f64,
+                    line.font_family.as_deref().unwrap_or(&style.font_family),
+                )
+            });
+            let colors = [style.top_color.as_deref(), style.bottom_color.as_deref()];
+            let display = self.display_top(&frame.text.top, &frame.text.bottom)?;
+            let styled = display.split.is_some()
+                && self.native_text.is_some()
+                && (fonts[0] != fonts[1] || colors[0] != colors[1]);
+            let prepared = self.decorations.prepare(frame, styled)?;
+            if style_changed || styled != self.styled_rows.is_some() {
+                self.styled_rows = if styled {
+                    Some(Rc::new(Rows::new(fonts, colors)?))
+                } else {
+                    None
+                };
+                self.apply_lines(display, &frame.text.bottom, fonts, style.width as f64)?;
             } else {
-                self.tick(&frame.text.top, &frame.text.bottom)?;
+                self.tick_display(display, &frame.text.bottom)?;
             }
             self.decorations.apply(prepared)
         })();
@@ -234,11 +263,16 @@ impl ClockLease {
         family: &str,
         width: f64,
     ) -> Result<(), String> {
-        self.apply_lines(top, bottom, [(size, family); 2], width)
+        self.apply_lines(
+            self.display_top(top, bottom)?,
+            bottom,
+            [(size, family); 2],
+            width,
+        )
     }
     fn apply_lines(
         &mut self,
-        top: &str,
+        display: Display<'_>,
         bottom: &str,
         fonts: [(f64, &str); 2],
         width: f64,
@@ -247,17 +281,12 @@ impl ClockLease {
             !(8.0..=32.0).contains(size)
                 || litetray_adapter_protocol::clock::validate_font_family(family).is_err()
         }) || width != 0.0 && !(80.0..=600.0).contains(&width)
-            || top.len() > 4096
-            || bottom.len() > 4096
-            || top.contains('\0')
-            || bottom.contains('\0')
         {
             return Err("时钟显示参数无效".into());
         }
         // Construct every value before writing. Failure here leaves the active
         // clock untouched and keeps the original rollback snapshot.
-        let displayed_top = self.display_top(top, bottom)?;
-        let top = displayed_top.as_ref();
+        let top = display.text.as_ref();
         let row_count = self.row_count();
         let mut values = [top, bottom][..row_count]
             .iter()
@@ -273,7 +302,7 @@ impl ClockLease {
         // invalidate layout themselves; no width polling or text estimates.
         values.push(boxed_number(if width == 0.0 { f64::NAN } else { width })?);
         self.write(&values.iter().collect::<Vec<_>>())?;
-        if let Err(error) = self.write_native_text(top, bottom) {
+        if let Err(error) = self.write_native_text(&display, bottom) {
             let restore = self.restore();
             return restore.and(Err(error));
         }
@@ -302,15 +331,14 @@ impl ClockLease {
         Ok(())
     }
     pub fn tick(&mut self, top: &str, bottom: &str) -> Result<(), String> {
+        self.tick_display(self.display_top(top, bottom)?, bottom)
+    }
+    fn tick_display(&mut self, display: Display<'_>, bottom: &str) -> Result<(), String> {
         if !self.live {
             return Err("时钟尚未接管".into());
         }
-        if top.len() > 4096 || bottom.len() > 4096 {
-            return Err("时钟文本过长".into());
-        }
         self.verify_ownership()?;
-        let displayed_top = self.display_top(top, bottom)?;
-        let top = displayed_top.as_ref();
+        let top = display.text.as_ref();
         if self
             .last_text
             .as_ref()
@@ -319,7 +347,7 @@ impl ClockLease {
             return Ok(());
         }
         if self.native_text.is_some() {
-            if let Err(error) = self.write_native_text(top, bottom) {
+            if let Err(error) = self.write_native_text(&display, bottom) {
                 let restore = self.restore();
                 return restore.and(Err(error));
             }
@@ -346,34 +374,33 @@ impl ClockLease {
         self.last_text = Some((top.to_owned(), bottom.to_owned()));
         Ok(())
     }
-    fn display_top<'a>(&self, top: &'a str, bottom: &str) -> Result<Cow<'a, str>, String> {
-        if self.combined {
-            return Ok(Cow::Owned(
-                [top, bottom]
-                    .into_iter()
-                    .filter(|line| !line.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            ));
+    fn display_top<'a>(&self, top: &'a str, bottom: &str) -> Result<Display<'a>, String> {
+        if top.len() > 4096 || bottom.len() > 4096 || top.contains('\0') || bottom.contains('\0') {
+            return Err("时钟文本过长或包含无效字符".into());
         }
+        if self.combined {
+            return Ok(Display::joined(top, bottom, "\n"));
+        }
+        let separate = Display {
+            text: Cow::Borrowed(top),
+            split: None,
+        };
         let Some(date) = &self.native_date else {
-            return Ok(Cow::Borrowed(top));
+            return Ok(separate);
         };
         match crate::xaml::visibility(date)? {
-            Some(true) => Ok(Cow::Borrowed(top)),
+            Some(true) => Ok(separate),
             Some(false) => {
                 // Shell deliberately collapses the date in compact taskbars.
                 // Keep its layout/visibility untouched and show both configured
                 // lines in the remaining text row. Read this on each tick so a
                 // size change works even when the formatted text is unchanged.
-                let lines = [top.trim(), bottom.trim()];
-                Ok(Cow::Owned(
-                    lines
-                        .into_iter()
-                        .filter(|line| !line.is_empty())
-                        .map(|line| line.replace(['\r', '\n'], " "))
-                        .collect::<Vec<_>>()
-                        .join(if self.compact_two_lines { "\n" } else { " · " }),
+                let [top, bottom] =
+                    [top, bottom].map(|line| line.trim().replace(['\r', '\n'], " "));
+                Ok(Display::joined(
+                    &top,
+                    &bottom,
+                    if self.compact_two_lines { "\n" } else { " · " },
                 ))
             }
             None => Err("原生日期行可见性尚未就绪".into()),
@@ -400,6 +427,7 @@ impl ClockLease {
             }
         }
         self.live = false;
+        self.styled_rows = None;
         self.last_text = None;
         if errors.is_empty() {
             Ok(())
@@ -425,11 +453,11 @@ impl ClockLease {
                 .as_ref()
                 .is_none_or(|layers| layers.iter().all(|layer| layer.clean()))
     }
-    fn write_native_text(&mut self, top: &str, bottom: &str) -> Result<(), String> {
+    fn write_native_text(&mut self, display: &Display<'_>, bottom: &str) -> Result<(), String> {
         if let Some(layers) = &mut self.native_text {
-            layers[0].set(top)?;
+            layers[0].set(&display.text, self.styled_rows.as_ref().zip(display.split))?;
             if let Some(date) = layers.get_mut(1) {
-                date.set(bottom)?;
+                date.set(bottom, None)?;
             }
         }
         Ok(())
@@ -634,7 +662,7 @@ pub(crate) fn self_test() -> Result<serde_json::Value, String> {
         drop(lease);
         let mut lease = ClockLease::capture(&time, &date, &container)?;
         lease.apply_lines(
-            "already active",
+            lease.display_top("already active", "already active")?,
             "already active",
             [(13., "Consolas"), (9., "Arial")],
             280.,

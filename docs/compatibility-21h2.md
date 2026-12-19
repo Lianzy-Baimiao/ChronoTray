@@ -67,7 +67,7 @@
 
 只读运行 `sandbox-20261110-152135-3302b17c` 返回完整 108 节点树（面板内 106 个），无 source/几何错误，Explorer `4788`、UI 线程 `1700` 保持不变。实际时钟为 `SystemTray.DateTimeIconContent → ContainerGrid → DateTimeInnerTextBlock`，时间和日期同在一个 TextBlock。旧解析器要求两个文本控件，因此本次只读结果仍明确记录 `clock=null`，没有执行接管。原始检查 SHA256：`87ee8118ab8e3b490048aa5bb0552fd2ccdc1b4d1cf9d35e65f96df643bce085`。
 
-新增适配按上述真实结构选择 `text_layout=combined`，要求文字容器独占一个 TextBlock、可见且尺寸有效，并位于能与通知铃铛分离的时钟 IconView 内；混合两种布局、重复文本、未知父类或铃铛进入文字容器均拒绝。未按 Windows 版本号放行。仅保存一份原文本、字体和宽度，注册一个原生文字刷新监听；自定义两行合并显示，停止时恢复系统最近一次原生更新。此原生控件的两行共用第一行的字体、颜色和对齐，不能分别设置两行样式。
+新增适配按上述真实结构选择 `text_layout=combined`，要求文字容器独占一个 TextBlock、可见且尺寸有效，并位于能与通知铃铛分离的时钟 IconView 内；混合两种布局、重复文本、未知父类或铃铛进入文字容器均拒绝。未按 Windows 版本号放行。仅保存一份原文本、字体和宽度，注册一个原生文字刷新监听；自定义两行合并显示，停止时恢复系统最近一次原生更新。5.16.0 中两行共用第一行的文字样式。自 5.25.1 起，两行通过独立的 XAML Run 设置字体、字号和颜色，仍共用段落对齐方式。
 
 五项独立通知绑定检查和六项单文本时钟检查已在实际发布模式 EXE 的隔离 XAML 进程通过，共 179 项；未访问 Explorer。单文本结构回归在修复前失败，修复后通过；默认与实验工作区、Clippy 和实际客体结果另行记录，不以隔离控件测试代替任务栏实测。证据位于 `local/compatibility-completion-next/combined-clock/`，独立审查在同目录 `independent-review.md`。新候选冻结于 `lab-package-r6-combined/`，EXE `8726580eb110873d76d5cb1a1839d21210aa21db965dc90627ac7955a6bdef06`，适配器 `061d36559359862adb91fef60887475e9281678a747dcac001f25c6141cf7f3a`。
 

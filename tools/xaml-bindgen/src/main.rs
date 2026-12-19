@@ -54,9 +54,13 @@ fn main() {
         "Windows.UI.Xaml.Media.IVisualTreeHelperStatics",
         "Windows.UI.Xaml.Controls.ITextBlock",
         "Windows.UI.Xaml.Controls.ITextBlockStatics",
+        "Windows.UI.Xaml.Documents.IInline",
+        "Windows.UI.Xaml.Documents.IRun",
+        "Windows.UI.Xaml.Documents.ITextElement",
         "Windows.UI.Xaml.Controls.IToolTipServiceStatics",
         "Windows.UI.Xaml.TextAlignment",
         "Windows.UI.Xaml.Media.ISolidColorBrush",
+        "Windows.UI.Xaml.Media.IBrush",
         "Windows.UI.Color",
         "Windows.UI.Xaml.Controls.IItemsControl",
         "Windows.UI.Xaml.Controls.IItemsControlStatics",
@@ -111,6 +115,7 @@ fn main() {
         source = source.replace(&before, &format!("    pub {method}: unsafe extern \"system\" fn({signature}) -> windows_sys::core::HRESULT,"));
     }
     let patches=[
+        ("    Inlines: usize,".to_owned(),format!("    pub Inlines: {getter},")),
         ("    Parent: usize,".to_owned(),format!("    pub Parent: {getter},")),
         ("    TextProperty: usize,".to_owned(),format!("    pub TextProperty: {getter},")),
         ("    WidthProperty: usize,".to_owned(),format!("    pub WidthProperty: {getter},")),
@@ -130,6 +135,18 @@ fn main() {
         ("    GetChildrenCount: usize,".to_owned(),"    pub GetChildrenCount: unsafe extern \"system\" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut i32) -> windows_sys::core::HRESULT,".into()),
         ("    GetParent: usize,".to_owned(),"    pub GetParent: unsafe extern \"system\" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> windows_sys::core::HRESULT,".into()),
     ];
+    // Expose only the Run style slots, leaving unrelated controls opaque.
+    let start = source.find("pub struct ITextElement_Vtbl").unwrap();
+    let end = start + source[start..].find('}').unwrap();
+    let mut element = source[start..end].to_owned();
+    for method in ["Foreground", "FontFamily"] {
+        element = element.replace(
+            &format!("    {method}: usize,"),
+            &format!("    pub {method}: {getter},"),
+        );
+        element = element.replace(&format!("    Set{method}: usize,"), &format!("    pub Set{method}: unsafe extern \"system\" fn(*mut core::ffi::c_void, *mut core::ffi::c_void) -> windows_sys::core::HRESULT,"));
+    }
+    source.replace_range(start..end, &element);
     // These getters occur on UIElement/FlyoutBase and ItemsControl/MenuFlyout.
     for method in ["XamlRoot", "Items"] {
         source = source.replace(

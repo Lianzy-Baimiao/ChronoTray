@@ -1,6 +1,7 @@
 //! One real TextBlock owns both displayed lines. These controls are local to
 //! the existing isolated XAML process, not Explorer's private clock classes.
 use super::*;
+use crate::clock_text_checks::check_runs;
 use litetray_adapter_protocol::clock::{Alignment, Frame, Style, Text};
 
 fn require(value: bool, detail: &str) -> Result<(), String> {
@@ -121,15 +122,28 @@ pub(super) fn run() -> Result<Vec<&'static str>, String> {
             text(&node)? == "12:34:56\nWeather 22C"
                 && font(&node)? == 13.
                 && width(&container)? == 240.
-                && appearance(&node)? == ([255, 255, 0, 0], TextAlignment::Right.0),
-            "two displayed lines share top-row native appearance",
+                && appearance(&node)? == ([255, 17, 34, 51], TextAlignment::Right.0),
+            "combined block retains native brush and paragraph alignment",
         )?;
+        let expected = [
+            ("12:34:56\n", 13., [255, 0, 0, 255]),
+            ("Weather 22C", 22., [0, 255, 0, 255]),
+        ];
+        check_runs(&node, &expected)?;
         set_text(&node, "Native 12:35\nNative new date")?;
+        check_runs(&node, &expected)?;
         require(
             text(&node)? == "12:34:56\nWeather 22C",
             "native refresh preserves active combined text",
         )?;
         lease.tick("12:35:01", "Weather 23C")?;
+        check_runs(
+            &node,
+            &[
+                ("12:35:01\n", 13., [255, 0, 0, 255]),
+                ("Weather 23C", 22., [0, 255, 0, 255]),
+            ],
+        )?;
         require(
             text(&node)? == "12:35:01\nWeather 23C",
             "combined second update",
@@ -141,6 +155,17 @@ pub(super) fn run() -> Result<Vec<&'static str>, String> {
         require(
             text(&node)? == "12:35:02" && width(&container)?.is_nan(),
             "empty second line and automatic width",
+        )?;
+        check_runs(&node, &[("12:35:02", 13., [255, 0, 0, 255])])?;
+        frame.text.bottom = "系统色".into();
+        frame.style.bottom_color = None;
+        lease.update(&frame, true)?;
+        check_runs(
+            &node,
+            &[
+                ("12:35:02\n", 13., [255, 0, 0, 255]),
+                ("系统色", 22., [17, 34, 51, 255]),
+            ],
         )?;
         lease.restore()?;
         require(
@@ -213,7 +238,8 @@ pub(super) fn run() -> Result<Vec<&'static str>, String> {
     )?;
     Ok(vec![
         "combined_clock_owns_each_native_property_once",
-        "combined_clock_updates_both_lines_with_one_shared_style",
+        "combined_clock_updates_both_lines_with_independent_styles",
+        "combined_clock_uncolored_line_inherits_native_brush",
         "combined_clock_retains_custom_text_during_native_refresh",
         "combined_clock_restores_latest_native_text_and_original_style",
         "combined_clock_external_style_conflict_restores_without_overwriting_writer",
