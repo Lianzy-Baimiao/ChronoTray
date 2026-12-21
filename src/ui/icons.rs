@@ -215,6 +215,33 @@ impl Tips {
             SendMessageW(self.hwnd, TTM_ADDTOOLW, 0, &info as *const _ as isize);
         }
     }
+    pub unsafe fn activate(&self, enabled: bool) {
+        unsafe { SendMessageW(self.hwnd, TTM_ACTIVATE, usize::from(enabled), 0) };
+    }
+    // A clock has one tool whose text changes on a timer. Keep just the
+    // current string alive instead of appending a tool for every tick.
+    pub unsafe fn set_label(&mut self, owner: HWND, label: &str) {
+        let mut text = wide(label);
+        if self.labels.first() == Some(&text) {
+            return;
+        }
+        let msg = if self.labels.is_empty() {
+            TTM_ADDTOOLW
+        } else {
+            TTM_UPDATETIPTEXTW
+        };
+        let info = TTTOOLINFOW {
+            cbSize: size_of::<TTTOOLINFOW>() as u32,
+            uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+            hwnd: owner,
+            uId: owner as usize,
+            lpszText: text.as_mut_ptr(),
+            ..Default::default()
+        };
+        unsafe { SendMessageW(self.hwnd, msg, 0, &info as *const _ as isize) };
+        self.labels.clear();
+        self.labels.push(text);
+    }
     pub unsafe fn add(&mut self, owner: HWND, button: HWND, label: &str) {
         unsafe {
             self.labels.push(wide(tr(label)));

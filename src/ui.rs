@@ -369,6 +369,8 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         let dpi = GetDpiForWindow(hwnd).max(96);
         app_icon::apply(hwnd, dpi);
         let (tx, rx) = mpsc::channel();
+        let build = diagnostics::windows_build();
+        let classic = diagnostics::classic_taskbar(build);
         let mut app = App {
             hwnd,
             page_host: null_mut(),
@@ -389,13 +391,19 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
-            desktop_clocks: Default::default(),
+            desktop_clocks: desktop_clock::DesktopClocks::new(classic),
             desktop_clock_error: None,
-            taskbar: Some(Rc::new(taskbar_clock::service(
-                hwnd,
-                config.clone(),
-                taskbar_now(),
-            )?)),
+            // The Windows 10 clock is an ordinary Win32 child. It needs neither
+            // the XAML adapter nor the Windows 11 module preflight and retries.
+            taskbar: if classic {
+                None
+            } else {
+                Some(Rc::new(taskbar_clock::service(
+                    hwnd,
+                    config.clone(),
+                    taskbar_now(),
+                )?))
+            },
             pending_activation: VecDeque::new(),
             children: vec![],
             fields: HashMap::new(),
@@ -430,7 +438,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             next_weather: Instant::now(),
             engine: Default::default(),
             taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
-            build: diagnostics::windows_build(),
+            build,
         };
         TASKBAR.with(|v| *v.borrow_mut() = app.taskbar.clone());
         // Start disk checks alongside view creation. A result is consumed only
@@ -1381,13 +1389,15 @@ impl App {
                     c.clock.show_seconds = false;
                 }
                 c.clock.compact_two_lines = self.selected(settings::COMPACT_LAYOUT) == 1;
-                c.clock.width = if self.text(207).trim().is_empty() {
-                    0
-                } else {
-                    self.text(207)
-                        .parse()
-                        .map_err(|_| "宽度留空自动，或填写 80–600")?
-                };
+                if !diagnostics::classic_taskbar(self.build) {
+                    c.clock.width = if self.text(207).trim().is_empty() {
+                        0
+                    } else {
+                        self.text(207)
+                            .parse()
+                            .map_err(|_| "宽度留空自动，或填写 80–600")?
+                    };
+                }
             }
             settings::PANEL => {
                 self.collect_panel(&mut c);
@@ -1406,12 +1416,14 @@ impl App {
                     1 => MonitorScope::Primary,
                     _ => MonitorScope::Selected,
                 };
-                let copy_icons = self.checked(308);
-                // The checkbox represents two legacy flags. Merely viewing
-                // their combined state must not rewrite either saved flag.
-                if copy_icons != (c.tray.enabled && c.tray.show_icons) {
-                    c.tray.enabled = copy_icons;
-                    c.tray.show_icons = copy_icons;
+                if !diagnostics::classic_taskbar(self.build) {
+                    let copy_icons = self.checked(308);
+                    // The checkbox represents two legacy flags. Merely viewing
+                    // their combined state must not rewrite either saved flag.
+                    if copy_icons != (c.tray.enabled && c.tray.show_icons) {
+                        c.tray.enabled = copy_icons;
+                        c.tray.show_icons = copy_icons;
+                    }
                 }
                 let selected = (0..self.monitor_rows.len())
                     .map(|i| unsafe { SendMessageW(self.field(305), LB_GETSEL, i, 0) > 0 })
@@ -1694,21 +1706,33 @@ impl App {
             return;
         }
         // Runtime disable still applies if persisting the preference failed.
-        if !snapshot.is_some_and(|state| state.clock_enabled && state.status == Status::Unsupported)
-        {
+        let classic = diagnostics::classic_taskbar(self.build);
+        let enabled = if classic {
+            self.saved.tray.clock_enabled
+        } else {
+            snapshot.is_some_and(|state| state.clock_enabled && state.status == Status::Unsupported)
+        };
+        if !enabled {
             self.desktop_clocks.clear();
             self.desktop_clock_error = None;
             return;
         }
-        let frame =
-            clock::frame_with_weather(&self.saved.clock, self.clock_weather(), Local::now());
+        let now = Local::now();
+        let mut frame = clock::frame_with_weather(&self.saved.clock, self.clock_weather(), now);
+        if classic {
+            desktop_clock::classic::adapt_frame(&mut frame, &self.saved.clock, now);
+        }
         self.desktop_clock_error = unsafe {
             self.desktop_clocks.sync(
                 self.hwnd,
                 &self.saved,
                 &self.monitor_snapshot,
                 &frame,
-                self.dark(),
+                if classic {
+                    dark_preference("SystemUsesLightTheme")
+                } else {
+                    self.dark()
+                },
             )
         }
         .err();
@@ -1758,6 +1782,26 @@ impl App {
             self.sync_desktop_clocks();
             self.refresh_compatibility_status();
             self.update_home_clock_controls();
+            if self.page == 1 && diagnostics::classic_taskbar(self.build) {
+                let enabled = self.clock_enabled();
+                set_text(
+                    self.field(212),
+                    if enabled {
+                        "重新应用"
+                    } else {
+                        "启用任务栏时钟"
+                    },
+                );
+                EnableWindow(self.field(213), i32::from(enabled));
+                let status = self
+                    .desktop_clock_error
+                    .clone()
+                    .unwrap_or_else(|| tr(self.desktop_clocks.classic_status(enabled)).to_owned());
+                if self.taskbar_status.as_ref() != Some(&status) {
+                    self.taskbar_status = Some(status.clone());
+                    self.set_status(status);
+                }
+            }
             if let Some(taskbar) = &self.taskbar {
                 taskbar.set_weather(self.clock_weather());
                 if self.page == 1 {
@@ -1998,7 +2042,10 @@ impl App {
             } else {
                 interval
             };
-            let interval = if self.saved.tray.enabled && self.saved.tray.show_icons {
+            let interval = if diagnostics::classic_taskbar(self.build) && self.clock_enabled() {
+                // Also rediscover clocks when Explorer recreated just a child window.
+                interval.min(2000)
+            } else if self.saved.tray.enabled && self.saved.tray.show_icons {
                 interval.min(10000)
             } else {
                 interval
@@ -2574,7 +2621,9 @@ impl App {
                     let (name, top, bottom) = settings::PRESETS[(id - settings::PRESET) as usize];
                     self.draft.clock.top_line = top.into();
                     self.draft.clock.bottom_line = bottom.into();
-                    self.draft.clock.width = 0;
+                    if !diagnostics::classic_taskbar(self.build) {
+                        self.draft.clock.width = 0;
+                    }
                     self.draft.clock.show_seconds = false;
                     self.draft.clock.time_format = "HH:mm".into();
                     self.draft.clock.date_format =
@@ -2627,6 +2676,11 @@ impl App {
                 }
                 213 => {
                     // Disable first, even when another unsaved field is invalid.
+                    if diagnostics::classic_taskbar(self.build) {
+                        self.saved.tray.clock_enabled = false;
+                        self.draft.tray.clock_enabled = false;
+                        self.desktop_clocks.clear();
+                    }
                     let mut saved = self.saved.clone();
                     saved.tray.clock_enabled = false;
                     let restored = self
@@ -2640,6 +2694,9 @@ impl App {
                             self.saved = saved;
                             self.draft.tray.clock_enabled = false;
                             self.set_status(match restored {
+                                Ok(_) if diagnostics::classic_taskbar(self.build) => {
+                                    tr("已恢复系统时钟").into()
+                                }
                                 Ok(_) => "已停用自定义时钟；图标复制按已保存设置运行".into(),
                                 Err(error) => format!("已保存停用；当前恢复待确认：{error}"),
                             });
@@ -2681,7 +2738,7 @@ impl App {
                 REFRESH => self.refresh_weather(),
                 UPDATE => self.start_update(UpdateTrigger::Manual),
                 CALENDAR => self.show_panel(),
-                209 => {
+                209 if !diagnostics::classic_taskbar(self.build) => {
                     if let Err(e) = self.collect_page().and_then(|_| self.draft.validate()) {
                         self.set_status(e);
                         return false;
@@ -3110,12 +3167,22 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(0)
                 }
                 WM_PREVIEW_CLOCK => {
-                    app.command(209);
+                    if diagnostics::classic_taskbar(app.build) {
+                        app.command(NAV + 1);
+                        PostMessageW(hwnd, WM_SHOW_SETTINGS, 0, 0);
+                    } else {
+                        app.command(209);
+                    }
                     Some(0)
                 }
                 desktop_clock::ACTIVATE => {
                     if let Some(anchor) = app.desktop_clocks.anchor(w as HWND) {
-                        app.show_panel_at(anchor, PanelOrigin::Other);
+                        let origin = if diagnostics::classic_taskbar(app.build) {
+                            PanelOrigin::TaskbarClock
+                        } else {
+                            PanelOrigin::Other
+                        };
+                        app.show_panel_at(anchor, origin);
                     }
                     Some(0)
                 }
@@ -3876,6 +3943,9 @@ unsafe fn open_target(target: &str) {
     }
 }
 fn system_dark() -> bool {
+    dark_preference("AppsUseLightTheme")
+}
+fn dark_preference(name: &str) -> bool {
     unsafe {
         use windows_sys::Win32::System::Registry::*;
         let mut value = 1u32;
@@ -3883,7 +3953,7 @@ fn system_dark() -> bool {
         let result = RegGetValueW(
             HKEY_CURRENT_USER,
             wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").as_ptr(),
-            wide("AppsUseLightTheme").as_ptr(),
+            wide(name).as_ptr(),
             RRF_RT_REG_DWORD,
             null_mut(),
             &mut value as *mut _ as _,

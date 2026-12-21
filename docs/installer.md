@@ -2,7 +2,7 @@
 
 作者 lianzy
 
-`dist/ChronoTray-<版本>-Setup-x64.exe` 为 ChronoTray 的 Windows 11 x64 安装程序，文件名包含软件名、版本和架构。默认简体中文，并根据系统语言支持英文；有程序图标、开始菜单入口、可选桌面快捷方式和 Windows“已安装的应用”卸载入口。
+`dist/ChronoTray-<版本>-Setup-x64.exe` 为 ChronoTray 的 x64 安装程序，当前源码支持 Windows 10 21H2（19044）及以上版本，文件名包含软件名、版本和架构。默认简体中文，并根据系统语言支持英文；有程序图标、开始菜单入口、可选桌面快捷方式和 Windows“已安装的应用”卸载入口。
 
 默认安装根目录为 `%LOCALAPPDATA%\Programs\ChronoTray`，不请求管理员权限。从 5.18.0 起，主程序、自动适配助手 `ChronoTray.Compatibility.exe` 和两份配套 DLL 放入 `versions/<版本>-<内容摘要>/`。四个文件共同决定摘要，以免升级时覆盖 Explorer 仍在使用的 DLL。重装会逐文件核对 SHA-256，内容一致的文件不覆盖。助手的运行时和依赖许可位于安装根目录的 `Compatibility-Licenses`。
 

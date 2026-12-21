@@ -1,5 +1,5 @@
-//! Ordinary ChronoTray windows for displaying the saved clock when the taskbar
-//! implementation is unavailable. All HWNDs and GDI resources belong to this UI thread.
+//! UI-thread clock windows for the classic taskbar and the desktop fallback.
+pub(super) mod classic;
 use super::*;
 use chronotray::platform::volume;
 use litetray_adapter_protocol::activation::{Input, Options};
@@ -13,15 +13,41 @@ const CHECK_FOREGROUND: usize = 1;
 #[derive(Default)]
 pub(super) struct DesktopClocks {
     windows: HashMap<String, ClockWindow>,
+    classic: bool,
+    requested: usize,
 }
 
 impl DesktopClocks {
+    pub(super) fn new(classic: bool) -> Self {
+        Self {
+            classic,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn partial(&self) -> bool {
+        self.windows.len() < self.requested
+    }
+
+    pub(super) fn classic_status(&self, enabled: bool) -> &'static str {
+        if !enabled {
+            "启用后在系统时钟的位置显示时间，宽度随任务栏调整。"
+        } else if self.is_empty() {
+            "未找到时钟，请检查显示范围和系统时钟开关。"
+        } else if self.partial() {
+            "部分屏幕未找到系统时钟，请检查任务栏设置。"
+        } else {
+            "经典任务栏时钟运行中，悬停可查看完整内容。"
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }
 
     pub(super) fn clear(&mut self) {
         self.windows.clear();
+        self.requested = 0;
     }
 
     pub(super) fn anchor(&self, sender: HWND) -> Option<popup::Rect> {
@@ -41,10 +67,16 @@ impl DesktopClocks {
     ) -> Result<(), String> {
         frame.validate()?;
         let selected = monitors::resolve(&config.tray, monitors);
+        self.requested = selected.devices.len() + selected.pending.len();
+        let bars = if self.classic {
+            diagnostics::discover_taskbars().inspect_err(|_| self.windows.clear())?
+        } else {
+            Vec::new()
+        };
         let options = Options {
+            calendar: !self.classic || config.clock.click_action == ClickAction::CalendarWeather,
             volume_scroll: config.clock.volume_scroll,
             volume_mute: config.clock.volume_mute,
-            ..Options::default()
         };
         self.windows.retain(|device, _| {
             selected
@@ -60,14 +92,27 @@ impl DesktopClocks {
             else {
                 continue;
             };
-            let window = match self.windows.entry(device.to_ascii_lowercase()) {
+            let key = device.to_ascii_lowercase();
+            let slot = bars
+                .iter()
+                .find(|bar| {
+                    bar.display_device
+                        .as_ref()
+                        .is_some_and(|id| monitors::same_id(id, &device))
+                })
+                .and_then(classic::Slot::find);
+            if self.classic && slot.is_none() {
+                self.windows.remove(&key);
+                continue;
+            }
+            let window = match self.windows.entry(key) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
                     entry.insert(unsafe { ClockWindow::create(owner, display)? })
                 }
             };
             unsafe {
-                window.update(frame, dark, display, options)?;
+                window.update(frame, dark, display, options, slot)?;
             }
         }
         Ok(())
@@ -83,6 +128,7 @@ struct ClockWindow {
 
 impl Drop for ClockWindow {
     fn drop(&mut self) {
+        self.state.get_mut().tips.take();
         unsafe {
             DestroyWindow(self.hwnd);
         }
@@ -125,6 +171,8 @@ impl ClockWindow {
             }
             let state = Box::new(RefCell::new(ClockState {
                 owner,
+                slot: None,
+                tips: None,
                 display: display.rect,
                 options: Options::default(),
                 frame: None,
@@ -148,6 +196,7 @@ impl ClockWindow {
         dark: bool,
         display: &monitors::Display,
         options: Options,
+        slot: Option<classic::Slot>,
     ) -> Result<(), String> {
         unsafe {
             let work = display.work;
@@ -164,6 +213,7 @@ impl ClockWindow {
             }
             let mut state = self.state.borrow_mut();
             state.display = display.rect;
+            state.slot = slot;
             state.options = options;
             let metrics_changed = state
                 .frame
@@ -190,9 +240,6 @@ impl ClockWindow {
                 state.frame = Some(frame.clone());
                 state.dark = dark;
             }
-            let fonts = state.fonts.as_ref().unwrap();
-            let height = fonts.heights.iter().sum::<i32>() + pixels(8, dpi);
-            let rect = corner_rect(work, fonts.width, height, dpi)?;
             drop(state);
             // Setting a title and moving a window synchronously dispatch
             // messages. The paint state must be ready before either call.
@@ -203,10 +250,32 @@ impl ClockWindow {
                     .collect::<Vec<_>>()
                     .join("\r\n");
                 SetWindowTextW(self.hwnd, wide(&title).as_ptr());
+                if slot.is_some() {
+                    let label = frame
+                        .text
+                        .tooltip
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&title);
+                    let previous = self.state.borrow_mut().tips.take();
+                    let mut tips = previous.unwrap_or_else(|| icons::Tips::new(self.hwnd));
+                    tips.set_label(self.hwnd, label);
+                    self.state.borrow_mut().tips = Some(tips);
+                }
             }
             if repaint {
                 InvalidateRect(self.hwnd, null(), 0);
             }
+            if let Some(slot) = slot {
+                slot.follow(self.hwnd, display.rect);
+                return Ok(());
+            }
+            let rect = {
+                let state = self.state.borrow();
+                let fonts = state.fonts.as_ref().unwrap();
+                let height = fonts.heights.iter().sum::<i32>() + pixels(8, dpi);
+                corner_rect(work, fonts.width, height, dpi)?
+            };
             if window_bounds(self.hwnd) != Some(rect) {
                 if SetWindowPos(
                     self.hwnd,
@@ -260,6 +329,8 @@ fn corner_rect(
 
 struct ClockState {
     owner: HWND,
+    slot: Option<classic::Slot>,
+    tips: Option<icons::Tips>,
     display: [i32; 4],
     options: Options,
     frame: Option<Frame>,
@@ -412,10 +483,33 @@ impl ClockState {
             GetClientRect(hwnd, &mut rect);
             let buffer = design::PaintBuffer::new(dc, rect);
             let dc = buffer.as_ref().map_or(dc, |b| b.dc);
-            let theme = design::Theme::new(self.dark);
+            let mut theme = design::Theme::new(self.dark);
+            let classic = self.slot.is_some();
+            if classic && !theme.high_contrast {
+                theme.surface = if self.dark {
+                    rgb(32, 32, 32)
+                } else {
+                    rgb(243, 243, 243)
+                };
+                theme.text = if self.dark {
+                    rgb(255, 255, 255)
+                } else {
+                    rgb(0, 0, 0)
+                };
+            }
             design::fill(dc, rect, theme.surface);
-            let padding = pixels(8, fonts.dpi);
-            let mut y = (rect.bottom - fonts.heights.iter().sum::<i32>()) / 2;
+            let padding = pixels(if classic { 1 } else { 8 }, fonts.dpi);
+            let heights = if classic {
+                classic::row_heights(
+                    fonts.heights,
+                    rect.bottom,
+                    fonts.dpi,
+                    frame.style.compact_two_lines,
+                )
+            } else {
+                fonts.heights
+            };
+            let mut y = (rect.bottom - heights.iter().sum::<i32>()) / 2;
             for (index, (line, style, color)) in [
                 (
                     &frame.text.top,
@@ -431,25 +525,61 @@ impl ClockState {
             .into_iter()
             .enumerate()
             {
+                if heights[index] == 0 {
+                    continue;
+                }
                 let bounds = RECT {
                     left: padding,
                     top: y,
                     right: rect.right - padding,
-                    bottom: y + fonts.heights[index],
+                    bottom: y + heights[index],
                 };
                 let align = match style.alignment.unwrap_or(frame.style.alignment) {
                     Alignment::Left => DT_LEFT,
                     Alignment::Center => DT_CENTER,
+                    Alignment::Native if classic => DT_CENTER,
                     _ => DT_RIGHT,
                 };
+                let width = bounds.right - bounds.left;
+                let line = classic::display_text(line, classic && width < pixels(58, fonts.dpi));
+                let font = fonts.handles[index];
+                let mut fitted = null_mut();
+                if classic {
+                    let previous = SelectObject(dc, font);
+                    let mut size = SIZE::default();
+                    let text = wide(line);
+                    GetTextExtentPoint32W(dc, text.as_ptr(), (text.len() - 1) as i32, &mut size);
+                    SelectObject(dc, previous);
+                    let requested = pixels(
+                        style.font_size.unwrap_or(frame.style.font_size) as i32,
+                        fonts.dpi,
+                    );
+                    let size = requested
+                        .min(requested * width / size.cx.max(1))
+                        .min(requested * heights[index] / size.cy.max(1))
+                        .max(pixels(8, fonts.dpi));
+                    if size < requested {
+                        fitted = make_font(
+                            size,
+                            400,
+                            style
+                                .font_family
+                                .as_deref()
+                                .unwrap_or(&frame.style.font_family),
+                        );
+                    }
+                }
                 design::text(
                     dc,
                     line,
                     bounds,
-                    fonts.handles[index],
+                    if fitted.is_null() { font } else { fitted },
                     text_color(color.as_deref(), theme),
                     align | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
                 );
+                if !fitted.is_null() {
+                    DeleteObject(fitted);
+                }
                 y = bounds.bottom;
             }
             if GetFocus() == hwnd {
@@ -483,7 +613,36 @@ unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         let state = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>)
             .as_ref()
             .and_then(|state| state.try_borrow().ok());
+        if let Some(tips) = state.as_ref().and_then(|s| s.tips.as_ref()) {
+            match msg {
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                    tips.activate(false);
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    TrackMouseEvent(&mut track);
+                }
+                WM_MOUSELEAVE => tips.activate(true),
+                _ => {}
+            }
+        }
         match msg {
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
+                if state.as_ref().is_some_and(|s| {
+                    s.slot.is_some()
+                        && (!s.options.calendar || matches!(msg, WM_RBUTTONDOWN | WM_RBUTTONUP))
+                }) =>
+            {
+                if let Some(state) = state
+                    && let Some(slot) = state.slot
+                {
+                    slot.forward(hwnd, state.display, msg, w, l);
+                }
+                0
+            }
             WM_MOUSEWHEEL | WM_MBUTTONUP => {
                 if let Some(state) = state
                     && let Some(input) = volume_input(msg, w, state.options)
@@ -506,7 +665,11 @@ unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
             WM_TIMER if w == CHECK_FOREGROUND => {
                 if let Some(state) = state.filter(|state| state.frame.is_some()) {
-                    update_visibility(hwnd, state.display, GetForegroundWindow());
+                    if let Some(slot) = state.slot {
+                        slot.follow(hwnd, state.display);
+                    } else {
+                        update_visibility(hwnd, state.display, GetForegroundWindow());
+                    }
                 }
                 0
             }

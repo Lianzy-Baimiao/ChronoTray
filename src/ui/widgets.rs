@@ -879,6 +879,7 @@ pub(super) unsafe fn caption_font(hwnd: HWND, dpi: u32) {
 
 pub(super) const PREVIEW: u16 = 820;
 struct PreviewData {
+    classic: bool,
     clock: config::ClockConfig,
     dark: bool,
     dpi: u32,
@@ -901,6 +902,7 @@ unsafe fn preview_data(
 ) -> PreviewData {
     unsafe {
         let mut data = PreviewData {
+            classic: diagnostics::classic_taskbar(diagnostics::windows_build()),
             clock: config.clone(),
             dark,
             dpi,
@@ -1096,11 +1098,14 @@ unsafe extern "system" fn preview_proc(
                 );
             }
             let now = Local::now();
-            let frame = clock::frame_with_weather(
+            let mut frame = clock::frame_with_weather(
                 &data.clock,
                 Some(&clock::weather_format::sample(now)),
                 now,
             );
+            if data.classic {
+                desktop_clock::classic::adapt_frame(&mut frame, &data.clock, now);
+            }
             let color = |value: &str| {
                 if t.high_contrast {
                     return t.text;

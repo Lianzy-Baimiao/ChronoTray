@@ -583,14 +583,24 @@ impl App {
                 base + 46,
                 226,
             );
-            self.check(
-                "复制主屏托盘图标到副屏",
-                c.tray.enabled && c.tray.show_icons,
-                308,
-                x,
-                base + 96,
-                w,
-            );
+            if diagnostics::classic_taskbar(self.build) {
+                self.label(
+                    "Windows 10 使用系统时钟区域，暂不支持复制托盘图标。",
+                    x,
+                    base + 100,
+                    w,
+                    24,
+                );
+            } else {
+                self.check(
+                    "复制主屏托盘图标到副屏",
+                    c.tray.enabled && c.tray.show_icons,
+                    308,
+                    x,
+                    base + 96,
+                    w,
+                );
+            }
             self.button("刷新", 307, x + w - 112, base + 142, 112);
             self.monitor_rows = monitors::choices(&self.monitor_snapshot, &c.tray.selected_devices);
             let list = self.control(
@@ -1155,29 +1165,33 @@ impl App {
                 564,
                 180,
             );
-            self.label("时钟宽度", right, 570, half - 184, 24);
-            let width = if c.clock.width == 0 {
-                String::new()
+            if diagnostics::classic_taskbar(self.build) {
+                self.label("宽度跟随 Windows 10 系统时钟", right, 570, half, 24);
             } else {
-                c.clock.width.to_string()
-            };
-            let input = self.control(
-                "EDIT",
-                &width,
-                207,
-                WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                x + w - 100,
-                566,
-                100,
-                30,
-            );
-            SendMessageW(
-                input,
-                EM_SETCUEBANNER,
-                0,
-                wide(tr("自动宽度")).as_ptr() as isize,
-            );
-            self.button("预览原生时钟", 209, x, 610, 186);
+                self.label("时钟宽度", right, 570, half - 184, 24);
+                let width = if c.clock.width == 0 {
+                    String::new()
+                } else {
+                    c.clock.width.to_string()
+                };
+                let input = self.control(
+                    "EDIT",
+                    &width,
+                    207,
+                    WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                    x + w - 100,
+                    566,
+                    100,
+                    30,
+                );
+                SendMessageW(
+                    input,
+                    EM_SETCUEBANNER,
+                    0,
+                    wide(tr("自动宽度")).as_ptr() as isize,
+                );
+                self.button("预览原生时钟", 209, x, 610, 186);
+            }
             self.button("恢复系统时钟", 213, x + w - 392, 610, 188);
             self.button("启用任务栏时钟", 212, x + w - 190, 610, 190);
             self.show_format_help(false);
@@ -1547,7 +1561,9 @@ impl App {
                 64,
             );
             SendMessageW(tip, EM_SETLIMITTEXT, 1024, 0);
-            self.button("预览原生时钟", 209, x, 596, 186);
+            if !diagnostics::classic_taskbar(self.build) {
+                self.button("预览原生时钟", 209, x, 596, 186);
+            }
             self.button("重置样式", 805, x + w - 140, 596, 140);
         }
     }

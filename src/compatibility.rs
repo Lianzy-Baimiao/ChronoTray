@@ -621,6 +621,29 @@ fn inventory(system_root: &Path, os_build: Option<u32>) -> Result<Inventory, Str
     ))
 }
 pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, String> {
+    // Classic taskbars have no Windows 11 profile. Do not diagnose absent
+    // XAML modules as missing system components on Windows 10.
+    if os_build.is_some_and(classic_taskbar) {
+        return Ok(Report {
+            schema: 2,
+            scope: "classic_taskbar",
+            os_build,
+            collector_architecture: std::env::consts::ARCH,
+            explorer_accessed: false,
+            network_accessed: false,
+            loaded_modules_checked: false,
+            runtime_topology_checked: false,
+            all_profile_images_matched: false,
+            profile_id: None,
+            profile_selection_reason: Some(
+                "Windows 10 经典任务栏使用系统时钟区域，暂不支持复制托盘图标。".into(),
+            ),
+            implementation: None,
+            features: Vec::new(),
+            modules: Vec::new(),
+            other_images: Vec::new(),
+        });
+    }
     let mut report = inventory(system_root, os_build)?.report;
     // Only exported diagnostics need these additional shell images.
     let extra = [
@@ -638,6 +661,10 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
     report.other_images.splice(..0, extra);
     Ok(report)
 }
+pub fn classic_taskbar(build: u32) -> bool {
+    (19044..22000).contains(&build)
+}
+
 pub fn preflight(system_root: &Path, clocks: bool, tray: bool) -> Result<HostLayout, String> {
     inventory(system_root, None)?.host_layout(clocks, tray)
 }
@@ -683,6 +710,21 @@ mod profile_selection_checks;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn classic_taskbars_skip_the_windows_11_module_inventory() {
+        for build in [0, 19043, 22000, 26100] {
+            assert!(!classic_taskbar(build));
+        }
+        for build in [19044, 19045] {
+            let report = collect(Path::new("unused"), Some(build)).unwrap();
+            assert_eq!(report.scope, "classic_taskbar");
+            assert_eq!(report.os_build, Some(build));
+            assert!(report.modules.is_empty() && report.other_images.is_empty());
+            assert!(report.profile_id.is_none());
+            assert!(!report.network_accessed && !report.explorer_accessed);
+        }
+    }
+
     fn modules() -> Vec<ModuleReport> {
         compatibility::profiles().unwrap()[0]
             .modules()

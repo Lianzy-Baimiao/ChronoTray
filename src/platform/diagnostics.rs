@@ -1,6 +1,7 @@
 use serde::Serialize;
 use windows_sys::Win32::{Foundation::*, System::LibraryLoader::*, UI::WindowsAndMessaging::*};
 
+pub use crate::compatibility::classic_taskbar;
 pub use crate::monitors::Display as Monitor;
 #[derive(Debug, Clone, Serialize)]
 pub struct Taskbar {
@@ -28,32 +29,35 @@ fn rectangle(r: RECT) -> [i32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
 pub fn collect() -> Diagnostics {
-    unsafe {
-        let build = windows_build();
-        let monitors = super::displays::collect();
-        let (taskbars, taskbar_discovery_error) = match discover_taskbars() {
-            Ok(taskbars) => (taskbars, None),
-            Err(error) => (Vec::new(), Some(error)),
-        };
-        Diagnostics {
-            build,
-            family: if build >= 22000 {
-                "Windows 11（任务栏实现需单独检查）"
-            } else if build >= 10240 {
-                "Windows 10（任务栏实现需单独检查）"
-            } else {
-                "未知或未支持的 Windows"
-            }
-            .into(),
-            monitors: monitors.displays,
-            monitor_warnings: monitors.warnings,
-            monitor_selection: None,
-            target_plan: None,
-            target_plan_error: taskbar_discovery_error.clone(),
-            taskbar_discovery_error,
-            taskbars,
-            adapter_status: "按任务栏宿主、XAML 容器和托盘各自的实现特征选择功能；启用时核验实际模块与控件。磁盘识别不代表交互已验收，各项实测范围见兼容性页签。".into(),
+    let build = windows_build();
+    let monitors = super::displays::collect();
+    let (taskbars, taskbar_discovery_error) = match discover_taskbars() {
+        Ok(taskbars) => (taskbars, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let adapter_status = if classic_taskbar(build) {
+        "Windows 10 经典任务栏使用系统时钟区域，暂不支持复制托盘图标。"
+    } else {
+        "按任务栏宿主、XAML 容器和托盘各自的实现特征选择功能；启用时核验实际模块与控件。磁盘识别不代表交互已验收，各项实测范围见兼容性页签。"
+    };
+    Diagnostics {
+        build,
+        family: if build >= 22000 {
+            "Windows 11（任务栏实现需单独检查）"
+        } else if build >= 10240 {
+            "Windows 10（任务栏实现需单独检查）"
+        } else {
+            "未知或未支持的 Windows"
         }
+        .into(),
+        monitors: monitors.displays,
+        monitor_warnings: monitors.warnings,
+        monitor_selection: None,
+        target_plan: None,
+        target_plan_error: taskbar_discovery_error.clone(),
+        taskbar_discovery_error,
+        taskbars,
+        adapter_status: adapter_status.into(),
     }
 }
 impl Diagnostics {
@@ -143,7 +147,7 @@ fn class_handles(
         previous = current;
     }
 }
-unsafe fn discover_taskbars() -> Result<Vec<Taskbar>, String> {
+pub fn discover_taskbars() -> Result<Vec<Taskbar>, String> {
     unsafe {
         let mut taskbars: Vec<Taskbar> = Vec::new();
         for expected in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {

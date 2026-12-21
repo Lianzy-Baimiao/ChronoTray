@@ -5,7 +5,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-ChronoTray is an open-source Windows 11 taskbar calendar. Customize the Windows 11 clock and mirror tray icons across monitors. Click the clock to see your calendar, weather and plans for the day.
+ChronoTray is an open-source taskbar calendar for Windows. Customize the clock and click it to see your calendar, weather and plans for the day.
 
 [**Download for Windows x64**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/usage.md)
 
@@ -29,7 +29,7 @@ ChronoTray is an open-source Windows 11 taskbar calendar. Customize the Windows 
 
 ## Customize your taskbar and clock flyout
 
-- **Clock → Input & displays** lets you choose which monitors show the clock and enable tray mirroring separately. Customize both clock lines with your own format, fonts, colors and weather.
+- **Clock → Input & displays** lets you choose which monitors show the clock. Customize both lines with your own format, fonts, colors and weather. Compatible Windows 11 builds also support tray mirroring.
 - **Design → Clock flyout** lets you switch between side-by-side and stacked layouts. Choose and reorder the calendar, weather, lunar date, agenda, historical events and Chinese almanac.
 - **Design → Appearance** offers Standard and Code styles, nine preset palettes, custom foreground and background colors, rounded or square corners, and top or side navigation.
 - **Reminders** brings together tasks, events, birthdays, anniversaries, countdowns, alarms and focus preferences. To start a Pomodoro session or countdown, click the taskbar clock and select **Timer**.
@@ -37,12 +37,14 @@ ChronoTray is an open-source Windows 11 taskbar calendar. Customize the Windows 
 
 ## Installation and compatibility
 
-On Windows 11 x64, run `ChronoTray-<version>-Setup-x64.exe` to install for your account, or extract `ChronoTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
+**Windows 11 x64** · Run `ChronoTray-<version>-Setup-x64.exe` to install for your account, or extract `ChronoTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
 
-Windows 11 21H2 supports the primary clock only. Automatic setup needs internet access to download Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
+**Windows 10 x64, 21H2 and 22H2** · Build from source for classic taskbar support. The published v5.25.1 packages require Windows 11. The clock fits the space reserved by Windows. Hover to see the full text. Windows manages the tray icons.
+
+Windows 11 21H2 supports the primary clock only. On Windows 11, automatic setup downloads Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
 
 > [!WARNING]
-> The clock and tray features load an adapter into File Explorer that uses undocumented Windows interfaces. If the adapter fails, Explorer may restart and the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
+> On Windows 11, the clock and tray features load an adapter into File Explorer that uses undocumented Windows interfaces. If the adapter fails, Explorer may restart and the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
 
 ---
 

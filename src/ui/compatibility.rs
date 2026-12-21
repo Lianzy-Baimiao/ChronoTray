@@ -153,7 +153,11 @@ pub(super) fn collect_current() -> Result<Snapshot, String> {
         .map(PathBuf::from)
         .ok_or("SystemRoot 不可用")?;
     let report = inventory::collect(&root, Some(os.build))?;
-    let supported_profiles = inventory::support_catalog()?;
+    let supported_profiles = if diagnostics::classic_taskbar(os.build) {
+        Vec::new()
+    } else {
+        inventory::support_catalog()?
+    };
     Ok(Snapshot {
         checked_at: Utc::now(),
         os,
@@ -264,6 +268,7 @@ fn feature_result(report: Option<&Report>, feature: Feature) -> Option<&inventor
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Support {
+    Unavailable,
     Ready,
     PrimaryOnly,
     Pending,
@@ -275,6 +280,7 @@ impl Support {
     fn label(self) -> &'static str {
         match self {
             Self::Ready => "已适配",
+            Self::Unavailable => "暂不支持",
             Self::PrimaryOnly => "仅主屏",
             Self::Pending => "待适配",
             Self::Missing => "缺少组件",
@@ -369,6 +375,48 @@ fn system_support(report: Option<&Report>, feature: Feature) -> Support {
 }
 
 impl State {
+    fn classic_overview(
+        clocks: &desktop_clock::DesktopClocks,
+        enabled: bool,
+        failed: bool,
+    ) -> Overview {
+        let activity = if !enabled {
+            Activity::Off
+        } else if failed || clocks.is_empty() {
+            Activity::Disconnected
+        } else if clocks.partial() {
+            Activity::Partial
+        } else {
+            Activity::Running
+        };
+        Overview {
+            title: "Windows 10 经典任务栏",
+            hint: if failed {
+                "时钟显示失败，请在时钟设置中查看详情。"
+            } else {
+                clocks.classic_status(enabled)
+            },
+            rows: [
+                Row {
+                    support: Support::Ready,
+                    activity,
+                    note: "在系统时钟区域显示，宽度随任务栏调整",
+                },
+                Row {
+                    support: Support::Ready,
+                    activity,
+                    note: "点击打开日历，滚轮调音量或中键静音",
+                },
+                Row {
+                    support: Support::Unavailable,
+                    activity: Activity::Off,
+                    note: "Windows 10 使用系统托盘图标",
+                },
+            ],
+            primary: if enabled { CHECK } else { CLOCK_SETTINGS },
+        }
+    }
+
     pub(super) fn overview(
         &self,
         config: &Config,
@@ -789,6 +837,15 @@ fn catalog_text(snapshot: Option<&Snapshot>) -> String {
         .join("\r\n\r\n")
 }
 fn details_text(snapshot: &Snapshot) -> String {
+    if diagnostics::classic_taskbar(snapshot.os.build) {
+        return format!(
+            "{}\r\n{} {}\r\n{}",
+            snapshot.os.label(),
+            tr("检测时间："),
+            snapshot.checked_at.to_rfc3339(),
+            tr("Windows 10 使用系统时钟区域，暂不支持复制托盘图标。")
+        );
+    }
     let recognized = snapshot
         .report
         .modules
@@ -1082,12 +1139,20 @@ impl App {
         {
             return;
         }
-        let overview = state.overview(
-            &self.saved,
-            session.as_ref(),
-            self.monitor_snapshot.displays.len() == 1,
-            !self.desktop_clocks.is_empty() && self.desktop_clock_error.is_none(),
-        );
+        let overview = if diagnostics::classic_taskbar(self.build) {
+            State::classic_overview(
+                &self.desktop_clocks,
+                self.clock_enabled(),
+                self.desktop_clock_error.is_some(),
+            )
+        } else {
+            state.overview(
+                &self.saved,
+                session.as_ref(),
+                self.monitor_snapshot.displays.len() == 1,
+                !self.desktop_clocks.is_empty() && self.desktop_clock_error.is_none(),
+            )
+        };
         let reason = session.and_then(|s| s.reason);
         let changed = state.rendered.replace(Some(overview)) != Some(overview);
         unsafe {
@@ -1258,6 +1323,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn classic_support_is_separate_from_connection_and_tray_mirroring() {
+        let clocks = desktop_clock::DesktopClocks::new(true);
+        let off = State::classic_overview(&clocks, false, false);
+        assert_eq!(off.rows[0].activity, Activity::Off);
+        assert_eq!(off.primary, CLOCK_SETTINGS);
+        let missing = State::classic_overview(&clocks, true, false);
+        for row in &missing.rows[..2] {
+            assert_eq!(row.support, Support::Ready);
+            assert_eq!(row.activity, Activity::Disconnected);
+        }
+        assert_eq!(missing.rows[2].support, Support::Unavailable);
+        assert_eq!(missing.rows[2].activity, Activity::Off);
+    }
+
     fn snapshot() -> Snapshot {
         // Missing files are a real disk collector result, not a synthetic pass.
         let missing = std::env::temp_dir().join(format!(
