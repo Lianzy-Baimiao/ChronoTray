@@ -36,7 +36,7 @@ pub fn collect() -> Diagnostics {
         Err(error) => (Vec::new(), Some(error)),
     };
     let adapter_status = if classic_taskbar(build) {
-        "Windows 10 经典任务栏使用系统时钟区域，暂不支持复制托盘图标。"
+        "Windows 10 支持经典任务栏时钟和副屏托盘复制。"
     } else {
         "按任务栏宿主、XAML 容器和托盘各自的实现特征选择功能；启用时核验实际模块与控件。磁盘识别不代表交互已验收，各项实测范围见兼容性页签。"
     };

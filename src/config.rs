@@ -368,21 +368,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
             config.validate()?;
             Ok(config)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            #[cfg(windows)]
-            if crate::compatibility::classic_taskbar(crate::platform::diagnostics::windows_build())
-            {
-                // Only new profiles get compact editable templates. Existing and
-                // synced profiles retain their saved templates on either system.
-                let mut config = Config::default();
-                let clock = &mut config.clock;
-                clock.tooltip_line = format!("{}\n{}", clock.top_line, clock.bottom_line);
-                clock.top_line = "%time%".into();
-                clock.bottom_line = "%date%".into();
-                return Ok(config);
-            }
-            Ok(Config::default())
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
         Err(e) => Err(format!("配置读取失败：{e}")),
     }
 }

@@ -2,6 +2,7 @@
 //! read-only. Native tray sessions additionally install scoped input/geometry
 //! hooks and process-lifetime cached-menu guards; see ABI.md.
 #![cfg(windows)]
+mod classic;
 mod clock;
 mod clock_inlines;
 mod clock_style;
@@ -133,6 +134,7 @@ pub unsafe extern "system" fn LiteTrayCallWndProc(code: i32, w: WPARAM, l: LPARA
                 }
             }
             if call.message == WM_COPYDATA && call.lParam != 0 && is_taskbar(call.hwnd) {
+                classic::request(call.hwnd, call.wParam as HWND, call.lParam);
                 taskbar::request(call.hwnd, call.wParam as HWND, call.lParam);
                 inspect_request(call.hwnd, call.wParam as HWND, call.lParam);
             }

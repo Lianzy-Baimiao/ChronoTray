@@ -635,9 +635,7 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
             runtime_topology_checked: false,
             all_profile_images_matched: false,
             profile_id: None,
-            profile_selection_reason: Some(
-                "Windows 10 经典任务栏使用系统时钟区域，暂不支持复制托盘图标。".into(),
-            ),
+            profile_selection_reason: Some("Windows 10 支持经典任务栏时钟和副屏托盘复制。".into()),
             implementation: None,
             features: Vec::new(),
             modules: Vec::new(),

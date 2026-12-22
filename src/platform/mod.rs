@@ -1,6 +1,7 @@
 pub mod adapter;
 mod adaptive;
 pub mod app_icon;
+pub mod classic_clock;
 pub mod clock_preview;
 pub mod credentials;
 pub mod diagnostics;

@@ -268,7 +268,6 @@ fn feature_result(report: Option<&Report>, feature: Feature) -> Option<&inventor
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Support {
-    Unavailable,
     Ready,
     PrimaryOnly,
     Pending,
@@ -280,7 +279,6 @@ impl Support {
     fn label(self) -> &'static str {
         match self {
             Self::Ready => "已适配",
-            Self::Unavailable => "暂不支持",
             Self::PrimaryOnly => "仅主屏",
             Self::Pending => "待适配",
             Self::Missing => "缺少组件",
@@ -379,6 +377,7 @@ impl State {
         clocks: &desktop_clock::DesktopClocks,
         enabled: bool,
         failed: bool,
+        mirror: bool,
     ) -> Overview {
         let activity = if !enabled {
             Activity::Off
@@ -400,7 +399,13 @@ impl State {
                 Row {
                     support: Support::Ready,
                     activity,
-                    note: "在系统时钟区域显示，宽度随任务栏调整",
+                    note: if clocks.width_reserved() {
+                        "在系统时钟区域显示，已启用自动与自定义宽度"
+                    } else if enabled && !clocks.is_empty() {
+                        "在系统时钟区域显示，宽度随任务栏调整"
+                    } else {
+                        "在系统时钟区域显示，支持自动与自定义宽度"
+                    },
                 },
                 Row {
                     support: Support::Ready,
@@ -408,9 +413,19 @@ impl State {
                     note: "点击打开日历，滚轮调音量或中键静音",
                 },
                 Row {
-                    support: Support::Unavailable,
-                    activity: Activity::Off,
-                    note: "Windows 10 使用系统托盘图标",
+                    support: Support::Ready,
+                    activity: if !mirror {
+                        Activity::Off
+                    } else if clocks.tray_displays == 0 {
+                        Activity::NoDisplay
+                    } else if clocks.tray_active == 0 {
+                        Activity::Disconnected
+                    } else if clocks.tray_active < clocks.tray_displays {
+                        Activity::Partial
+                    } else {
+                        Activity::Running
+                    },
+                    note: "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
                 },
             ],
             primary: if enabled { CHECK } else { CLOCK_SETTINGS },
@@ -843,7 +858,7 @@ fn details_text(snapshot: &Snapshot) -> String {
             snapshot.os.label(),
             tr("检测时间："),
             snapshot.checked_at.to_rfc3339(),
-            tr("Windows 10 使用系统时钟区域，暂不支持复制托盘图标。")
+            tr("Windows 10 支持经典任务栏时钟和副屏托盘复制。")
         );
     }
     let recognized = snapshot
@@ -1144,6 +1159,7 @@ impl App {
                 &self.desktop_clocks,
                 self.clock_enabled(),
                 self.desktop_clock_error.is_some(),
+                self.saved.tray.enabled && self.saved.tray.show_icons,
             )
         } else {
             state.overview(
@@ -1325,16 +1341,26 @@ mod tests {
     use super::*;
     #[test]
     fn classic_support_is_separate_from_connection_and_tray_mirroring() {
-        let clocks = desktop_clock::DesktopClocks::new(true);
-        let off = State::classic_overview(&clocks, false, false);
+        let mut clocks = desktop_clock::DesktopClocks::new(true);
+        let off = State::classic_overview(&clocks, false, false, false);
         assert_eq!(off.rows[0].activity, Activity::Off);
         assert_eq!(off.primary, CLOCK_SETTINGS);
-        let missing = State::classic_overview(&clocks, true, false);
+        let missing = State::classic_overview(&clocks, true, false, false);
         for row in &missing.rows[..2] {
             assert_eq!(row.support, Support::Ready);
             assert_eq!(row.activity, Activity::Disconnected);
         }
-        assert_eq!(missing.rows[2].support, Support::Unavailable);
+        assert_eq!(missing.rows[2].support, Support::Ready);
+        let status = |clocks: &desktop_clock::DesktopClocks| {
+            State::classic_overview(clocks, false, false, true).rows[2].activity
+        };
+        assert_eq!(status(&clocks), Activity::NoDisplay);
+        clocks.tray_displays = 2;
+        assert_eq!(status(&clocks), Activity::Disconnected);
+        clocks.tray_active = 1;
+        assert_eq!(status(&clocks), Activity::Partial);
+        clocks.tray_active = 2;
+        assert_eq!(status(&clocks), Activity::Running);
         assert_eq!(missing.rows[2].activity, Activity::Off);
     }
 

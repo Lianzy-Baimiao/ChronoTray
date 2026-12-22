@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 pub mod activation;
 pub mod adaptive;
+pub mod classic;
 pub mod clock;
 pub mod compatibility;
 pub mod pe;

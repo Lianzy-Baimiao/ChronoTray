@@ -1,20 +1,26 @@
 //! UI-thread clock windows for the classic taskbar and the desktop fallback.
 pub(super) mod classic;
 use super::*;
-use chronotray::platform::volume;
+use chronotray::platform::{classic_clock, volume};
 use litetray_adapter_protocol::activation::{Input, Options};
 use litetray_adapter_protocol::clock::{Alignment, Frame, Style};
 use std::collections::hash_map::Entry;
+use std::time::{Duration, Instant};
 
 const CLASS: &str = "LiteTray.DesktopClock.1";
 pub(super) const ACTIVATE: u32 = WM_APP + 40;
 const CHECK_FOREGROUND: usize = 1;
+const RESERVATION_RETRY: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub(super) struct DesktopClocks {
     windows: HashMap<String, ClockWindow>,
     classic: bool,
     requested: usize,
+    pub(super) tray_displays: usize,
+    pub(super) tray_active: usize,
+    reservation: Option<classic_clock::Reservation>,
+    next_reservation_retry: Option<Instant>,
 }
 
 impl DesktopClocks {
@@ -29,13 +35,21 @@ impl DesktopClocks {
         self.windows.len() < self.requested
     }
 
+    pub(super) fn width_reserved(&self) -> bool {
+        self.reservation
+            .as_ref()
+            .is_some_and(classic_clock::Reservation::alive)
+    }
+
     pub(super) fn classic_status(&self, enabled: bool) -> &'static str {
         if !enabled {
-            "启用后在系统时钟的位置显示时间，宽度随任务栏调整。"
+            "启用后在系统时钟位置显示，支持自动与自定义宽度。"
         } else if self.is_empty() {
             "未找到时钟，请检查显示范围和系统时钟开关。"
         } else if self.partial() {
             "部分屏幕未找到系统时钟，请检查任务栏设置。"
+        } else if self.width_reserved() {
+            "经典任务栏时钟运行中，已支持自动与自定义宽度。"
         } else {
             "经典任务栏时钟运行中，悬停可查看完整内容。"
         }
@@ -46,8 +60,12 @@ impl DesktopClocks {
     }
 
     pub(super) fn clear(&mut self) {
+        self.reservation.take();
+        self.next_reservation_retry = None;
         self.windows.clear();
         self.requested = 0;
+        self.tray_displays = 0;
+        self.tray_active = 0;
     }
 
     pub(super) fn anchor(&self, sender: HWND) -> Option<popup::Rect> {
@@ -63,13 +81,25 @@ impl DesktopClocks {
         config: &config::Config,
         monitors: &monitors::Snapshot,
         frame: &Frame,
+        now: chrono::DateTime<Local>,
         dark: bool,
     ) -> Result<(), String> {
         frame.validate()?;
         let selected = monitors::resolve(&config.tray, monitors);
-        self.requested = selected.devices.len() + selected.pending.len();
+        let mirror = self.classic && config.tray.enabled && config.tray.show_icons;
+        let show_clock = !self.classic || config.tray.clock_enabled;
+        self.tray_displays = 0;
+        self.tray_active = 0;
+        self.requested = if show_clock {
+            selected.devices.len() + selected.pending.len()
+        } else {
+            0
+        };
         let bars = if self.classic {
-            diagnostics::discover_taskbars().inspect_err(|_| self.windows.clear())?
+            diagnostics::discover_taskbars().inspect_err(|_| {
+                self.reservation.take();
+                self.windows.clear();
+            })?
         } else {
             Vec::new()
         };
@@ -79,11 +109,14 @@ impl DesktopClocks {
             volume_mute: config.clock.volume_mute,
         };
         self.windows.retain(|device, _| {
-            selected
-                .devices
-                .iter()
-                .any(|id| monitors::same_id(device, id))
+            show_clock
+                && selected
+                    .devices
+                    .iter()
+                    .any(|id| monitors::same_id(device, id))
         });
+        let mut classic_entries = Vec::new();
+        let mut compact = None;
         for device in selected.devices {
             let Some(display) = monitors
                 .displays
@@ -92,6 +125,9 @@ impl DesktopClocks {
             else {
                 continue;
             };
+            if mirror && !display.primary {
+                self.tray_displays += 1;
+            }
             let key = device.to_ascii_lowercase();
             let slot = bars
                 .iter()
@@ -105,17 +141,104 @@ impl DesktopClocks {
                 self.windows.remove(&key);
                 continue;
             }
+            let horizontal = slot.is_some_and(classic::Slot::is_horizontal);
+            let can_request = horizontal
+                && self
+                    .next_reservation_retry
+                    .is_none_or(|until| Instant::now() >= until);
+            if !show_clock {
+                if let Some(slot) = slot.filter(|_| mirror && !display.primary && can_request) {
+                    classic_entries.push((slot, 0, null_mut(), display.rect));
+                }
+                continue;
+            }
             let window = match self.windows.entry(key) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
                     entry.insert(unsafe { ClockWindow::create(owner, display)? })
                 }
             };
-            unsafe {
-                window.update(frame, dark, display, options, slot)?;
+            let display_frame = if self.classic && !can_request {
+                compact.get_or_insert_with(|| classic::compact_frame(frame, &config.clock, now))
+            } else {
+                frame
+            };
+            let desired = unsafe { window.update(display_frame, dark, display, options, slot)? };
+            if let Some(slot) = slot.filter(|_| can_request && desired > 0) {
+                classic_entries.push((slot, desired, window.hwnd, display.rect));
             }
         }
+        self.sync_classic_reservation(&classic_entries, frame.style.width > 0, mirror);
+        if mirror && self.width_reserved() {
+            self.tray_active = classic_entries
+                .iter()
+                .filter(|(slot, ..)| slot.has_mirror())
+                .count();
+        }
         Ok(())
+    }
+
+    fn sync_classic_reservation(
+        &mut self,
+        entries: &[(classic::Slot, u32, HWND, [i32; 4])],
+        fixed_width: bool,
+        mirror: bool,
+    ) {
+        if entries.is_empty() {
+            self.reservation.take();
+            return;
+        }
+        let clock_handles: Vec<u64> = entries
+            .iter()
+            .map(|(s, _, _, _)| s.clock_handle())
+            .collect();
+        if let Some(reservation) = self.reservation.as_mut() {
+            if reservation.matches_clocks(&clock_handles, mirror) {
+                let widths: Vec<(u64, u32)> = entries
+                    .iter()
+                    .map(|(s, w, _, _)| {
+                        let handle = s.clock_handle();
+                        let current = reservation.current_width(handle).unwrap_or(0);
+                        (
+                            handle,
+                            classic::stabilize_auto_width(current, *w, fixed_width),
+                        )
+                    })
+                    .collect();
+                match reservation.update_widths(&widths) {
+                    Ok(true) => {
+                        for &(slot, _, hwnd, screen) in entries {
+                            if !hwnd.is_null() {
+                                slot.follow(hwnd, screen);
+                            }
+                        }
+                        return;
+                    }
+                    Ok(false) => return,
+                    Err(_) => {}
+                }
+            }
+            self.reservation.take();
+        }
+        let targets = entries
+            .iter()
+            .map(|(slot, width, _, _)| slot.target(*width, mirror))
+            .collect();
+        match classic_clock::Reservation::connect(targets) {
+            Ok(reservation) => {
+                self.reservation = Some(reservation);
+                self.next_reservation_retry = None;
+                for &(slot, _, hwnd, screen) in entries {
+                    if !hwnd.is_null() {
+                        slot.follow(hwnd, screen);
+                    }
+                }
+            }
+            Err(error) => {
+                chronotray::event_log::record("classic width reservation", &error);
+                self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);
+            }
+        }
     }
 }
 
@@ -178,6 +301,8 @@ impl ClockWindow {
                 frame: None,
                 fonts: None,
                 dark: false,
+                surface: None,
+                hovered: false,
             }));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, (&raw const *state) as isize);
             let window = Self { hwnd, state };
@@ -197,7 +322,7 @@ impl ClockWindow {
         display: &monitors::Display,
         options: Options,
         slot: Option<classic::Slot>,
-    ) -> Result<(), String> {
+    ) -> Result<u32, String> {
         unsafe {
             let work = display.work;
             let monitor = MonitorFromPoint(
@@ -211,6 +336,7 @@ impl ClockWindow {
             if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) < 0 {
                 dpi = GetDpiForWindow(self.hwnd).max(96);
             }
+            let sampled_surface = slot.and_then(|s| s.sample_surface(display.rect));
             let mut state = self.state.borrow_mut();
             state.display = display.rect;
             state.slot = slot;
@@ -235,11 +361,28 @@ impl ClockWindow {
                 state.fonts.as_mut().unwrap().measure(dc, frame);
                 ReleaseDC(self.hwnd, dc);
             }
-            let repaint = metrics_changed || text_changed || state.dark != dark;
+            let surface_changed = sampled_surface.is_some() && state.surface != sampled_surface;
+            if surface_changed {
+                state.surface = sampled_surface;
+            }
+            let repaint = metrics_changed || text_changed || state.dark != dark || surface_changed;
             if repaint {
                 state.frame = Some(frame.clone());
                 state.dark = dark;
             }
+            let desired = if let Some(slot) = slot {
+                let measured = state.fonts.as_ref().map_or(0, |f| f.width);
+                let bar_width = display.rect[2] - display.rect[0];
+                classic::desired_width(
+                    measured,
+                    frame.style.width,
+                    dpi,
+                    bar_width,
+                    slot.is_horizontal(),
+                )
+            } else {
+                0
+            };
             drop(state);
             // Setting a title and moving a window synchronously dispatch
             // messages. The paint state must be ready before either call.
@@ -265,10 +408,13 @@ impl ClockWindow {
             }
             if repaint {
                 InvalidateRect(self.hwnd, null(), 0);
+                if surface_changed && slot.is_some() {
+                    UpdateWindow(self.hwnd);
+                }
             }
             if let Some(slot) = slot {
                 slot.follow(self.hwnd, display.rect);
-                return Ok(());
+                return Ok(desired);
             }
             let rect = {
                 let state = self.state.borrow();
@@ -292,7 +438,7 @@ impl ClockWindow {
                 InvalidateRect(self.hwnd, null(), 0);
             }
             update_visibility(self.hwnd, display.rect, GetForegroundWindow());
-            Ok(())
+            Ok(0)
         }
     }
 }
@@ -336,6 +482,8 @@ struct ClockState {
     frame: Option<Frame>,
     fonts: Option<ClockFonts>,
     dark: bool,
+    surface: Option<u32>,
+    hovered: bool,
 }
 
 fn window_bounds(hwnd: HWND) -> Option<popup::Rect> {
@@ -486,19 +634,28 @@ impl ClockState {
             let mut theme = design::Theme::new(self.dark);
             let classic = self.slot.is_some();
             if classic && !theme.high_contrast {
-                theme.surface = if self.dark {
-                    rgb(32, 32, 32)
+                let base_surface = self.surface.unwrap_or_else(|| {
+                    if self.dark {
+                        rgb(32, 32, 32)
+                    } else {
+                        rgb(243, 243, 243)
+                    }
+                });
+                theme.surface = if self.hovered {
+                    classic::hover_surface(base_surface)
                 } else {
-                    rgb(243, 243, 243)
+                    base_surface
                 };
-                theme.text = if self.dark {
+                theme.text = if self.surface.is_some() {
+                    classic::contrasting_text(base_surface)
+                } else if self.dark {
                     rgb(255, 255, 255)
                 } else {
                     rgb(0, 0, 0)
                 };
             }
             design::fill(dc, rect, theme.surface);
-            let padding = pixels(if classic { 1 } else { 8 }, fonts.dpi);
+            let padding = pixels(if classic { 4 } else { 8 }, fonts.dpi);
             let heights = if classic {
                 classic::row_heights(
                     fonts.heights,
@@ -610,24 +767,64 @@ fn text_color(color: Option<&str>, theme: design::Theme) -> u32 {
 
 unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
-        let state = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>)
-            .as_ref()
-            .and_then(|state| state.try_borrow().ok());
-        if let Some(tips) = state.as_ref().and_then(|s| s.tips.as_ref()) {
-            match msg {
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-                    tips.activate(false);
+        if matches!(msg, WM_MOUSEMOVE | WM_MOUSELEAVE)
+            && let Some(cell) =
+                (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>).as_ref()
+            && let Ok(mut state) = cell.try_borrow_mut()
+            && state.slot.is_some()
+        {
+            let hovered = msg == WM_MOUSEMOVE;
+            if !hovered && let Some(tips) = state.tips.as_ref() {
+                tips.activate(true);
+            }
+            if state.hovered != hovered {
+                if hovered {
                     let mut track = TRACKMOUSEEVENT {
                         cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                         dwFlags: TME_LEAVE,
                         hwndTrack: hwnd,
                         dwHoverTime: 0,
                     };
-                    TrackMouseEvent(&mut track);
+                    if TrackMouseEvent(&mut track) == 0 {
+                        return 0;
+                    }
                 }
-                WM_MOUSELEAVE => tips.activate(true),
-                _ => {}
+                state.hovered = hovered;
+                drop(state);
+                InvalidateRect(hwnd, null(), 0);
+                UpdateWindow(hwnd);
             }
+            return 0;
+        }
+        if msg == WM_TIMER
+            && w == CHECK_FOREGROUND
+            && let Some(cell) =
+                (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>).as_ref()
+            && let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(color) = state
+                .slot
+                .and_then(|slot| slot.sample_surface(state.display))
+            && state.surface != Some(color)
+        {
+            state.surface = Some(color);
+            drop(state);
+            InvalidateRect(hwnd, null(), 0);
+            UpdateWindow(hwnd);
+        }
+        let state = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<ClockState>)
+            .as_ref()
+            .and_then(|state| state.try_borrow().ok());
+        if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN)
+            && let Some(tips) = state.as_ref().and_then(|s| s.tips.as_ref())
+        {
+            tips.activate(false);
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            TrackMouseEvent(&mut track);
         }
         match msg {
             WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
@@ -789,7 +986,7 @@ mod tests {
             let mut config = config::Config::default();
             let foreground = GetForegroundWindow();
             clocks
-                .sync(owner, &config, &snapshot, &frame, false)
+                .sync(owner, &config, &snapshot, &frame, Local::now(), false)
                 .unwrap();
             assert_eq!(clocks.windows.len(), 2);
             let primary = clocks.windows["primary"].hwnd;
@@ -817,7 +1014,7 @@ mod tests {
             blank.text.top = " ".into();
             blank.text.bottom = " ".into();
             clocks
-                .sync(owner, &config, &snapshot, &blank, false)
+                .sync(owner, &config, &snapshot, &blank, Local::now(), false)
                 .unwrap();
             let capture_blank = capture();
             assert_eq!(capture_text.len(), capture_blank.len());
@@ -836,7 +1033,7 @@ mod tests {
                 "clock glyph pixels per line: {changed:?}"
             );
             clocks
-                .sync(owner, &config, &snapshot, &frame, false)
+                .sync(owner, &config, &snapshot, &frame, Local::now(), false)
                 .unwrap();
             assert!(clocks.anchor(second).unwrap().right <= 0);
             assert!(clocks.anchor(owner).is_none());
@@ -865,7 +1062,7 @@ mod tests {
             frame.text.bottom.clear();
             frame.style.width = 220;
             clocks
-                .sync(owner, &config, &snapshot, &frame, true)
+                .sync(owner, &config, &snapshot, &frame, Local::now(), true)
                 .unwrap();
             assert_eq!(clocks.windows.len(), 1);
             assert_eq!(clocks.windows["primary"].hwnd, primary);

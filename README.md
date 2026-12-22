@@ -29,7 +29,7 @@ ChronoTray is an open-source taskbar calendar for Windows. Customize the clock a
 
 ## Customize your taskbar and clock flyout
 
-- **Clock → Input & displays** lets you choose which monitors show the clock. Customize both lines with your own format, fonts, colors and weather. Compatible Windows 11 builds also support tray mirroring.
+- **Clock → Input & displays** lets you choose which monitors show the clock. Customize both lines with your own format, fonts, colors and weather. You can enable tray mirroring independently on the Windows 10 classic taskbar and compatible Windows 11 builds.
 - **Design → Clock flyout** lets you switch between side-by-side and stacked layouts. Choose and reorder the calendar, weather, lunar date, agenda, historical events and Chinese almanac.
 - **Design → Appearance** offers Standard and Code styles, nine preset palettes, custom foreground and background colors, rounded or square corners, and top or side navigation.
 - **Reminders** brings together tasks, events, birthdays, anniversaries, countdowns, alarms and focus preferences. To start a Pomodoro session or countdown, click the taskbar clock and select **Timer**.
@@ -39,12 +39,12 @@ ChronoTray is an open-source taskbar calendar for Windows. Customize the clock a
 
 **Windows 11 x64** · Run `ChronoTray-<version>-Setup-x64.exe` to install for your account, or extract `ChronoTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
 
-**Windows 10 x64, 21H2 and 22H2** · Build from source for classic taskbar support. The published v5.25.1 packages require Windows 11. The clock fits the space reserved by Windows. Hover to see the full text. Windows manages the tray icons.
+**Windows 10 x64, 21H2 and 22H2** · Build from source for classic taskbar support. The published v5.25.1 packages require Windows 11. Keep the system clock enabled. Horizontal taskbars support automatic and custom clock widths. Secondary taskbars can mirror visible notification icons and the hidden icons button.
 
 Windows 11 21H2 supports the primary clock only. On Windows 11, automatic setup downloads Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
 
 > [!WARNING]
-> On Windows 11, the clock and tray features load an adapter into File Explorer that uses undocumented Windows interfaces. If the adapter fails, Explorer may restart and the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
+> On Windows 10 and 11, the clock and tray features load an adapter into File Explorer that uses undocumented Windows interfaces. If the adapter fails, Explorer may restart and the desktop and taskbar may disappear briefly. The adapter stays loaded until Explorer restarts.
 
 ---
 

@@ -98,6 +98,7 @@ const WM_TASKBAR_CONFIGURED: u32 = WM_APP + 10;
 /// Builds kept settings pages one at a time once the window has been idle.
 /// Timer messages arrive only when no input or paint is waiting.
 const PREBUILD_TIMER: usize = 75;
+const CLASSIC_THEME_TIMER: usize = 79;
 const PREBUILD_INTERVAL: u32 = 150;
 const NAV: u16 = 100;
 const SAVE: u16 = 20;
@@ -1389,15 +1390,13 @@ impl App {
                     c.clock.show_seconds = false;
                 }
                 c.clock.compact_two_lines = self.selected(settings::COMPACT_LAYOUT) == 1;
-                if !diagnostics::classic_taskbar(self.build) {
-                    c.clock.width = if self.text(207).trim().is_empty() {
-                        0
-                    } else {
-                        self.text(207)
-                            .parse()
-                            .map_err(|_| "宽度留空自动，或填写 80–600")?
-                    };
-                }
+                c.clock.width = if self.text(207).trim().is_empty() {
+                    0
+                } else {
+                    self.text(207)
+                        .parse()
+                        .map_err(|_| "宽度留空自动，或填写 80–600")?
+                };
             }
             settings::PANEL => {
                 self.collect_panel(&mut c);
@@ -1416,14 +1415,12 @@ impl App {
                     1 => MonitorScope::Primary,
                     _ => MonitorScope::Selected,
                 };
-                if !diagnostics::classic_taskbar(self.build) {
-                    let copy_icons = self.checked(308);
-                    // The checkbox represents two legacy flags. Merely viewing
-                    // their combined state must not rewrite either saved flag.
-                    if copy_icons != (c.tray.enabled && c.tray.show_icons) {
-                        c.tray.enabled = copy_icons;
-                        c.tray.show_icons = copy_icons;
-                    }
+                let copy_icons = self.checked(308);
+                // The checkbox represents two legacy flags. Merely viewing
+                // their combined state must not rewrite either saved flag.
+                if copy_icons != (c.tray.enabled && c.tray.show_icons) {
+                    c.tray.enabled = copy_icons;
+                    c.tray.show_icons = copy_icons;
                 }
                 let selected = (0..self.monitor_rows.len())
                     .map(|i| unsafe { SendMessageW(self.field(305), LB_GETSEL, i, 0) > 0 })
@@ -1708,7 +1705,7 @@ impl App {
         // Runtime disable still applies if persisting the preference failed.
         let classic = diagnostics::classic_taskbar(self.build);
         let enabled = if classic {
-            self.saved.tray.clock_enabled
+            self.saved.tray.clock_enabled || self.saved.tray.enabled && self.saved.tray.show_icons
         } else {
             snapshot.is_some_and(|state| state.clock_enabled && state.status == Status::Unsupported)
         };
@@ -1718,16 +1715,14 @@ impl App {
             return;
         }
         let now = Local::now();
-        let mut frame = clock::frame_with_weather(&self.saved.clock, self.clock_weather(), now);
-        if classic {
-            desktop_clock::classic::adapt_frame(&mut frame, &self.saved.clock, now);
-        }
+        let frame = clock::frame_with_weather(&self.saved.clock, self.clock_weather(), now);
         self.desktop_clock_error = unsafe {
             self.desktop_clocks.sync(
                 self.hwnd,
                 &self.saved,
                 &self.monitor_snapshot,
                 &frame,
+                now,
                 if classic {
                     dark_preference("SystemUsesLightTheme")
                 } else {
@@ -2042,7 +2037,9 @@ impl App {
             } else {
                 interval
             };
-            let interval = if diagnostics::classic_taskbar(self.build) && self.clock_enabled() {
+            let interval = if diagnostics::classic_taskbar(self.build)
+                && (self.clock_enabled() || self.saved.tray.enabled && self.saved.tray.show_icons)
+            {
                 // Also rediscover clocks when Explorer recreated just a child window.
                 interval.min(2000)
             } else if self.saved.tray.enabled && self.saved.tray.show_icons {
@@ -2621,9 +2618,7 @@ impl App {
                     let (name, top, bottom) = settings::PRESETS[(id - settings::PRESET) as usize];
                     self.draft.clock.top_line = top.into();
                     self.draft.clock.bottom_line = bottom.into();
-                    if !diagnostics::classic_taskbar(self.build) {
-                        self.draft.clock.width = 0;
-                    }
+                    self.draft.clock.width = 0;
                     self.draft.clock.show_seconds = false;
                     self.draft.clock.time_format = "HH:mm".into();
                     self.draft.clock.date_format =
@@ -2679,7 +2674,7 @@ impl App {
                     if diagnostics::classic_taskbar(self.build) {
                         self.saved.tray.clock_enabled = false;
                         self.draft.tray.clock_enabled = false;
-                        self.desktop_clocks.clear();
+                        self.sync_desktop_clocks();
                     }
                     let mut saved = self.saved.clone();
                     saved.tray.clock_enabled = false;
@@ -2694,7 +2689,11 @@ impl App {
                             self.saved = saved;
                             self.draft.tray.clock_enabled = false;
                             self.set_status(match restored {
-                                Ok(_) if diagnostics::classic_taskbar(self.build) => {
+                                Ok(_)
+                                    if diagnostics::classic_taskbar(self.build)
+                                        && !(self.saved.tray.enabled
+                                            && self.saved.tray.show_icons) =>
+                                {
                                     tr("已恢复系统时钟").into()
                                 }
                                 Ok(_) => "已停用自定义时钟；图标复制按已保存设置运行".into(),
@@ -3317,6 +3316,38 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     }
                     Some(0)
                 }
+                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED
+                    if diagnostics::classic_taskbar(app.build)
+                        && SetTimer(hwnd, CLASSIC_THEME_TIMER, 150, None) != 0 =>
+                {
+                    // Explorer broadcasts several changes in one theme transition. Return
+                    // promptly so it can finish repainting both bars before we sample them.
+                    if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
+                        SetTimer(hwnd, 2, 500, None);
+                    }
+                    Some(0)
+                }
+                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED | WM_TIMER
+                    if msg != WM_TIMER || w == CLASSIC_THEME_TIMER =>
+                {
+                    if msg == WM_TIMER {
+                        KillTimer(hwnd, CLASSIC_THEME_TIMER);
+                        app.sync_desktop_clocks();
+                    }
+                    if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
+                        SetTimer(hwnd, 2, 500, None);
+                    }
+                    design::invalidate_theme();
+                    let fields = app.input_snapshot();
+                    let _ = app.collect_page();
+                    // A broadcast between clock press and release must not
+                    // destroy the flyout the release is about to toggle.
+                    app.refresh_resources();
+                    app.render();
+                    app.restore_inputs(fields);
+                    Some(0)
+                }
+
                 WM_TIMER => {
                     app.refresh_visible_holidays();
                     app.organizer_tick();
@@ -3430,20 +3461,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     app.render();
                     app.restore_inputs(fields);
                     PostMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
-                    Some(0)
-                }
-                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => {
-                    if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
-                        SetTimer(hwnd, 2, 500, None);
-                    }
-                    design::invalidate_theme();
-                    let fields = app.input_snapshot();
-                    let _ = app.collect_page();
-                    // A broadcast between clock press and release must not
-                    // destroy the flyout the release is about to toggle.
-                    app.refresh_resources();
-                    app.render();
-                    app.restore_inputs(fields);
                     Some(0)
                 }
                 WM_ERASEBKGND => {
