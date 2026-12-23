@@ -343,3 +343,34 @@ fn a_full_unconfirmed_identity_history_requires_explicit_retry_for_a_new_build()
     journal.barrier();
     assert_eq!(read(&scratch.0).unwrap().records.len(), MAX_RECORDS);
 }
+#[test]
+fn stale_historical_fault_records_evict_to_allow_new_build_upgrades() {
+    let scratch = Scratch::new();
+    let now_ms: u64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        .try_into()
+        .unwrap();
+    let old_ms = now_ms.saturating_sub(STALE_RECORD_MILLIS + 60_000);
+    let document = Document {
+        version: 1,
+        records: (0..MAX_RECORDS)
+            .map(|i| Record {
+                key: format!("{i:064x}"),
+                failures: crate::recovery::MAX_FAILURES,
+                pending: None,
+                last_seen: if i == 0 { old_ms } else { now_ms },
+            })
+            .collect(),
+    };
+    save(&scratch.0, &document, &mut crate::config::atomic_write).unwrap();
+    let journal = Journal::new(scratch.0.clone());
+    let permit = journal.arm(KEY, false).unwrap();
+    permit.restored();
+    journal.barrier();
+    let after = read(&scratch.0).unwrap();
+    assert_eq!(after.records.len(), MAX_RECORDS);
+    assert!(after.records.iter().any(|r| r.key == KEY));
+    assert!(!after.records.iter().any(|r| r.key == format!("{:064x}", 0)));
+}

@@ -41,7 +41,10 @@ use windows_sys::Win32::{
         DataExchange::COPYDATASTRUCT, LibraryLoader::*, SystemInformation::GetTickCount64,
         Threading::*,
     },
-    UI::WindowsAndMessaging::*,
+    UI::{
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
 };
 
 const WATCHDOG_CLASS: &str = "LiteTray.ClassicWatchdog.v1";
@@ -51,6 +54,11 @@ const CLOCK_BUTTON_HWND_OFFSET: usize = 0x08;
 const MAX_EXPLORER_IMAGE: usize = 64 * 1024 * 1024;
 const MAX_SECTION_READ: usize = 32 * 1024 * 1024;
 const TASKBAR_RESERVE_PERCENT: i32 = 70;
+/// StartAllBack (and classic Win7/8 `CTrayClock`) queries the clock's minimum
+/// size by sending `WM_USER + 100` (`0x0464`) to `TrayClockWClass` and packing
+/// `(cx, cy)` into the low/high 16-bit words of the `LRESULT`.
+const WM_CLOCK_CALC_MIN_SIZE: u32 = WM_USER + 100;
+const CLOCK_SUBCLASS_ID: usize = 0x4c54_434c; // "LTCL"
 
 type CalculateMinimumSizeFn = unsafe extern "system" fn(*const c_void, *mut SIZE, u64) -> *mut SIZE;
 
@@ -58,6 +66,14 @@ const EXPORTED_CALC_MIN_SIZE: &[u8] = b"?CalculateMinimumSize@ClockButton@@QEAA?
 
 static ORIGINAL_CALC_MIN_SIZE: AtomicUsize = AtomicUsize::new(0);
 static HOOK_READY: OnceLock<Result<usize, String>> = OnceLock::new();
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HookKind {
+    /// Native Windows 10 / ExplorerPatcher: MinHook on `ClockButton::CalculateMinimumSize`.
+    MinHook,
+    /// StartAllBack: Win32 window subclass on `TrayClockWClass` (`WM_USER + 100`).
+    MessageSubclass,
+}
 
 unsafe extern "system" {
     fn MH_Initialize() -> MH_STATUS;
@@ -76,6 +92,7 @@ struct AttachedClock {
     secondary: bool,
     width: u32,
     mirror: Option<Rc<mirror::Tray>>,
+    subclassed: bool,
 }
 
 struct Session {
@@ -83,10 +100,11 @@ struct Session {
     process: HANDLE,
     endpoint: HWND,
     class: Vec<u16>,
+    hook_kind: HookKind,
     last_sequence: u64,
     last_heartbeat: u64,
     clocks: HashMap<usize, AttachedClock>,
-    pending_relayout: Vec<(HWND, HWND)>,
+    pending_relayout: Vec<(HWND, HWND, HookKind)>,
     stopped: bool,
 }
 
@@ -147,30 +165,71 @@ fn cap_reserved_total(native_cx: i32, total_cx: i32, taskbar_width: i32) -> i32 
     total_cx.min(cap.max(native_cx))
 }
 
+fn unpack_packed_size(value: LRESULT) -> (i32, i32) {
+    let raw = value as usize;
+    ((raw & 0xffff) as i32, ((raw >> 16) & 0xffff) as i32)
+}
+
+fn pack_packed_size(cx: i32, cy: i32) -> LRESULT {
+    let w = cx.clamp(0, u16::MAX as i32) as usize;
+    let h = cy.clamp(0, u16::MAX as i32) as usize;
+    ((h << 16) | w) as LRESULT
+}
+
 fn trigger_relayout(targets: &[(HWND, HWND)]) -> Vec<(HWND, HWND)> {
+    let with_kind: Vec<(HWND, HWND, HookKind)> = targets
+        .iter()
+        .map(|&(parent, taskbar)| (parent, taskbar, HookKind::MinHook))
+        .collect();
+    trigger_relayout_with(&with_kind)
+        .into_iter()
+        .map(|(parent, taskbar, _)| (parent, taskbar))
+        .collect()
+}
+
+fn trigger_relayout_with(targets: &[(HWND, HWND, HookKind)]) -> Vec<(HWND, HWND, HookKind)> {
     let intl = crate::wide("intl");
     let mut visited_parents = Vec::new();
     let mut visited_bars = Vec::new();
     let mut timed_out = Vec::new();
-    for &(parent, taskbar) in targets {
+    for &(parent, taskbar, kind) in targets {
         unsafe {
             if !parent.is_null() && IsWindow(parent) != 0 && !visited_parents.contains(&parent) {
                 visited_parents.push(parent);
-                // Sending WM_SETTINGCHANGE("intl") to TrayNotifyWnd (primary)
-                // or Shell_SecondaryTrayWnd (secondary) runs ClockButton::OnSettingChange,
-                // which clears the cached size and invokes OnMinimumSizeChanged on the
-                // taskbar host so adjacent controls and task lists resize cleanly.
-                let sent = SendMessageTimeoutW(
-                    parent,
-                    WM_SETTINGCHANGE,
-                    0,
-                    intl.as_ptr() as isize,
-                    SMTO_ABORTIFHUNG,
-                    250,
-                    null_mut(),
-                );
+                let sent = match kind {
+                    HookKind::MinHook => {
+                        // Sending WM_SETTINGCHANGE("intl") to TrayNotifyWnd (primary)
+                        // or Shell_SecondaryTrayWnd (secondary) runs ClockButton::OnSettingChange,
+                        // which clears the cached size and invokes OnMinimumSizeChanged on the
+                        // taskbar host so adjacent controls and task lists resize cleanly.
+                        SendMessageTimeoutW(
+                            parent,
+                            WM_SETTINGCHANGE,
+                            0,
+                            intl.as_ptr() as isize,
+                            SMTO_ABORTIFHUNG,
+                            250,
+                            null_mut(),
+                        )
+                    }
+                    HookKind::MessageSubclass => {
+                        // StartAllBack's TrayNotifyWnd handles WM_USER (0x0400) by
+                        // querying each tray child's size (via WM_USER+100 on
+                        // TrayClockWClass) and atomically resizing ReBarWindow32/WorkerW
+                        // and TrayNotifyWnd on both primary and secondary taskbars.
+                        SendMessageTimeoutW(
+                            parent,
+                            WM_USER,
+                            0,
+                            0,
+                            SMTO_ABORTIFHUNG,
+                            250,
+                            null_mut(),
+                        )
+                    }
+                };
                 if sent == 0 {
-                    timed_out.push((parent, taskbar));
+                    timed_out.push((parent, taskbar, kind));
                 }
             }
             if !taskbar.is_null() && IsWindow(taskbar) != 0 && !visited_bars.contains(&taskbar) {
@@ -180,6 +239,50 @@ fn trigger_relayout(targets: &[(HWND, HWND)]) -> Vec<(HWND, HWND)> {
         }
     }
     timed_out
+}
+
+unsafe extern "system" fn clock_size_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    unsafe {
+        if msg == WM_NCDESTROY {
+            RemoveWindowSubclass(hwnd, Some(clock_size_subclass_proc), CLOCK_SUBCLASS_ID);
+            return DefSubclassProc(hwnd, msg, w, l);
+        }
+        let result = DefSubclassProc(hwnd, msg, w, l);
+        if msg != WM_CLOCK_CALC_MIN_SIZE {
+            return result;
+        }
+        let (native_cx, native_cy) = unpack_packed_size(result);
+        if native_cx <= 0 || native_cy <= 0 {
+            return result;
+        }
+        let override_info = ACTIVE
+            .try_with(|cell| {
+                let active = cell.try_borrow().ok()?;
+                let session = active.as_ref()?.try_borrow().ok()?;
+                if session.stopped || session.hook_kind != HookKind::MessageSubclass {
+                    return None;
+                }
+                let entry = session.clocks.get(&(hwnd as usize))?;
+                Some((entry.width, entry.taskbar))
+            })
+            .ok()
+            .flatten();
+        let Some((desired, taskbar)) = override_info else {
+            return result;
+        };
+        let bar_width = taskbar_width_if_horizontal(taskbar);
+        let horizontal = bar_width.is_some();
+        let clock_cx = adjusted_width(native_cx, desired, horizontal);
+        let final_cx = bar_width.map_or(clock_cx, |bw| cap_reserved_total(native_cx, clock_cx, bw));
+        pack_packed_size(final_cx, native_cy)
+    }
 }
 
 unsafe extern "system" fn detour_calculate_minimum_size(
@@ -578,7 +681,42 @@ unsafe fn locate_calc_min_size(base: HMODULE) -> Result<usize, String> {
     }
 }
 
-unsafe fn ensure_hook_installed(base: HMODULE) -> Result<(), String> {
+unsafe fn probe_calc_min_size_message(
+    bar: HWND,
+    parent: HWND,
+    clock: HWND,
+    clock_module: HMODULE,
+) -> bool {
+    unsafe {
+        if crate::class_name(clock) != "TrayClockWClass"
+            || crate::class_name(parent) != "TrayNotifyWnd"
+            || clock_module_handle(parent) != clock_module
+        {
+            return false;
+        }
+        let mut rc = RECT::default();
+        if GetClientRect(bar, &mut rc) == 0 {
+            return false;
+        }
+        let mut raw = 0usize;
+        let sent = SendMessageTimeoutW(
+            clock,
+            WM_CLOCK_CALC_MIN_SIZE,
+            (rc.right - rc.left).max(0) as WPARAM,
+            (rc.bottom - rc.top).max(0) as LPARAM,
+            SMTO_ABORTIFHUNG,
+            250,
+            &mut raw,
+        );
+        if sent == 0 {
+            return false;
+        }
+        let (cx, cy) = unpack_packed_size(raw as LRESULT);
+        cx > 0 && cy > 0 && cx <= MAX_CLOCK_WIDTH as i32
+    }
+}
+
+unsafe fn ensure_minhook_installed(base: HMODULE, target: usize) -> Result<(), String> {
     if base.is_null() {
         return Err("无法获取经典任务栏模块基址".into());
     }
@@ -596,7 +734,6 @@ unsafe fn ensure_hook_installed(base: HMODULE) -> Result<(), String> {
                 return Err("无法保持经典任务栏宿主模块生命周期".into());
             }
         }
-        let target = locate_calc_min_size(base)?;
         let status = MH_Initialize();
         if status != MH_STATUS::MH_OK && status != MH_STATUS::MH_ERROR_ALREADY_INITIALIZED {
             return Err(format!("初始化经典时钟宽度钩子失败：{status:?}"));
@@ -648,45 +785,73 @@ impl Session {
         self.clocks.retain(|_, entry| {
             let valid = validate_target(entry.taskbar, entry.clock, entry.secondary)
                 .is_some_and(|parent| parent == entry.parent);
-            if !valid && let Some(tray) = entry.mirror.take() {
-                removed.push(tray);
+            if !valid {
+                if entry.subclassed {
+                    entry.subclassed = false;
+                    unsafe {
+                        if IsWindow(entry.clock) != 0 {
+                            RemoveWindowSubclass(
+                                entry.clock,
+                                Some(clock_size_subclass_proc),
+                                CLOCK_SUBCLASS_ID,
+                            );
+                        }
+                    }
+                }
+                if let Some(tray) = entry.mirror.take() {
+                    removed.push(tray);
+                }
             }
             valid
         });
         (removed, !self.clocks.is_empty())
     }
 
-    fn apply_widths(&mut self, widths: &[Width]) -> Option<Vec<(HWND, HWND)>> {
+    fn apply_widths(&mut self, widths: &[Width]) -> Option<Vec<(HWND, HWND, HookKind)>> {
         if !widths
             .iter()
             .all(|item| self.clocks.contains_key(&(item.clock as usize)))
         {
             return None;
         }
+        let kind = self.hook_kind;
         let mut dirty = Vec::new();
         for item in widths {
             if let Some(entry) = self.clocks.get_mut(&(item.clock as usize))
                 && entry.width != item.width
             {
                 entry.width = item.width;
-                dirty.push((entry.parent, entry.taskbar));
+                dirty.push((entry.parent, entry.taskbar, kind));
             }
         }
         Some(dirty)
     }
 
-    fn teardown(&mut self) -> Vec<(HWND, HWND)> {
+    fn teardown(&mut self) -> Vec<(HWND, HWND, HookKind)> {
         if self.stopped {
             return Vec::new();
         }
         self.stopped = true;
         self.pending_relayout.clear();
+        let kind = self.hook_kind;
         let mut dirty = Vec::new();
-        for (_, entry) in self.clocks.drain() {
+        for (_, mut entry) in self.clocks.drain() {
+            if entry.subclassed {
+                entry.subclassed = false;
+                unsafe {
+                    if IsWindow(entry.clock) != 0 {
+                        RemoveWindowSubclass(
+                            entry.clock,
+                            Some(clock_size_subclass_proc),
+                            CLOCK_SUBCLASS_ID,
+                        );
+                    }
+                }
+            }
             if let Some(tray) = entry.mirror {
                 tray.close();
             }
-            dirty.push((entry.parent, entry.taskbar));
+            dirty.push((entry.parent, entry.taskbar, kind));
         }
         if !self.endpoint.is_null() {
             let hwnd = self.endpoint;
@@ -718,12 +883,12 @@ impl Drop for Session {
     fn drop(&mut self) {
         let dirty = self.teardown();
         if !dirty.is_empty() {
-            let _ = trigger_relayout(&dirty);
+            let _ = trigger_relayout_with(&dirty);
         }
     }
 }
 
-fn queue_relayout_retry(targets: Vec<(HWND, HWND)>) {
+fn queue_relayout_retry(targets: Vec<(HWND, HWND, HookKind)>) {
     if targets.is_empty() {
         return;
     }
@@ -781,7 +946,7 @@ unsafe extern "system" fn watchdog_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPAR
                     Stop,
                     Refresh {
                         dead_mirrors: Vec<Rc<mirror::Tray>>,
-                        retry_relayout: Vec<(HWND, HWND)>,
+                        retry_relayout: Vec<(HWND, HWND, HookKind)>,
                         mirrors: Vec<Rc<mirror::Tray>>,
                     },
                 }
@@ -840,7 +1005,7 @@ unsafe extern "system" fn watchdog_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPAR
                             tray.close();
                         }
                         if !retry_relayout.is_empty() {
-                            let _ = trigger_relayout(&retry_relayout);
+                            let _ = trigger_relayout_with(&retry_relayout);
                         }
                         for tray in mirrors {
                             tray.refresh();
@@ -919,9 +1084,9 @@ unsafe extern "system" fn watchdog_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPAR
                     stop_active();
                 } else if !dirty.is_empty() {
                     // Relayout runs AFTER releasing the ACTIVE/Session borrow because
-                    // Explorer synchronously invokes ClockButton::CalculateMinimumSize
-                    // on this thread during WM_SETTINGCHANGE.
-                    let timed_out = trigger_relayout(&dirty);
+                    // Explorer synchronously invokes the clock sizing callback
+                    // on this thread during WM_SETTINGCHANGE / WM_USER.
+                    let timed_out = trigger_relayout_with(&dirty);
                     queue_relayout_retry(timed_out);
                 }
                 LRESULT::from(accepted)
@@ -946,7 +1111,7 @@ fn stop_active() {
         Vec::new()
     };
     if !dirty.is_empty() {
-        let _ = trigger_relayout(&dirty);
+        let _ = trigger_relayout_with(&dirty);
     }
 }
 
@@ -996,24 +1161,34 @@ fn validate_target(bar: HWND, clock: HWND, secondary: bool) -> Option<HWND> {
         } else {
             "Shell_TrayWnd"
         };
-        let expected_clock = if secondary {
-            "ClockButton"
-        } else {
-            "TrayClockWClass"
-        };
-        if crate::class_name(bar) != expected_bar || crate::class_name(clock) != expected_clock {
+        if crate::class_name(bar) != expected_bar {
             return None;
         }
         let parent = GetParent(clock);
         if parent.is_null() || IsWindow(parent) == 0 {
             return None;
         }
-        let expected_parent = if secondary {
-            "Shell_SecondaryTrayWnd"
+        let clock_class = crate::class_name(clock);
+        let parent_class = crate::class_name(parent);
+        if !secondary {
+            (clock_class == "TrayClockWClass"
+                && parent_class == "TrayNotifyWnd"
+                && GetParent(parent) == bar)
+                .then_some(parent)
+        } else if clock_class == "ClockButton"
+            && parent == bar
+            && parent_class == "Shell_SecondaryTrayWnd"
+        {
+            Some(parent)
+        } else if clock_class == "TrayClockWClass"
+            && parent_class == "TrayNotifyWnd"
+            && GetParent(parent) == bar
+        {
+            // StartAllBack hosts secondary clocks inside a secondary TrayNotifyWnd.
+            Some(parent)
         } else {
-            "TrayNotifyWnd"
-        };
-        (crate::class_name(parent) == expected_parent).then_some(parent)
+            None
+        }
     }
 }
 
@@ -1045,6 +1220,21 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             validated.push((target, bar, clock, parent));
         }
 
+        let hook_kind = match locate_calc_min_size(clock_module) {
+            Ok(target_addr) => Ok((HookKind::MinHook, Some(target_addr))),
+            Err(locate_err) => {
+                let all_message_sized = !validated.is_empty()
+                    && validated.iter().all(|&(_, bar, clock, parent)| {
+                        probe_calc_min_size_message(bar, parent, clock, clock_module)
+                    });
+                if all_message_sized {
+                    Ok((HookKind::MessageSubclass, None))
+                } else {
+                    Err(locate_err)
+                }
+            }
+        }?;
+
         let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, request.owner.process_id);
         if process.is_null() {
             return Err("无法监视经典任务栏宿主进程".into());
@@ -1071,7 +1261,10 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             return Err("无法保持经典任务栏适配模块生命周期".into());
         }
 
-        if let Err(error) = ensure_hook_installed(clock_module) {
+        let (hook_kind, minhook_target) = hook_kind;
+        if let Some(target_addr) = minhook_target
+            && let Err(error) = ensure_minhook_installed(clock_module, target_addr)
+        {
             CloseHandle(process);
             return Err(error);
         }
@@ -1130,10 +1323,28 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
                 failure = Some("部分经典任务栏窗口已经失效".into());
                 break;
             }
-            let mirror = if target.mirror {
+            let subclassed = if hook_kind == HookKind::MessageSubclass {
+                if SetWindowSubclass(clock, Some(clock_size_subclass_proc), CLOCK_SUBCLASS_ID, 0)
+                    == 0
+                {
+                    failure = Some("无法挂接经典任务栏时钟尺寸消息".into());
+                    break;
+                }
+                true
+            } else {
+                false
+            };
+            let mirror = if target.mirror && parent == bar {
                 match mirror::Tray::create(bar, clock, module) {
                     Ok(tray) => Some(tray),
                     Err(error) => {
+                        if subclassed {
+                            RemoveWindowSubclass(
+                                clock,
+                                Some(clock_size_subclass_proc),
+                                CLOCK_SUBCLASS_ID,
+                            );
+                        }
                         failure = Some(error);
                         break;
                     }
@@ -1150,13 +1361,21 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
                     secondary: target.secondary,
                     width: target.width,
                     mirror,
+                    subclassed,
                 },
             );
             attached.push(target.clock);
-            dirty.push((parent, bar));
+            dirty.push((parent, bar, hook_kind));
         }
         if let Some(error) = failure {
             for (_, entry) in clocks.drain() {
+                if entry.subclassed && IsWindow(entry.clock) != 0 {
+                    RemoveWindowSubclass(
+                        entry.clock,
+                        Some(clock_size_subclass_proc),
+                        CLOCK_SUBCLASS_ID,
+                    );
+                }
                 if let Some(tray) = entry.mirror {
                     tray.close();
                 }
@@ -1173,6 +1392,7 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             process,
             endpoint,
             class,
+            hook_kind,
             last_sequence: 0,
             last_heartbeat: GetTickCount64(),
             clocks,
@@ -1184,7 +1404,7 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             .ok()
             .flatten();
         drop(previous);
-        let timed_out = trigger_relayout(&dirty);
+        let timed_out = trigger_relayout_with(&dirty);
         queue_relayout_retry(timed_out);
         Ok(Reply {
             version: VERSION,
@@ -1409,5 +1629,18 @@ mod tests {
         assert_eq!(cap_reserved_total(73, 1200, 1280), 896);
         assert_eq!(cap_reserved_total(120, 200, 100), 120);
         assert_eq!(cap_reserved_total(73, 240, 0), 240);
+    }
+
+    #[test]
+    fn packed_clock_size_round_trips_and_clamps() {
+        let packed = pack_packed_size(41, 21);
+        assert_eq!(packed, 0x0015_0029);
+        assert_eq!(unpack_packed_size(packed), (41, 21));
+
+        let large = pack_packed_size(240, 30);
+        assert_eq!(unpack_packed_size(large), (240, 30));
+
+        // Negative or oversized inputs clamp cleanly within u16 bounds.
+        assert_eq!(unpack_packed_size(pack_packed_size(-5, 99999)), (0, 0xffff));
     }
 }

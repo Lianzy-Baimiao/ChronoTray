@@ -136,10 +136,12 @@ unsafe extern "system" fn zorder_event_proc(
 pub(super) struct DesktopClocks {
     windows: HashMap<String, ClockWindow>,
     classic: bool,
-    build: u32,
+    pub(super) build: u32,
     requested: usize,
     pub(super) tray_displays: usize,
     pub(super) tray_vertical_displays: usize,
+    pub(super) tray_native: usize,
+    pub(super) tray_external_managed: usize,
     pub(super) tray_active: usize,
     reservation: Option<classic_clock::Reservation>,
     reservation_error: Option<String>,
@@ -242,6 +244,8 @@ impl DesktopClocks {
         self.requested = 0;
         self.tray_displays = 0;
         self.tray_vertical_displays = 0;
+        self.tray_native = 0;
+        self.tray_external_managed = 0;
         self.tray_active = 0;
     }
 
@@ -309,6 +313,8 @@ impl DesktopClocks {
         let show_clock = !self.classic || config.tray.clock_enabled;
         self.tray_displays = 0;
         self.tray_vertical_displays = 0;
+        self.tray_native = 0;
+        self.tray_external_managed = 0;
         self.tray_active = 0;
         self.requested = if show_clock {
             selected.devices.len() + selected.pending.len()
@@ -357,11 +363,18 @@ impl DesktopClocks {
                 })
                 .and_then(classic::Slot::find);
             let horizontal = slot.is_some_and(classic::Slot::is_horizontal);
-            if mirror && !display.primary && slot.is_some() {
-                if horizontal {
-                    self.tray_displays += 1;
-                } else {
+            if mirror
+                && !display.primary
+                && let Some(slot) = slot
+            {
+                if !horizontal {
                     self.tray_vertical_displays += 1;
+                } else if slot.has_native_tray() {
+                    self.tray_native += 1;
+                } else if slot.uses_tray_notify() {
+                    self.tray_external_managed += 1;
+                } else {
+                    self.tray_displays += 1;
                 }
             }
             if self.classic && slot.is_none() {
@@ -369,7 +382,7 @@ impl DesktopClocks {
                 continue;
             }
             if !show_clock {
-                if let Some(slot) = slot.filter(|_| mirror && !display.primary && horizontal) {
+                if let Some(slot) = slot.filter(|s| s.wants_mirror(mirror) && horizontal) {
                     classic_entries.push((slot, 0, null_mut(), display.rect));
                 }
                 continue;
@@ -416,12 +429,12 @@ impl DesktopClocks {
             self.pending_prepare = None;
             return;
         }
-        let clock_handles: Vec<u64> = entries
+        let clock_targets: Vec<(u64, bool)> = entries
             .iter()
-            .map(|(s, _, _, _)| s.clock_handle())
+            .map(|(s, _, _, _)| (s.clock_handle(), s.wants_mirror(mirror)))
             .collect();
         if let Some(reservation) = self.reservation.as_mut() {
-            if reservation.matches_clocks(&clock_handles, mirror) {
+            if reservation.matches_clocks(&clock_targets) {
                 let widths: Vec<(u64, u32)> = entries
                     .iter()
                     .map(|(s, w, _, _)| {
@@ -488,7 +501,10 @@ impl DesktopClocks {
                 }
                 Ok(Err(error)) => {
                     chronotray::event_log::record("classic width preflight", &error);
-                    if error.contains("已跨重启暂停") || error.contains("已暂停") {
+                    if error.contains("已跨重启暂停")
+                        || error.contains("已暂停")
+                        || error.contains("需显式重试")
+                    {
                         self.safety_paused = true;
                     } else {
                         self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);

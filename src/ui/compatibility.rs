@@ -46,6 +46,15 @@ pub(super) struct OperatingSystem {
     pub display_version: Option<String>,
     pub edition: Option<String>,
     pub architecture: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taskbar_shell: Option<diagnostics::TaskbarShell>,
+}
+fn shell_display_label(shell: &diagnostics::TaskbarShell) -> String {
+    let name = tr(&shell.name);
+    match shell.version.as_deref() {
+        Some(version) if !version.is_empty() => format!("{name} {version}"),
+        _ => name.into(),
+    }
 }
 impl OperatingSystem {
     fn current() -> Self {
@@ -93,12 +102,14 @@ impl OperatingSystem {
             PROCESSOR_ARCHITECTURE_INTEL => "x86",
             _ => "unknown",
         };
+        let build = diagnostics::windows_build();
         Self {
-            build: diagnostics::windows_build(),
+            build,
             ubr: (revision == ERROR_SUCCESS).then_some(ubr),
             display_version: string("DisplayVersion"),
             edition: string("EditionID"),
             architecture: architecture.into(),
+            taskbar_shell: diagnostics::detect_taskbar_shell(build),
         }
     }
     fn label(&self) -> String {
@@ -119,6 +130,10 @@ impl OperatingSystem {
             self.display_version.clone().unwrap_or_default(),
             version,
             self.architecture.clone(),
+            self.taskbar_shell
+                .as_ref()
+                .map(shell_display_label)
+                .unwrap_or_default(),
         ]
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -133,9 +148,13 @@ impl OperatingSystem {
         } else {
             "Windows"
         };
-        match self.display_version.as_deref() {
+        let base = match self.display_version.as_deref() {
             Some(version) => format!("{system} {version}"),
             None => system.into(),
+        };
+        match self.taskbar_shell.as_ref().map(shell_display_label) {
+            Some(shell) if !shell.is_empty() => format!("{base} · {shell}"),
+            _ => base,
         }
     }
 }
@@ -411,6 +430,13 @@ impl State {
                 Activity::NoDisplay,
                 "仅连接单块显示器，接上副屏后可复制主屏托盘图标",
             )
+        } else if clocks.tray_displays == 0 && clocks.tray_native > 0 {
+            (Activity::Running, "当前经典任务栏已自带副屏托盘图标")
+        } else if clocks.tray_displays == 0 && clocks.tray_external_managed > 0 {
+            (
+                Activity::Off,
+                "副屏托盘由当前任务栏工具管理，请在其设置中开启",
+            )
         } else if clocks.tray_displays == 0 && clocks.tray_vertical_displays > 0 {
             (
                 Activity::Disconnected,
@@ -443,7 +469,11 @@ impl State {
             )
         };
         Overview {
-            title: "Windows 10 经典任务栏",
+            title: if clocks.build >= 22000 {
+                "经典任务栏"
+            } else {
+                "Windows 10 经典任务栏"
+            },
             hint: if failed {
                 if !enabled && mirror {
                     "托盘复制启动失败，请检查任务栏状态。"
@@ -1079,15 +1109,16 @@ impl App {
             widgets::heading(summary, self.dpi);
             self.button("重新检查", CHECK, x + w - 146, 89, 146);
             self.control("STATIC", "", NEXT_STEP, SS_LEFT as u32, x, 137, w, 40);
-            let os = self.control("STATIC", "", OS, SS_LEFT as u32, x, 180, 167, 24);
+            let os_w = (w * 54 / 100).clamp(240, 420);
+            let os = self.control("STATIC", "", OS, SS_LEFT as u32, x, 180, os_w, 40);
             let message = self.control(
                 "STATIC",
                 "",
                 MESSAGE,
                 SS_LEFT as u32,
-                x + 172,
+                x + os_w + 12,
                 180,
-                w - 172,
+                w - os_w - 12,
                 40,
             );
             let column = 140;
@@ -1454,6 +1485,7 @@ mod tests {
                 display_version: Some("26H2".into()),
                 edition: Some("Professional".into()),
                 architecture: "x64".into(),
+                taskbar_shell: None,
             },
             report: inventory::collect(&missing, Some(26300)).unwrap(),
             supported_profiles: inventory::support_catalog().unwrap(),
@@ -1674,5 +1706,53 @@ mod tests {
         let unselected = State::classic_overview(&clocks, &config, false, false, false);
         assert_eq!(unselected.rows[2].activity, Activity::NoDisplay);
         assert!(unselected.rows[2].note.contains("选择副屏"));
+
+        // Classic shell with built-in secondary tray (e.g. StartAllBack) reports native tray.
+        clocks.tray_native = 1;
+        let native = State::classic_overview(&clocks, &config, true, false, false);
+        assert_eq!(native.rows[2].activity, Activity::Running);
+        assert!(native.rows[2].note.contains("自带副屏托盘"));
+
+        // Classic shell managing secondary TrayNotifyWnd without a visible toolbar defers to it.
+        clocks.tray_native = 0;
+        clocks.tray_external_managed = 1;
+        let external = State::classic_overview(&clocks, &config, true, false, false);
+        assert_eq!(external.rows[2].activity, Activity::Off);
+        assert!(external.rows[2].note.contains("任务栏工具管理"));
+    }
+
+    #[test]
+    fn os_labels_include_active_taskbar_shell() {
+        i18n::set_language(Language::ZhCn);
+        let sab = OperatingSystem {
+            build: 26300,
+            ubr: Some(10075),
+            display_version: Some("26H2".into()),
+            edition: Some("Professional".into()),
+            architecture: "x64".into(),
+            taskbar_shell: Some(diagnostics::TaskbarShell {
+                name: "StartAllBack".into(),
+                version: Some("3.9.30.5441".into()),
+                classic: true,
+            }),
+        };
+        assert_eq!(
+            sab.short_label(),
+            "Windows 11 26H2 · StartAllBack 3.9.30.5441"
+        );
+        assert!(sab.label().ends_with(" · StartAllBack 3.9.30.5441"));
+
+        let native = OperatingSystem {
+            taskbar_shell: Some(diagnostics::TaskbarShell {
+                name: "原生任务栏".into(),
+                version: None,
+                classic: false,
+            }),
+            ..sab
+        };
+        assert_eq!(native.short_label(), "Windows 11 26H2 · 原生任务栏");
+        i18n::set_language(Language::En);
+        assert_eq!(native.short_label(), "Windows 11 26H2 · Native taskbar");
+        i18n::set_language(Language::ZhCn);
     }
 }

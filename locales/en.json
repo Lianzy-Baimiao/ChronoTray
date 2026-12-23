@@ -1,5 +1,7 @@
 {
   "Windows 10 经典任务栏": "Windows 10 classic taskbar",
+  "经典任务栏": "Classic taskbar",
+  "原生任务栏": "Native taskbar",
   "Windows 10 支持经典任务栏时钟和副屏托盘复制。": "Windows 10 supports the classic taskbar clock and tray mirroring.",
   "经典任务栏时钟运行中，已支持自动与自定义宽度。": "Classic taskbar clock active with auto and custom width.",
   "经典任务栏时钟运行中，悬停可查看完整内容。": "Classic taskbar clock active. Hover for full details.",
@@ -25,7 +27,9 @@
   "已保存停用；当前恢复待确认：": "Disabled preference saved; restoration still pending:",
   "本次运行已请求停用；停用偏好未保存：": "Disabled for this session; could not save the preference:",
   "当前旧版 Windows 暂不支持任务栏时钟接管（支持 Windows 10 及受支持的 Windows 11）。": "This legacy Windows version is not supported for taskbar clock takeover (Windows 10 or supported Windows 11 is required).",
-  "检测到经典任务栏（如 ExplorerPatcher），支持经典任务栏时钟和副屏托盘复制。": "Classic taskbar detected (e.g. ExplorerPatcher); classic taskbar clock and secondary tray mirroring are supported.",
+  "检测到经典任务栏（如 ExplorerPatcher、StartAllBack），支持经典任务栏时钟和副屏托盘复制。": "Classic taskbar detected (e.g. ExplorerPatcher, StartAllBack); classic taskbar clock and secondary tray mirroring are supported.",
+  "当前经典任务栏已自带副屏托盘图标": "Secondary tray icons are already provided by the active classic taskbar",
+  "副屏托盘由当前任务栏工具管理，请在其设置中开启": "Secondary tray icons are managed by the active taskbar tool; enable them in its settings",
   "Windows 11（检测到经典任务栏）": "Windows 11 (classic taskbar detected)",
   "已恢复系统时钟": "System clock restored",
   "关闭计时器": "Close timer",

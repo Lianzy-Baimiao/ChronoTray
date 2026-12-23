@@ -39,7 +39,7 @@ ChronoTray（托盘日历）是一款开源的 Windows 任务栏日历。自定�
 
 **Windows 11 x64**　下载 `ChronoTray-<版本>-Setup-x64.exe` 为当前用户安装，或解压 `ChronoTray-<版本>-windows-x64.zip` 直接运行。配置和日程保存在 `%LOCALAPPDATA%\LiteTray`。
 
-**Windows 10 x64（全版本经典任务栏，已在 21H2 / 22H2 实测）及 Windows 11 ExplorerPatcher 经典任务栏**　运行 `ChronoTray-<版本>-Setup-x64.exe`（v5.26.0 及以上）即可使用经典任务栏支持。水平任务栏支持自动或自定义时钟宽度，副屏可复制主屏可见托盘图标和隐藏图标入口。请先打开系统时钟。
+**Windows 10 x64（全版本经典任务栏，已在 21H2 / 22H2 实测）及 Windows 11 ExplorerPatcher / StartAllBack 经典任务栏**　运行 `ChronoTray-<版本>-Setup-x64.exe`（v5.27.0 及以上支持 StartAllBack，v5.26.0 及以上支持 Windows 10 与 ExplorerPatcher）即可使用经典任务栏支持。水平任务栏支持自动或自定义时钟宽度，副屏可复制主屏可见托盘图标和隐藏图标入口（使用 StartAllBack 时保留其自带副屏托盘）。请先打开系统时钟。
 
 Windows 11 21H2 仅支持主屏时钟。Windows 11 缺少匹配的适配资料时，自动适配需要联网下载微软符号文件。可在 **偏好 → 兼容性** 查看本机支持的功能。[兼容性说明](docs/compatibility.md)
 

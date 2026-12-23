@@ -4888,6 +4888,7 @@ fn compatibility_snapshot_for_check() -> compatibility::Snapshot {
             display_version: Some("26H2".into()),
             edition: Some("Professional (sample)".into()),
             architecture: "x64".into(),
+            taskbar_shell: None,
         },
         report: Report {
             schema: 1,

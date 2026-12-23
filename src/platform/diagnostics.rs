@@ -1,8 +1,26 @@
 use serde::Serialize;
-use windows_sys::Win32::{Foundation::*, System::LibraryLoader::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{
+    Foundation::*, Storage::FileSystem::*, System::Diagnostics::ToolHelp::*,
+    System::LibraryLoader::*, UI::WindowsAndMessaging::*,
+};
 
 pub use crate::compatibility::classic_taskbar;
 pub use crate::monitors::Display as Monitor;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskbarShell {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub classic: bool,
+}
+impl TaskbarShell {
+    pub fn display_name(&self) -> String {
+        match self.version.as_deref() {
+            Some(version) if !version.is_empty() => format!("{} {version}", self.name),
+            _ => self.name.clone(),
+        }
+    }
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct Taskbar {
     pub class: String,
@@ -82,9 +100,188 @@ pub fn active_classic_taskbar(build: u32) -> bool {
     classic_taskbar(build) || (build >= 22000 && has_live_classic_taskbar())
 }
 
+fn classify_taskbar_module(filename: &str) -> Option<(&'static str, u8)> {
+    let lower = filename.to_ascii_lowercase();
+    if lower == "startallbackx64.dll" || lower == "startallback32.dll" {
+        Some(("StartAllBack", 3))
+    } else if lower.starts_with("startallback") && lower.ends_with(".dll") {
+        Some(("StartAllBack", 2))
+    } else if lower == "startisback64.dll" || lower == "startisbackx64.dll" {
+        Some(("StartIsBack", 3))
+    } else if lower.starts_with("startisback") && lower.ends_with(".dll") {
+        Some(("StartIsBack", 2))
+    } else if lower.starts_with("explorerpatcher") && lower.ends_with(".dll") {
+        Some(("ExplorerPatcher", 3))
+    } else if lower.starts_with("ep_taskbar.") && lower.ends_with(".dll") {
+        Some(("ExplorerPatcher", 2))
+    } else {
+        None
+    }
+}
+
+fn format_fixed_version(ms: u32, ls: u32) -> Option<String> {
+    let parts = [ms >> 16, ms & 0xffff, ls >> 16, ls & 0xffff];
+    if parts == [0, 0, 0, 0] {
+        return None;
+    }
+    Some(format!(
+        "{}.{}.{}.{}",
+        parts[0], parts[1], parts[2], parts[3]
+    ))
+}
+
+fn read_file_version(path: &[u16]) -> Option<String> {
+    if path.is_empty() || path[0] == 0 {
+        return None;
+    }
+    unsafe {
+        let mut handle = 0u32;
+        let size = GetFileVersionInfoSizeW(path.as_ptr(), &mut handle);
+        if size == 0 || size > 4 * 1024 * 1024 {
+            return None;
+        }
+        let mut buffer = vec![0u8; size as usize];
+        if GetFileVersionInfoW(path.as_ptr(), 0, size, buffer.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut value = std::ptr::null_mut();
+        let mut len = 0u32;
+        if VerQueryValueW(
+            buffer.as_ptr().cast(),
+            super::wide("\\").as_ptr(),
+            &mut value,
+            &mut len,
+        ) == 0
+            || value.is_null()
+            || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let info = std::ptr::read_unaligned(value as *const VS_FIXEDFILEINFO);
+        if info.dwSignature != 0xFEEF_04BD {
+            return None;
+        }
+        format_fixed_version(info.dwFileVersionMS, info.dwFileVersionLS)
+    }
+}
+
+fn detect_classic_provider_in_process(pid: u32) -> Option<(&'static str, Option<String>)> {
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        let mut snapshot = INVALID_HANDLE_VALUE;
+        for _ in 0..3 {
+            snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+            if snapshot != INVALID_HANDLE_VALUE {
+                break;
+            }
+            if GetLastError() != ERROR_BAD_LENGTH {
+                return None;
+            }
+        }
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry: MODULEENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
+        let mut best: Option<(&'static str, u8, Vec<u16>)> = None;
+        if Module32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                let name_len = entry
+                    .szModule
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szModule.len());
+                let name = String::from_utf16_lossy(&entry.szModule[..name_len]);
+                if let Some((provider, priority)) = classify_taskbar_module(&name)
+                    && best.as_ref().is_none_or(|(_, prev, _)| priority > *prev)
+                {
+                    let path_len = entry
+                        .szExePath
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExePath.len());
+                    let mut path = entry.szExePath[..path_len].to_vec();
+                    path.push(0);
+                    best = Some((provider, priority, path));
+                }
+                if Module32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+        best.map(|(provider, _, path)| (provider, read_file_version(&path)))
+    }
+}
+
+/// Detect the active taskbar implementation running in the shell process
+/// (e.g. StartAllBack, ExplorerPatcher, Windows 11 native taskbar, or classic taskbar).
+pub fn detect_taskbar_shell(build: u32) -> Option<TaskbarShell> {
+    unsafe {
+        let tray = FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
+        if tray.is_null() {
+            return None;
+        }
+        let live_classic = has_live_classic_taskbar();
+        let classic = classic_taskbar(build) || (build >= 22000 && live_classic);
+        if !classic {
+            return (build >= 22000).then(|| TaskbarShell {
+                name: "原生任务栏".into(),
+                version: None,
+                classic: false,
+            });
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(tray, &mut pid);
+        if let Some((provider, version)) = detect_classic_provider_in_process(pid) {
+            return Some(TaskbarShell {
+                name: provider.into(),
+                version,
+                classic: true,
+            });
+        }
+        // Fallback when module snapshot is unavailable: StartAllBack / StartIsBack
+        // place `SIBTrayButton` children inside `TrayNotifyWnd`.
+        let notify = FindWindowExW(
+            tray,
+            std::ptr::null_mut(),
+            super::wide("TrayNotifyWnd").as_ptr(),
+            std::ptr::null(),
+        );
+        if !notify.is_null()
+            && !FindWindowExW(
+                notify,
+                std::ptr::null_mut(),
+                super::wide("SIBTrayButton").as_ptr(),
+                std::ptr::null(),
+            )
+            .is_null()
+        {
+            return Some(TaskbarShell {
+                name: if build >= 22000 {
+                    "StartAllBack"
+                } else {
+                    "StartIsBack"
+                }
+                .into(),
+                version: None,
+                classic: true,
+            });
+        }
+        Some(TaskbarShell {
+            name: "经典任务栏".into(),
+            version: None,
+            classic: true,
+        })
+    }
+}
+
 pub fn collect() -> Diagnostics {
     let build = windows_build();
-    let live_classic = build >= 22000 && has_live_classic_taskbar();
+    let shell = detect_taskbar_shell(build);
+    let live_classic = build >= 22000 && shell.as_ref().is_some_and(|s| s.classic);
     let classic = classic_taskbar(build) || live_classic;
     let monitors = super::displays::collect();
     let (taskbars, taskbar_discovery_error) = match discover_taskbars() {
@@ -92,24 +289,27 @@ pub fn collect() -> Diagnostics {
         Err(error) => (Vec::new(), Some(error)),
     };
     let adapter_status = if live_classic {
-        "检测到经典任务栏（如 ExplorerPatcher），支持经典任务栏时钟和副屏托盘复制。"
+        "检测到经典任务栏（如 ExplorerPatcher、StartAllBack），支持经典任务栏时钟和副屏托盘复制。"
     } else if classic {
         "Windows 10 支持经典任务栏时钟和副屏托盘复制。"
     } else {
         "按任务栏宿主、XAML 容器和托盘各自的实现特征选择功能；启用时核验实际模块与控件。磁盘识别不代表交互已验收，各项实测范围见兼容性页签。"
     };
+    let family = if live_classic {
+        match shell.as_ref().filter(|s| s.name != "经典任务栏") {
+            Some(shell) => format!("Windows 11（检测到 {}）", shell.display_name()),
+            None => "Windows 11（检测到经典任务栏）".into(),
+        }
+    } else if build >= 22000 {
+        "Windows 11（任务栏实现需单独检查）".into()
+    } else if build >= 10240 {
+        "Windows 10（任务栏实现需单独检查）".into()
+    } else {
+        "未知或未支持的 Windows".into()
+    };
     Diagnostics {
         build,
-        family: if live_classic {
-            "Windows 11（检测到经典任务栏）"
-        } else if build >= 22000 {
-            "Windows 11（任务栏实现需单独检查）"
-        } else if build >= 10240 {
-            "Windows 10（任务栏实现需单独检查）"
-        } else {
-            "未知或未支持的 Windows"
-        }
-        .into(),
+        family,
         monitors: monitors.displays,
         monitor_warnings: monitors.warnings,
         monitor_selection: None,
@@ -367,5 +567,37 @@ mod tests {
             snapshot.primary_taskbar().unwrap_err(),
             "incomplete discovery"
         );
+    }
+
+    #[test]
+    fn taskbar_module_classification_and_version_formatting() {
+        assert_eq!(
+            classify_taskbar_module("StartAllBackX64.dll"),
+            Some(("StartAllBack", 3))
+        );
+        assert_eq!(
+            classify_taskbar_module("StartAllBackLoaderX64.dll"),
+            Some(("StartAllBack", 2))
+        );
+        assert_eq!(
+            classify_taskbar_module("StartIsBack64.dll"),
+            Some(("StartIsBack", 3))
+        );
+        assert_eq!(
+            classify_taskbar_module("ExplorerPatcher.amd64.dll"),
+            Some(("ExplorerPatcher", 3))
+        );
+        assert_eq!(
+            classify_taskbar_module("ep_taskbar.5.dll"),
+            Some(("ExplorerPatcher", 2))
+        );
+        assert_eq!(classify_taskbar_module("explorer.exe"), None);
+        assert_eq!(classify_taskbar_module("DarkMagicX64.dll"), None);
+
+        assert_eq!(
+            format_fixed_version((3 << 16) | 9, (30 << 16) | 5441).as_deref(),
+            Some("3.9.30.5441")
+        );
+        assert_eq!(format_fixed_version(0, 0), None);
     }
 }

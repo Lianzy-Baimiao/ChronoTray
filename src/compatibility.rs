@@ -649,7 +649,7 @@ pub fn collect_with_classic(
         let reason = if os_build.is_some_and(classic_taskbar) {
             "Windows 10 支持经典任务栏时钟和副屏托盘复制。"
         } else {
-            "检测到经典任务栏（如 ExplorerPatcher），支持经典任务栏时钟和副屏托盘复制。"
+            "检测到经典任务栏（如 ExplorerPatcher、StartAllBack），支持经典任务栏时钟和副屏托盘复制。"
         };
         return Ok(Report {
             schema: 2,

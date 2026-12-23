@@ -19,6 +19,7 @@ const MAX_RECORDS: usize = 8;
 const MAX_BYTES: u64 = 16 * 1024;
 const QUEUE_SIZE: usize = 8;
 const ACK_TIMEOUT: Duration = Duration::from_secs(5);
+const STALE_RECORD_MILLIS: u64 = 24 * 60 * 60 * 1000;
 static PROCESS_JOURNALS: OnceLock<Mutex<std::collections::BTreeMap<PathBuf, Journal>>> =
     OnceLock::new();
 
@@ -244,16 +245,36 @@ fn arm(
         Err(_) if retry => Document::default(),
         Err(error) => return Err(error),
     };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let now_millis: u64 = now.as_millis().try_into().map_err(|_| "保护日志时间超限")?;
     let index = match document.records.iter().position(|record| record.key == key) {
         Some(index) => index,
         None => {
             if document.records.len() == MAX_RECORDS {
+                // Prefer evicting the oldest clean record. If the journal is full of
+                // historical fault/pending entries from previous builds, allow evicting
+                // entries older than 24 hours so upgrading to a new build is not blocked
+                // indefinitely, while recent rapid failures still require explicit retry.
                 let oldest = document
                     .records
                     .iter()
                     .enumerate()
-                    .filter(|(_, record)| retry || record.pending.is_none() && record.failures == 0)
+                    .filter(|(_, record)| record.pending.is_none() && record.failures == 0)
                     .min_by_key(|(_, record)| record.last_seen)
+                    .or_else(|| {
+                        document
+                            .records
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, record)| {
+                                retry
+                                    || now_millis.saturating_sub(record.last_seen)
+                                        >= STALE_RECORD_MILLIS
+                            })
+                            .min_by_key(|(_, record)| record.last_seen)
+                    })
                     .map(|(index, _)| index)
                     .ok_or("保护日志已满，需显式重试后再接入")?;
                 document.records.remove(oldest);
@@ -285,9 +306,6 @@ fn arm(
         );
     }
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?;
     let token = format!(
         "{}-{}-{}",
         std::process::id(),
@@ -295,7 +313,7 @@ fn arm(
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
     record.pending = Some(token.clone());
-    record.last_seen = now.as_millis().try_into().map_err(|_| "保护日志时间超限")?;
+    record.last_seen = now_millis;
     save(path, &document, write)?;
     Ok(token)
 }

@@ -385,23 +385,22 @@ impl Reservation {
         }
     }
 
-    pub fn matches_clocks(&self, clocks: &[u64], mirror: bool) -> bool {
-        if self
-            .state
-            .request
-            .targets
-            .iter()
-            .any(|target| target.mirror != (mirror && target.secondary))
-        {
-            return false;
-        }
+    pub fn matches_clocks(&self, clocks: &[(u64, bool)]) -> bool {
         if self.targets.len() != clocks.len() {
             return false;
         }
         if !self.alive() {
             return false;
         }
-        clocks.iter().all(|c| self.targets.contains_key(c))
+        clocks.iter().all(|&(clock, want_mirror)| {
+            self.targets.contains_key(&clock)
+                && self
+                    .state
+                    .request
+                    .targets
+                    .iter()
+                    .any(|target| target.clock == clock && target.mirror == want_mirror)
+        })
     }
 
     pub fn alive(&self) -> bool {

@@ -36,7 +36,17 @@ impl Slot {
         }
         let (clock, secondary) = match taskbar.class.as_str() {
             "Shell_TrayWnd" => (child(child(bar, "TrayNotifyWnd"), "TrayClockWClass"), false),
-            "Shell_SecondaryTrayWnd" => (child(bar, "ClockButton"), true),
+            "Shell_SecondaryTrayWnd" => {
+                // Native Windows 10 / ExplorerPatcher use a direct ClockButton child;
+                // StartAllBack hosts a secondary TrayNotifyWnd -> TrayClockWClass.
+                let direct = child(bar, "ClockButton");
+                let clock = if !direct.is_null() {
+                    direct
+                } else {
+                    child(child(bar, "TrayNotifyWnd"), "TrayClockWClass")
+                };
+                (clock, true)
+            }
             _ => return None,
         };
         let slot = Self {
@@ -46,6 +56,30 @@ impl Slot {
             secondary,
         };
         slot.live().then_some(slot)
+    }
+
+    /// True when this clock lives inside a `TrayNotifyWnd` container (all primary
+    /// taskbars, plus secondary taskbars on shell replacements such as StartAllBack).
+    pub(super) fn uses_tray_notify(self) -> bool {
+        !self.secondary || unsafe { GetParent(self.clock) != self.bar }
+    }
+
+    /// True when a secondary classic taskbar already provides its own notification
+    /// icon toolbar inside `TrayNotifyWnd` (e.g. StartAllBack).
+    pub(super) fn has_native_tray(self) -> bool {
+        if !self.secondary {
+            return false;
+        }
+        let parent = unsafe { GetParent(self.clock) };
+        if parent.is_null() || parent == self.bar {
+            return false;
+        }
+        let toolbar = child(parent, "ToolbarWindow32");
+        !toolbar.is_null() && unsafe { IsWindowVisible(toolbar) != 0 }
+    }
+
+    pub(super) fn wants_mirror(self, mirror: bool) -> bool {
+        mirror && self.secondary && !self.uses_tray_notify()
     }
 
     pub(super) fn has_mirror(self) -> bool {
@@ -66,7 +100,7 @@ impl Slot {
             taskbar: self.bar as u64,
             clock: self.clock as u64,
             secondary: self.secondary,
-            mirror: mirror && self.secondary,
+            mirror: self.wants_mirror(mirror),
             width,
         }
     }
