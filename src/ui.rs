@@ -1835,8 +1835,11 @@ impl App {
                 self.update_canvas();
             }
             self.update_clock_samples();
+            self.update_tooltip_sample();
             if matches!(self.page, 1 | 7 | 10) && IsWindowVisible(self.hwnd) != 0 {
-                InvalidateRect(self.field(widgets::PREVIEW), null(), 0);
+                let preview = self.field(widgets::PREVIEW);
+                widgets::refresh_preview_tooltip(preview);
+                InvalidateRect(preview, null(), 0);
             }
             self.update_taskbar_views();
             if let Some(preview) = &self.preview {
@@ -2510,7 +2513,8 @@ impl App {
                 3 if id == 404 => self.update_provider_actions(),
                 3 if matches!(id, 405 | 411) => {}
                 _ => {
-                    if self.page == 1 && matches!(id, settings::TOP_TOKEN | settings::BOTTOM_TOKEN)
+                    if (self.page == 1 && matches!(id, settings::TOP_TOKEN | settings::BOTTOM_TOKEN))
+                        || (self.page == 7 && id == settings::TOOLTIP_TOKEN)
                     {
                         self.insert_clock_field(id);
                     }
@@ -3723,16 +3727,13 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     let top = s(settings::page_top());
                     let top_nav = interface::top_navigation();
                     let icon = app_icon::load((dpi * 3 / 2) as u32, false);
-                    DrawIconEx(
+                    design::draw_icon(
                         dc,
                         s(if top_nav { 18 } else { 16 }),
                         s(if top_nav { 38 } else { 12 }),
                         icon,
                         s(24),
                         s(24),
-                        0,
-                        null_mut(),
-                        DI_NORMAL,
                     );
                     if !interface::glass_active(hwnd) {
                         design::rounded(

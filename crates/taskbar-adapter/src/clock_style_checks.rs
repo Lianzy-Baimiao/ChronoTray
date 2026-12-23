@@ -64,10 +64,20 @@ fn tip_property() -> Result<Object, String> {
     }
 }
 fn tip(node: &Object) -> Result<String, String> {
-    let value = read(node, &tip_property()?)?
-        .ok_or("missing tooltip")?
-        .query(&IID_IPropertyValue)?;
-    unsafe { value.string(value.table::<IPropertyValue_Vtbl>().GetString, 4096) }
+    let value = read(node, &tip_property()?)?.ok_or("missing tooltip")?;
+    let text = if let Some(control) = value.try_query(&IID_IContentControl)? {
+        let mut content = std::ptr::null_mut();
+        unsafe {
+            check(
+                (control.table::<IContentControl_Vtbl>().Content)(control.raw(), &mut content),
+                "Read ToolTip.Content",
+            )?;
+            Object::owned(content)?.query(&IID_IPropertyValue)?
+        }
+    } else {
+        value.query(&IID_IPropertyValue)?
+    };
+    unsafe { text.string(text.table::<IPropertyValue_Vtbl>().GetString, 4096) }
 }
 fn text(node: &Object) -> Result<String, String> {
     let node = node.query(&IID_ITextBlock)?;
@@ -136,11 +146,16 @@ pub(crate) fn run() -> Result<Vec<&'static str>, String> {
         "clock_tooltips_external_writer_preserved_on_stop",
     ];
     let brush = foreground(&time)?;
+    let tip_control = read(&container, &tip_property()?)?.ok_or("missing tooltip control")?;
     frame.text.tooltip = Some("Next second".into());
     lease.update(&frame, false)?;
+    let updated_tip_control =
+        read(&container, &tip_property()?)?.ok_or("missing updated tooltip control")?;
     require(
-        same_object(&brush, &foreground(&time)?)? && tip(&container)? == "Next second",
-        "tooltip tick does not recreate brush",
+        same_object(&brush, &foreground(&time)?)?
+            && same_object(&tip_control, &updated_tip_control)?
+            && tip(&container)? == "Next second",
+        "tooltip tick preserves brush and ToolTip control identity",
     )?;
     checks.push("clock_style_tooltip_tick_preserves_brush_identity");
     let mut invalid = frame.clone();

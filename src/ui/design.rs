@@ -788,8 +788,167 @@ pub(super) struct PaintBuffer {
     pixels: *mut u8,
     glass: Option<interface::GlassPalette>,
 }
+struct DeferredIcon {
+    x: i32,
+    y: i32,
+    icon: HICON,
+    width: i32,
+    height: i32,
+}
+struct StagedBuffer {
+    dc: HDC,
+    glass: bool,
+    icons: Vec<DeferredIcon>,
+}
 thread_local! {
-    static STAGED_DCS: RefCell<Vec<HDC>> = const { RefCell::new(Vec::new()) };
+    static STAGED_BUFFERS: RefCell<Vec<StagedBuffer>> = const { RefCell::new(Vec::new()) };
+}
+pub(super) unsafe fn draw_icon(dc: HDC, x: i32, y: i32, icon: HICON, width: i32, height: i32) {
+    unsafe {
+        if icon.is_null() || width <= 0 || height <= 0 {
+            return;
+        }
+        let deferred = STAGED_BUFFERS.with(|buffers| {
+            let mut buffers = buffers.borrow_mut();
+            if let Some(entry) = buffers.iter_mut().rev().find(|b| b.dc == dc && b.glass) {
+                entry.icons.push(DeferredIcon {
+                    x,
+                    y,
+                    icon,
+                    width,
+                    height,
+                });
+                true
+            } else {
+                false
+            }
+        });
+        if !deferred {
+            DrawIconEx(dc, x, y, icon, width, height, 0, null_mut(), DI_NORMAL);
+        }
+    }
+}
+unsafe fn composite_icon(
+    dst_dc: HDC,
+    dst_pixels: &mut [u8],
+    dst_bounds: RECT,
+    icon: DeferredIcon,
+) {
+    unsafe {
+        let icon_dc = CreateCompatibleDC(dst_dc);
+        if icon_dc.is_null() {
+            DrawIconEx(
+                dst_dc,
+                icon.x,
+                icon.y,
+                icon.icon,
+                icon.width,
+                icon.height,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+            return;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: icon.width,
+                biHeight: -icon.height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = null_mut();
+        let bitmap = CreateDIBSection(icon_dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bitmap.is_null() || bits.is_null() {
+            DeleteDC(icon_dc);
+            DrawIconEx(
+                dst_dc,
+                icon.x,
+                icon.y,
+                icon.icon,
+                icon.width,
+                icon.height,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+            return;
+        }
+        let old = SelectObject(icon_dc, bitmap);
+        DrawIconEx(
+            icon_dc,
+            0,
+            0,
+            icon.icon,
+            icon.width,
+            icon.height,
+            0,
+            null_mut(),
+            DI_NORMAL,
+        );
+        GdiFlush();
+        let src_w = icon.width as usize;
+        let src_h = icon.height as usize;
+        let src = std::slice::from_raw_parts(bits.cast::<u8>(), src_w * src_h * 4);
+        if src.chunks_exact(4).any(|p| p[3] != 0) {
+            let dst_w = (dst_bounds.right - dst_bounds.left) as usize;
+            let dst_h = (dst_bounds.bottom - dst_bounds.top) as usize;
+            let ox = icon.x - dst_bounds.left;
+            let oy = icon.y - dst_bounds.top;
+            for sy in 0..icon.height {
+                let dy = oy + sy;
+                if dy < 0 || dy >= dst_h as i32 {
+                    continue;
+                }
+                for sx in 0..icon.width {
+                    let dx = ox + sx;
+                    if dx < 0 || dx >= dst_w as i32 {
+                        continue;
+                    }
+                    let si = (sy as usize * src_w + sx as usize) * 4;
+                    let src_a = src[si + 3];
+                    if src_a == 0 {
+                        continue;
+                    }
+                    let di = (dy as usize * dst_w + dx as usize) * 4;
+                    if src_a == 255 {
+                        dst_pixels[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                    } else {
+                        let inv = 255 - u32::from(src_a);
+                        let out_a = (u32::from(src_a)
+                            + (u32::from(dst_pixels[di + 3]) * inv + 127) / 255)
+                            .min(255);
+                        for c in 0..3 {
+                            let out_c = (u32::from(src[si + c])
+                                + (u32::from(dst_pixels[di + c]) * inv + 127) / 255)
+                                .min(out_a);
+                            dst_pixels[di + c] = out_c as u8;
+                        }
+                        dst_pixels[di + 3] = out_a as u8;
+                    }
+                }
+            }
+        } else {
+            DrawIconEx(
+                dst_dc,
+                icon.x,
+                icon.y,
+                icon.icon,
+                icon.width,
+                icon.height,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+        }
+        SelectObject(icon_dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(icon_dc);
+    }
 }
 impl PaintBuffer {
     /// A device-independent surface retained for repeated preview blits.
@@ -826,7 +985,8 @@ impl PaintBuffer {
         unsafe {
             let glass = interface::glass_palette_for_window(hwnd);
             if GetObjectType(destination) == OBJ_MEMDC as u32
-                && (glass.is_none() || STAGED_DCS.with(|dcs| dcs.borrow().contains(&destination)))
+                && (glass.is_none()
+                    || STAGED_BUFFERS.with(|buffers| buffers.borrow().iter().any(|b| b.dc == destination)))
             {
                 return None;
             }
@@ -867,7 +1027,13 @@ impl PaintBuffer {
             }
             let old = SelectObject(dc, bitmap);
             SetViewportOrgEx(dc, -bounds.left, -bounds.top, null_mut());
-            STAGED_DCS.with(|dcs| dcs.borrow_mut().push(dc));
+            STAGED_BUFFERS.with(|buffers| {
+                buffers.borrow_mut().push(StagedBuffer {
+                    dc,
+                    glass: glass.is_some(),
+                    icons: Vec::new(),
+                });
+            });
             Some(Self {
                 dc,
                 destination,
@@ -894,21 +1060,29 @@ impl Drop for PaintBuffer {
     fn drop(&mut self) {
         unsafe {
             let r = self.bounds;
+            let icons = STAGED_BUFFERS.with(|buffers| {
+                let mut buffers = buffers.borrow_mut();
+                if let Some(index) = buffers.iter().rposition(|b| b.dc == self.dc) {
+                    buffers.remove(index).icons
+                } else {
+                    Vec::new()
+                }
+            });
             if let Some(glass) = self.glass {
                 GdiFlush();
-                glass.prepare(
-                    std::slice::from_raw_parts_mut(
-                        self.pixels,
-                        ((r.right - r.left) * (r.bottom - r.top) * 4) as usize,
-                    ),
-                    (r.right - r.left) as usize,
+                let pixels = std::slice::from_raw_parts_mut(
+                    self.pixels,
+                    ((r.right - r.left) * (r.bottom - r.top) * 4) as usize,
                 );
+                glass.prepare(pixels, (r.right - r.left) as usize);
+                for icon in icons {
+                    composite_icon(self.dc, pixels, r, icon);
+                }
             }
             if !self.destination.is_null() {
                 self.copy_to(self.destination, r.left, r.top);
             }
             SelectObject(self.dc, self.old);
-            STAGED_DCS.with(|dcs| dcs.borrow_mut().retain(|&dc| dc != self.dc));
             DeleteObject(self.bitmap);
             DeleteDC(self.dc);
         }

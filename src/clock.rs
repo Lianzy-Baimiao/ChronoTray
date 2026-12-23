@@ -1,7 +1,8 @@
 use crate::config::ClockConfig;
 use chrono::{DateTime, Datelike, Local, Timelike};
+pub mod lunar_format;
 pub mod weather_format;
-const TOKENS: [&str; 18] = [
+const TOKENS: [&str; 19] = [
     "date",
     "time",
     "weekday",
@@ -9,6 +10,7 @@ const TOKENS: [&str; 18] = [
     "year",
     "month",
     "day",
+    "week",
     "newline",
     "year2",
     "month2",
@@ -210,7 +212,10 @@ pub fn validate_template(template: &str) -> Result<(), String> {
         let tail = &rest[start + 1..];
         let end = tail.find('%').ok_or("模板中的 % 未闭合")?;
         let token = &tail[..end];
-        if !TOKENS.contains(&token) && !weather_format::supports(token) {
+        if !TOKENS.contains(&token)
+            && !lunar_format::supports(token)
+            && !weather_format::supports(token)
+        {
             return Err(format!("暂不支持模板变量 %{token}%"));
         }
         rest = &tail[end + 1..];
@@ -219,6 +224,15 @@ pub fn validate_template(template: &str) -> Result<(), String> {
 }
 pub fn format(template: &str, config: &ClockConfig, now: DateTime<Local>, weather: &str) -> String {
     format_using(template, config, now, weather, None)
+}
+pub fn format_with_weather(
+    template: &str,
+    config: &ClockConfig,
+    weather: Option<&crate::weather::WeatherResult>,
+    now: DateTime<Local>,
+) -> String {
+    let summary = weather_format::format(&config.weather_format, weather, now);
+    format_using(template, config, now, &summary, weather)
 }
 fn format_using(
     template: &str,
@@ -251,6 +265,7 @@ fn format_using(
             "year" => out.push_str(&now.year().to_string()),
             "month" => out.push_str(&now.month().to_string()),
             "day" => out.push_str(&now.day().to_string()),
+            "week" => out.push_str(&now.iso_week().week().to_string()),
             "year2" => out.push_str(&format!("{:02}", now.year().rem_euclid(100))),
             "month2" => out.push_str(&format!("{:02}", now.month())),
             "day2" => out.push_str(&format!("{:02}", now.day())),
@@ -269,6 +284,9 @@ fn format_using(
             )),
             "percent" => out.push('%'),
             "newline" => out.push('\n'),
+            token if lunar_format::supports(token) => {
+                out.push_str(&lunar_format::value(token, now.date_naive()))
+            }
             token if weather_format::supports(token) => {
                 out.push_str(&weather_format::value(token, result, now))
             }
@@ -420,5 +438,74 @@ mod tests {
         assert!(!needs_second_ticks(&c));
         c.tooltip_line = "%second%".into();
         assert!(needs_second_ticks(&c));
+    }
+    #[test]
+    fn lunar_fields_validate_format_and_preserve_minute_cadence() {
+        use chrono::TimeZone;
+        for (token, _) in lunar_format::FIELDS {
+            assert!(validate_template(&format!("%{token}%")).is_ok(), "{token}");
+        }
+        let mut config = crate::config::Config::default();
+        config.clock.show_seconds = false;
+        config.clock.top_line = "%date% %lunar%".into();
+        config.clock.bottom_line = "%lunar_year% %lunar_short%".into();
+        config.clock.tooltip_line = "%lunar_full%\n%lunar_month%/%lunar_day%".into();
+        config.validate().unwrap();
+        assert!(!needs_second_ticks(&config.clock));
+
+        let winter = Local
+            .with_ymd_and_hms(2026, 12, 23, 9, 30, 0)
+            .single()
+            .unwrap();
+        let output = frame_with_weather(&config.clock, None, winter);
+        assert_eq!(output.text.top, "2026/12/23 冬月十五");
+        assert_eq!(output.text.bottom, "丙午马年 十五");
+        assert_eq!(
+            output.text.tooltip.as_deref(),
+            Some("农历丙午年冬月十五\n冬月/十五")
+        );
+
+        let leap = Local
+            .with_ymd_and_hms(2025, 7, 25, 9, 30, 0)
+            .single()
+            .unwrap();
+        let output = frame(&config.clock, "", leap);
+        assert_eq!(output.text.top, "2025/07/25 闰六月初一");
+        assert_eq!(output.text.bottom, "乙巳蛇年 闰六月");
+        assert_eq!(
+            output.text.tooltip.as_deref(),
+            Some("农历乙巳年闰六月初一\n闰六月/初一")
+        );
+
+        let solstice = Local
+            .with_ymd_and_hms(2026, 12, 22, 9, 30, 0)
+            .single()
+            .unwrap();
+        assert_eq!(
+            format(
+                "W%week% %lunar_smart% %solar_term% %lunar_zodiac%",
+                &config.clock,
+                solstice,
+                ""
+            ),
+            "W52 冬至 冬至 马"
+        );
+        let cycles_day = Local
+            .with_ymd_and_hms(2026, 12, 16, 9, 30, 0)
+            .single()
+            .unwrap();
+        assert_eq!(
+            format(
+                "%lunar_cycles%%newline%宜：%almanac_suitable%",
+                &config.clock,
+                cycles_day,
+                ""
+            ),
+            format!(
+                "丙午年 庚子月 甲子日\n宜：{}",
+                lunar_format::value("almanac_suitable", cycles_day.date_naive())
+            )
+        );
+        assert!(validate_template("W%week% %lunar_smart% %almanac_suitable% %almanac_avoid%").is_ok());
     }
 }

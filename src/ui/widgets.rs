@@ -300,16 +300,19 @@ unsafe extern "system" fn static_proc(
     unsafe {
         // DirectWrite uses the same fallback for Chinese in monospace labels
         // as in the tabs, buttons and flyout, even on an opaque window.
-        let paint = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT);
-        let badge = if paint {
+        let is_icon = GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0x1f == SS_ICON as u32;
+        let paint = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT | STM_SETICON);
+        let badge = if paint && !is_icon {
             GetPropW(hwnd, wide("LiteTray.Badge").as_ptr()) as usize
         } else {
             0
         };
-        let footer = paint && GetDlgCtrlID(hwnd) == STATUS as i32;
+        let footer = paint && !is_icon && GetDlgCtrlID(hwnd) == STATUS as i32;
         let custom = paint
-            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0x1f != SS_ICON as u32
-            && (footer || badge != 0 || interface::code() || interface::glass_active(hwnd));
+            && (is_icon || footer || badge != 0 || interface::code() || interface::glass_active(hwnd));
+        if msg == WM_ERASEBKGND && is_icon {
+            return 1;
+        }
         if custom && matches!(msg, WM_PAINT | WM_PRINTCLIENT) {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
@@ -319,13 +322,23 @@ unsafe extern "system" fn static_proc(
             };
             let mut bounds: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut bounds);
-            let buffer = design::PaintBuffer::new(dc, bounds);
+            let buffer = design::PaintBuffer::for_window(dc, bounds, hwnd);
             let dc = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
             let dark = PALETTE.with(Cell::get).is_some_and(|palette| palette.dark);
             let theme = design::Theme::new(dark);
             let surface = !GetPropW(hwnd, wide("LiteTray.Surface").as_ptr()).is_null();
             design::fill(dc, bounds, if surface { theme.surface } else { theme.bg });
-            if badge != 0 {
+            if is_icon {
+                let icon = SendMessageW(hwnd, STM_GETICON, 0, 0) as HICON;
+                design::draw_icon(
+                    dc,
+                    0,
+                    0,
+                    icon,
+                    bounds.right - bounds.left,
+                    bounds.bottom - bounds.top,
+                );
+            } else if badge != 0 {
                 compatibility::draw_badge(hwnd, dc, bounds, theme, dark, badge);
             } else {
                 let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
@@ -358,7 +371,10 @@ unsafe extern "system" fn static_proc(
             }
             return 0;
         }
-        if custom && msg == WM_SETTEXT && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+        if custom
+            && matches!(msg, WM_SETTEXT | STM_SETICON)
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0
+        {
             // Prevent the immediate opaque GDI pass. WM_SETREDRAW(TRUE)
             // also makes a hidden control visible, so skip hidden labels.
             DefSubclassProc(hwnd, WM_SETREDRAW, 0, 0);
@@ -883,6 +899,7 @@ struct PreviewData {
     dark: bool,
     dpi: u32,
     fonts: [HFONT; 3],
+    tips: icons::Tips,
 }
 impl Drop for PreviewData {
     fn drop(&mut self) {
@@ -890,6 +907,22 @@ impl Drop for PreviewData {
             for font in self.fonts {
                 DeleteObject(font);
             }
+        }
+    }
+}
+unsafe fn sync_preview_tooltip(hwnd: HWND, data: &mut PreviewData) {
+    unsafe {
+        let now = Local::now();
+        let frame = clock::frame_with_weather(
+            &data.clock,
+            Some(&clock::weather_format::sample(now)),
+            now,
+        );
+        if let Some(tip) = frame.text.tooltip.as_deref().filter(|s| !s.is_empty()) {
+            data.tips.set_label(hwnd, tip);
+            data.tips.activate(true);
+        } else {
+            data.tips.activate(false);
         }
     }
 }
@@ -925,6 +958,7 @@ unsafe fn preview_data(
                         .unwrap_or(&config.font_family),
                 ),
             ],
+            tips: icons::Tips::new(hwnd),
         };
         // Fit both lines by the same ratio so large configured fonts remain
         // legible in the compact sample without clipping their ascenders.
@@ -965,6 +999,7 @@ unsafe fn preview_data(
             }
         }
         ReleaseDC(hwnd, dc);
+        sync_preview_tooltip(hwnd, &mut data);
         data
     }
 }
@@ -994,8 +1029,19 @@ pub(super) unsafe fn update_preview(hwnd: HWND, config: &config::ClockConfig) {
             *data = preview_data(hwnd, config, data.dark, data.dpi);
         } else {
             data.clock.clone_from(config);
+            sync_preview_tooltip(hwnd, data);
         }
         InvalidateRect(hwnd, null(), 0);
+    }
+}
+pub(super) unsafe fn refresh_preview_tooltip(hwnd: HWND) {
+    unsafe {
+        let mut pointer = 0;
+        if GetWindowSubclass(hwnd, Some(preview_proc), 17, &mut pointer) == 0 {
+            return;
+        }
+        let data = &mut *(pointer as *mut PreviewData);
+        sync_preview_tooltip(hwnd, data);
     }
 }
 #[cfg(test)]

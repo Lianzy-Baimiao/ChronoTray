@@ -2,6 +2,7 @@
 //! page is prepared while hidden, then swapped into the content viewport.
 use super::*;
 const SS_ENDELLIPSIS: u32 = 0x4000;
+const SS_NOTIFY: u32 = 0x0100;
 
 pub(super) const RAIL: i32 = 100;
 pub(super) const FOOTER: i32 = 50;
@@ -147,20 +148,113 @@ pub(super) const DISCARD: u16 = 21;
 pub(super) const PANEL: usize = 13;
 pub(super) const TOP_TOKEN: u16 = 236;
 pub(super) const BOTTOM_TOKEN: u16 = 237;
-const LINE_FIELDS: &[(&str, &str)] = &[
+pub(super) const TOOLTIP_TOKEN: u16 = 814;
+pub(super) const TOOLTIP_SAMPLE: u16 = 815;
+pub(super) const LINE_FIELDS: &[(&str, &str)] = &[
     ("时间", "%time%"),
     ("日期", "%date%"),
     ("星期", "%weekday%"),
     ("星期简写", "%weekday_short%"),
+    ("周数", "%week%"),
     ("天气", "%weather%"),
+    ("当前温度", "%weather_temp%"),
+    ("农历", "%lunar%"),
+    ("农历智能", "%lunar_smart%"),
+    ("农历简写", "%lunar_short%"),
+    ("农历完整", "%lunar_full%"),
+    ("农历年", "%lunar_year%"),
+    ("农历月", "%lunar_month%"),
+    ("农历日", "%lunar_day%"),
+    ("生肖", "%lunar_zodiac%"),
+    ("节气", "%solar_term%"),
+    ("节日", "%festival%"),
+    ("干支纪日", "%lunar_cycles%"),
     ("年份", "%year%"),
+    ("两位年份", "%year2%"),
     ("月份", "%month2%"),
     ("日期中的日", "%day2%"),
     ("小时", "%hour%"),
+    ("12 小时", "%hour12%"),
     ("分钟", "%minute%"),
     ("秒钟", "%second%"),
     ("上午或下午", "%ampm%"),
 ];
+pub(super) const TOOLTIP_FIELDS: &[(&str, &str)] = &[
+    ("时间", "%time%"),
+    ("日期", "%date%"),
+    ("星期", "%weekday%"),
+    ("星期简写", "%weekday_short%"),
+    ("周数", "%week%"),
+    ("天气", "%weather%"),
+    ("当前温度", "%weather_temp%"),
+    ("农历", "%lunar%"),
+    ("农历智能", "%lunar_smart%"),
+    ("农历简写", "%lunar_short%"),
+    ("农历完整", "%lunar_full%"),
+    ("农历年", "%lunar_year%"),
+    ("农历月", "%lunar_month%"),
+    ("农历日", "%lunar_day%"),
+    ("生肖", "%lunar_zodiac%"),
+    ("节气", "%solar_term%"),
+    ("节日", "%festival%"),
+    ("干支纪日", "%lunar_cycles%"),
+    ("黄历宜", "%almanac_suitable%"),
+    ("黄历忌", "%almanac_avoid%"),
+    ("年份", "%year%"),
+    ("两位年份", "%year2%"),
+    ("月份", "%month2%"),
+    ("日期中的日", "%day2%"),
+    ("小时", "%hour%"),
+    ("12 小时", "%hour12%"),
+    ("分钟", "%minute%"),
+    ("秒钟", "%second%"),
+    ("上午或下午", "%ampm%"),
+    ("换行", "%newline%"),
+];
+
+fn clip_field_sample(text: &str, max_units: usize) -> String {
+    let mut out = String::new();
+    let mut units = 0usize;
+    for ch in text.chars() {
+        let w = if ch.is_ascii() { 1 } else { 2 };
+        if units + w > max_units {
+            return format!("{}…", out.trim_end());
+        }
+        out.push(ch);
+        units += w;
+    }
+    out
+}
+
+fn field_dropdown_items(fields: &[(&str, &str)], c: &Config) -> Vec<String> {
+    let now = Local::now();
+    let weather = clock::weather_format::sample(now);
+    let mut items = Vec::with_capacity(fields.len() + 1);
+    items.push(tr("插入字段").to_string());
+    for (label, token) in fields {
+        let sample = match *token {
+            "%newline%" => "↵".to_string(),
+            _ => {
+                let value = clock::format_with_weather(token, &c.clock, Some(&weather), now);
+                if value.is_empty() {
+                    match *token {
+                        "%solar_term%" => format!("{} 冬至", tr("如")),
+                        "%festival%" => format!("{} 春节", tr("如")),
+                        _ => value,
+                    }
+                } else {
+                    clip_field_sample(&value, 20)
+                }
+            }
+        };
+        if sample.is_empty() {
+            items.push(tr(label).to_string());
+        } else {
+            items.push(format!("{} · {sample}", tr(label)));
+        }
+    }
+    items
+}
 
 pub(super) fn preset_date(index: usize) -> &'static str {
     if index == 3 { "yyyymmdd" } else { "yyyy/MM/dd" }
@@ -947,7 +1041,16 @@ impl App {
     }
     unsafe fn clock_sample(&mut self, c: &Config, x: i32, width: i32) {
         unsafe {
-            let hwnd = self.control("STATIC", "时钟预览", widgets::PREVIEW, 0, x, 86, width, 100);
+            let hwnd = self.control(
+                "STATIC",
+                "时钟预览",
+                widgets::PREVIEW,
+                SS_NOTIFY as u32,
+                x,
+                86,
+                width,
+                100,
+            );
             widgets::preview(hwnd, &c.clock, self.dark(), self.dpi);
         }
     }
@@ -1000,6 +1103,11 @@ impl App {
                     if self.page == 1 {
                         self.sync_preset_choices();
                         self.update_clock_samples();
+                        self.refresh_field_combo(TOP_TOKEN, LINE_FIELDS);
+                        self.refresh_field_combo(BOTTOM_TOKEN, LINE_FIELDS);
+                    } else if self.page == 7 {
+                        self.refresh_field_combo(TOOLTIP_TOKEN, TOOLTIP_FIELDS);
+                        self.update_tooltip_sample();
                     }
                     self.update_weather_sample();
                 }
@@ -1072,8 +1180,8 @@ impl App {
             let right = x + w - half;
             self.clock_sample(c, x, w);
             self.preset_choices(x, w);
-            let mut fields = vec!["插入字段"];
-            fields.extend(LINE_FIELDS.iter().map(|(label, _)| *label));
+            let fields = field_dropdown_items(LINE_FIELDS, c);
+            let field_refs = fields.iter().map(String::as_str).collect::<Vec<_>>();
             for (label, value, id, insert, y) in [
                 ("第一行", &c.clock.top_line, 201, TOP_TOKEN, 308),
                 ("第二行", &c.clock.bottom_line, 202, BOTTOM_TOKEN, 354),
@@ -1089,7 +1197,14 @@ impl App {
                     w - 254,
                     30,
                 );
-                self.combo(&fields, 0, insert, x + w - 148, y, 148);
+                self.combo(&field_refs, 0, insert, x + w - 148, y, 148);
+                SendMessageW(
+                    self.field(insert),
+                    CB_SETDROPPEDWIDTH,
+                    self.scale(380) as usize,
+                    0,
+                );
+                SendMessageW(self.field(insert), CB_SETMINVISIBLE, 14, 0);
             }
             for (id, value, left) in [
                 (214, c.clock.date_format.clone(), x),
@@ -1121,7 +1236,7 @@ impl App {
             self.button("设置天气格式", OPEN_WEATHER_FORMAT, x + w - 148, 464, 148);
             let hint = self.control(
                 "STATIC",
-                "%time% 时间 · %date% 日期 · %weekday% 星期 · %weather% 天气",
+                "%time% 时间 · %date% 日期 · %weekday% 星期 · %lunar% 农历 · %weather% 天气",
                 TEMPLATE_HINT,
                 SS_LEFT as u32 | SS_ENDELLIPSIS,
                 x + 140,
@@ -1185,14 +1300,34 @@ impl App {
             self.show_format_help(false);
         }
     }
+    unsafe fn refresh_field_combo(&self, id: u16, fields: &[(&str, &str)]) {
+        unsafe {
+            let combo = self.field(id);
+            if combo.is_null() || SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+                return;
+            }
+            let items = field_dropdown_items(fields, &self.draft);
+            SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+            for item in &items {
+                SendMessageW(combo, CB_ADDSTRING, 0, wide(item).as_ptr() as isize);
+            }
+            SendMessageW(combo, CB_SETCURSEL, 0, 0);
+        }
+    }
     pub(super) unsafe fn insert_clock_field(&self, id: u16) {
         unsafe {
+            let (fields, edit_id) = match id {
+                TOP_TOKEN => (LINE_FIELDS, 201),
+                BOTTOM_TOKEN => (LINE_FIELDS, 202),
+                TOOLTIP_TOKEN => (TOOLTIP_FIELDS, 804),
+                _ => return,
+            };
             if let Some((_, token)) = self
                 .selected(id)
                 .checked_sub(1)
-                .and_then(|i| LINE_FIELDS.get(i))
+                .and_then(|i| fields.get(i))
             {
-                let edit = self.field(if id == TOP_TOKEN { 201 } else { 202 });
+                let edit = self.field(edit_id);
                 SendMessageW(edit, EM_REPLACESEL, 1, wide(token).as_ptr() as isize);
                 SendMessageW(self.field(id), CB_SETCURSEL, 0, 0);
                 SetFocus(edit);
@@ -1545,24 +1680,76 @@ impl App {
                 },
                 x + 164,
                 476,
-                w - 164,
+                w - 324,
                 24,
             );
+            let tooltip_fields = field_dropdown_items(TOOLTIP_FIELDS, c);
+            let tooltip_refs = tooltip_fields.iter().map(String::as_str).collect::<Vec<_>>();
+            self.combo(&tooltip_refs, 0, TOOLTIP_TOKEN, x + w - 148, 468, 148);
+            SendMessageW(
+                self.field(TOOLTIP_TOKEN),
+                CB_SETDROPPEDWIDTH,
+                self.scale(380) as usize,
+                0,
+            );
+            SendMessageW(self.field(TOOLTIP_TOKEN), CB_SETMINVISIBLE, 14, 0);
             let tip = self.control(
                 "EDIT",
                 &c.clock.tooltip_line.replace('\n', "\r\n"),
                 804,
                 WS_TABSTOP | ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | ES_WANTRETURN as u32,
                 x,
-                510,
+                508,
                 w,
-                64,
+                60,
             );
             SendMessageW(tip, EM_SETLIMITTEXT, 1024, 0);
+            let sample = self.control(
+                "STATIC",
+                "",
+                TOOLTIP_SAMPLE,
+                SS_LEFT as u32 | SS_ENDELLIPSIS,
+                x,
+                572,
+                w,
+                22,
+            );
+            SetPropW(sample, wide("LiteTray.Muted").as_ptr(), 1usize as HANDLE);
+            widgets::caption_font(sample, self.dpi);
+            self.update_tooltip_sample();
             if !self.classic_mode {
-                self.button("预览原生时钟", 209, x, 596, 186);
+                self.button("预览原生时钟", 209, x, 602, 186);
             }
-            self.button("重置样式", 805, x + w - 140, 596, 140);
+            self.button("重置样式", 805, x + w - 140, 602, 140);
+        }
+    }
+    pub(super) unsafe fn update_tooltip_sample(&self) {
+        unsafe {
+            if self.page != 7 {
+                return;
+            }
+            let sample = self.field(TOOLTIP_SAMPLE);
+            if sample.is_null() {
+                return;
+            }
+            let template = self.text(804).replace("\r\n", "\n");
+            let text = if template.is_empty() {
+                tr(if self.classic_mode {
+                    "预览：留空将显示时钟内容"
+                } else {
+                    "预览：留空时隐藏悬停提示"
+                })
+                .to_string()
+            } else if let Err(error) = clock::validate_template(&template) {
+                format!("{}：{}", tr("预览"), tr(&error))
+            } else {
+                let now = Local::now();
+                let weather = clock::weather_format::sample(now);
+                let rendered =
+                    clock::format_with_weather(&template, &self.draft.clock, Some(&weather), now);
+                format!("{}：{}", tr("预览"), rendered.replace('\n', " ↵ "))
+            };
+            set_text(sample, &text);
         }
     }
 }

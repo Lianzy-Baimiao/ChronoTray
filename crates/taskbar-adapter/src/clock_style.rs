@@ -63,6 +63,9 @@ pub(crate) struct Decorations {
     // Combined clocks have one block. Their Runs carry individual line colors.
     values: [Option<Override>; 5],
     suppressed_tooltips: Vec<Override>,
+    // Keep one ToolTip object attached while non-empty so second/minute ticks
+    // update Content in place without resetting XAML's ToolTipService hover timer.
+    tooltip_control: Option<Object>,
     pub(crate) refresh_combined_tooltips: bool,
     last: Option<Applied>,
 }
@@ -76,6 +79,8 @@ struct Applied {
 pub(crate) struct Prepared {
     next: Applied,
     pending: Vec<(usize, Option<Object>)>,
+    tooltip_text: Option<Object>,
+    next_tooltip_control: Option<Option<Object>>,
     suppress_native: bool,
 }
 impl Decorations {
@@ -124,6 +129,7 @@ impl Decorations {
                 Some(Override::new(container, tooltip)),
             ],
             suppressed_tooltips: Vec::new(),
+            tooltip_control: None,
             refresh_combined_tooltips: false,
             last: None,
         })
@@ -203,6 +209,8 @@ impl Decorations {
             [true; 5]
         };
         let mut pending = Vec::new();
+        let mut tooltip_text = None;
+        let mut next_tooltip_control = None;
         for (i, changed) in changed.into_iter().enumerate() {
             if !changed {
                 continue;
@@ -210,11 +218,34 @@ impl Decorations {
             let Some(target) = &self.values[i] else {
                 continue;
             };
+            if i == 4 {
+                match frame.text.tooltip.as_deref() {
+                    Some(text)
+                        if self.tooltip_control.is_some()
+                            && self
+                                .last
+                                .as_ref()
+                                .and_then(|old| old.tooltip.as_ref())
+                                .is_some() =>
+                    {
+                        tooltip_text = Some(boxed_text(text)?);
+                    }
+                    Some(text) => {
+                        let tip = new_tooltip(text)?;
+                        pending.push((4, Some(tip.clone())));
+                        next_tooltip_control = Some(Some(tip));
+                    }
+                    None => {
+                        pending.push((4, None));
+                        next_tooltip_control = Some(None);
+                    }
+                }
+                continue;
+            }
             let value = match i {
                 0 => next.top.as_deref().map(brush).transpose()?,
                 1 => frame.style.bottom_color.as_deref().map(brush).transpose()?,
-                2 | 3 => alignment_box(next.alignment[i - 2], &target.property)?,
-                _ => frame.text.tooltip.as_deref().map(boxed_text).transpose()?,
+                _ => alignment_box(next.alignment[i - 2], &target.property)?,
             };
             pending.push((i, value));
         }
@@ -236,6 +267,8 @@ impl Decorations {
         Ok(Some(Prepared {
             next,
             pending,
+            tooltip_text,
+            next_tooltip_control,
             suppress_native,
         }))
     }
@@ -244,6 +277,8 @@ impl Decorations {
         let Some(Prepared {
             next,
             pending,
+            tooltip_text,
+            next_tooltip_control,
             suppress_native,
         }) = prepared
         else {
@@ -254,6 +289,10 @@ impl Decorations {
                 target.set_tooltip(None)?;
             }
         }
+        if let Some(boxed) = tooltip_text {
+            let tip = self.tooltip_control.as_ref().expect("attached tooltip");
+            set_tooltip_content_object(tip, &boxed)?;
+        }
         for (i, value) in pending {
             let target = self.values[i].as_mut().expect("prepared slot");
             if i == 4 {
@@ -261,6 +300,9 @@ impl Decorations {
             } else {
                 target.set(value.as_ref())?;
             }
+        }
+        if let Some(control) = next_tooltip_control {
+            self.tooltip_control = control;
         }
         self.last = Some(next);
         Ok(())
@@ -307,6 +349,7 @@ impl Decorations {
                 errors.push(error);
             }
         }
+        self.tooltip_control = None;
         self.last = None;
         if errors.is_empty() {
             Ok(())
@@ -325,6 +368,21 @@ impl Decorations {
 impl Drop for Decorations {
     fn drop(&mut self) {
         let _ = self.restore();
+    }
+}
+fn new_tooltip(text: &str) -> Result<Object, String> {
+    let tip = load(r#"<ToolTip xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"/>"#)?;
+    let boxed = boxed_text(text)?;
+    set_tooltip_content_object(&tip, &boxed)?;
+    Ok(tip)
+}
+fn set_tooltip_content_object(tip: &Object, boxed: &Object) -> Result<(), String> {
+    let control = tip.query(&IID_IContentControl)?;
+    unsafe {
+        check(
+            (control.table::<IContentControl_Vtbl>().SetContent)(control.raw(), boxed.raw()),
+            "ToolTip.SetContent",
+        )
     }
 }
 pub(crate) fn brush(color: &str) -> Result<Object, String> {

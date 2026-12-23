@@ -4760,6 +4760,209 @@ fn clock_fields_replace_the_selected_text_on_each_line() {
         app.release_resources();
     });
 }
+#[test]
+fn clock_lunar_fields_insert_preview_and_fit_dropdown() {
+    for (token, _) in clock::lunar_format::FIELDS {
+        let wrapped = format!("%{token}%");
+        assert!(
+            settings::TOOLTIP_FIELDS.iter().any(|(_, t)| *t == wrapped),
+            "missing lunar field {wrapped} in settings::TOOLTIP_FIELDS"
+        );
+        if !matches!(*token, "almanac_suitable" | "almanac_avoid") {
+            assert!(
+                settings::LINE_FIELDS.iter().any(|(_, t)| *t == wrapped),
+                "missing lunar field {wrapped} in settings::LINE_FIELDS"
+            );
+        }
+    }
+    on_isolated_desktop(|| unsafe {
+        let check_dropdown = |app: &App, menu_id: u16, expected_count: usize, ctx: &str| {
+            let menu = app.field(menu_id);
+            let dropped_width = SendMessageW(menu, CB_GETDROPPEDWIDTH, 0, 0) as i32;
+            let count = SendMessageW(menu, CB_GETCOUNT, 0, 0) as usize;
+            assert_eq!(count, expected_count, "{ctx}");
+            let dc = GetDC(menu);
+            let old = SelectObject(dc, SendMessageW(menu, WM_GETFONT, 0, 0) as HGDIOBJ);
+            for index in 0..count {
+                let len = SendMessageW(menu, CB_GETLBTEXTLEN, index, 0).max(0) as usize;
+                let mut buf = vec![0u16; len + 1];
+                SendMessageW(menu, CB_GETLBTEXT, index, buf.as_mut_ptr() as isize);
+                let label = String::from_utf16_lossy(&buf[..len]);
+                if index > 0 {
+                    assert!(
+                        label.contains(" · "),
+                        "{ctx} item[{index}] '{label}' missing live sample"
+                    );
+                }
+                let mut extent: SIZE = std::mem::zeroed();
+                GetTextExtentPoint32W(dc, buf.as_ptr(), len as i32, &mut extent);
+                assert!(
+                    extent.cx + app.scale(32) <= dropped_width,
+                    "{ctx} item[{index}] '{label}' needs {}, dropdown={dropped_width}",
+                    extent.cx + app.scale(32)
+                );
+            }
+            SelectObject(dc, old);
+            ReleaseDC(menu, dc);
+        };
+        for (language, code) in [
+            (Language::ZhCn, false),
+            (Language::ZhCn, true),
+            (Language::En, false),
+            (Language::En, true),
+        ] {
+            let mut app = app_for_check(
+                false,
+                96,
+                &std::env::temp_dir().join("litetray-lunar-insert-unused.json"),
+            );
+            app.saved.language = language;
+            app.draft.language = language;
+            if code {
+                app.saved.interface.skin = config::Skin::Code;
+                app.draft.interface.skin = config::Skin::Code;
+            }
+            app.recreate_resources();
+            app.page = 1;
+            app.render();
+            let root = app.hwnd;
+            let preview = app.field(widgets::PREVIEW);
+
+            app.command(settings::FORMAT_HELP);
+            let mut failures = vec![];
+            audit_native_layout(
+                app.hwnd,
+                &format!("lunar-help language={language:?} code={code}"),
+                &mut failures,
+            );
+            assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+            check_dropdown(
+                &app,
+                settings::TOP_TOKEN,
+                settings::LINE_FIELDS.len() + 1,
+                &format!("page1 language={language:?} code={code}"),
+            );
+
+            STATE.with(|state| *state.borrow_mut() = Some(app));
+            for wrapped in [
+                "%week%",
+                "%weather_temp%",
+                "%lunar%",
+                "%lunar_smart%",
+                "%lunar_short%",
+                "%lunar_full%",
+                "%lunar_year%",
+                "%lunar_month%",
+                "%lunar_day%",
+                "%lunar_zodiac%",
+                "%solar_term%",
+                "%festival%",
+                "%lunar_cycles%",
+                "%year2%",
+                "%hour12%",
+            ] {
+                let menu_index = settings::LINE_FIELDS
+                    .iter()
+                    .position(|(_, t)| *t == wrapped)
+                    .unwrap()
+                    + 1;
+                let (edit, menu) = STATE.with(|state| {
+                    let app = state.borrow();
+                    let app = app.as_ref().unwrap();
+                    (app.field(201), app.field(settings::TOP_TOKEN))
+                });
+                set_text(edit, "前替后");
+                SendMessageW(edit, EM_SETSEL, 1, 2);
+                SendMessageW(menu, CB_SETCURSEL, menu_index, 0);
+                SendMessageW(
+                    root,
+                    WM_COMMAND,
+                    settings::TOP_TOKEN as usize | ((CBN_SELCHANGE as usize) << 16),
+                    menu as isize,
+                );
+                let expected = format!("前{wrapped}后");
+                assert_eq!(window_text(edit), expected);
+                assert_eq!(SendMessageW(menu, CB_GETCURSEL, 0, 0), 0);
+                assert_eq!(widgets::preview_clock(preview).top_line, expected);
+            }
+
+            let mut app = STATE.with(|state| state.borrow_mut().take().unwrap());
+            app.collect_page().unwrap();
+
+            // Page 7 (style & hover tooltip): verify layout in both modern and classic modes,
+            // dropdown width fit for all tooltip fields, and field insertion into Edit 804.
+            for classic in [false, true] {
+                app.classic_mode = classic;
+                app.page = 7;
+                app.render();
+                let mut page7_failures = vec![];
+                audit_native_layout(
+                    app.hwnd,
+                    &format!("page7 language={language:?} code={code} classic={classic}"),
+                    &mut page7_failures,
+                );
+                assert!(page7_failures.is_empty(), "{}", page7_failures.join("\n"));
+            }
+            app.classic_mode = false;
+            app.page = 7;
+            app.render();
+            check_dropdown(
+                &app,
+                settings::TOOLTIP_TOKEN,
+                settings::TOOLTIP_FIELDS.len() + 1,
+                &format!("page7 language={language:?} code={code}"),
+            );
+            STATE.with(|state| *state.borrow_mut() = Some(app));
+            for wrapped in [
+                "%lunar_smart%",
+                "%lunar_cycles%",
+                "%almanac_suitable%",
+                "%almanac_avoid%",
+                "%week%",
+                "%newline%",
+            ] {
+                let menu_index = settings::TOOLTIP_FIELDS
+                    .iter()
+                    .position(|(_, t)| *t == wrapped)
+                    .unwrap()
+                    + 1;
+                let (edit, menu) = STATE.with(|state| {
+                    let app = state.borrow();
+                    let app = app.as_ref().unwrap();
+                    (app.field(804), app.field(settings::TOOLTIP_TOKEN))
+                });
+                set_text(edit, "前替后");
+                SendMessageW(edit, EM_SETSEL, 1, 2);
+                SendMessageW(menu, CB_SETCURSEL, menu_index, 0);
+                SendMessageW(
+                    root,
+                    WM_COMMAND,
+                    settings::TOOLTIP_TOKEN as usize | ((CBN_SELCHANGE as usize) << 16),
+                    menu as isize,
+                );
+                let expected = format!("前{wrapped}后");
+                assert_eq!(window_text(edit), expected);
+                assert_eq!(SendMessageW(menu, CB_GETCURSEL, 0, 0), 0);
+                let saved_tip = STATE.with(|state| {
+                    state.borrow().as_ref().unwrap().draft.clock.tooltip_line.clone()
+                });
+                assert_eq!(saved_tip, expected);
+                let sample_text = STATE.with(|state| {
+                    window_text(state.borrow().as_ref().unwrap().field(settings::TOOLTIP_SAMPLE))
+                });
+                assert!(
+                    sample_text.contains('：') && !sample_text.contains(wrapped),
+                    "tooltip sample did not format {wrapped}: {sample_text}"
+                );
+            }
+            let mut app = STATE.with(|state| state.borrow_mut().take().unwrap());
+            app.collect_page().unwrap();
+            DestroyWindow(root);
+            app.release_resources();
+        }
+    });
+}
 
 #[test]
 fn settings_date_patterns_preview_validate_and_survive_navigation() {
@@ -7063,6 +7266,124 @@ fn clock_regression_focus_change_between_down_and_release_closes_once() {
         app.release_resources();
     });
 }
+
+#[test]
+fn about_icon_composites_cleanly_over_liquid_glass_without_gray_halo() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-about-icon-glass-unused.json");
+        for dark in [false, true] {
+            let mut app = app_for_check(dark, 96, &path);
+            app.saved.interface.style = config::InterfaceStyle::LiquidGlass;
+            app.saved.interface.palette = config::Palette::Ink;
+            app.saved.interface.transparency = 100;
+            app.saved.interface.card_clarity = 100;
+            app.draft.interface = app.saved.interface.clone();
+            app.recreate_resources();
+            // Simulate glass active even on headless/isolated desktop if DWM
+            // backdrop is unavailable, by setting the glass backdrop prop when needed.
+            let backdrop_prop = wide("LiteTray.GlassBackdrop");
+            if !interface::glass_active(app.hwnd) {
+                SetPropW(app.hwnd, backdrop_prop.as_ptr(), 1usize as HANDLE);
+            }
+            assert!(interface::glass_active(app.hwnd));
+            app.page = 5;
+            app.render();
+
+            let icon_hwnd = app
+                .children
+                .iter()
+                .copied()
+                .find(|&child| {
+                    let mut class = [0u16; 32];
+                    let len = GetClassNameW(child, class.as_mut_ptr(), class.len() as i32);
+                    String::from_utf16_lossy(&class[..len.max(0) as usize])
+                        .eq_ignore_ascii_case("STATIC")
+                        && GetWindowLongW(child, GWL_STYLE) as u32 & 0x1f == SS_ICON as u32
+                })
+                .expect("about page must contain SS_ICON control");
+
+            let mut bounds = RECT::default();
+            GetClientRect(icon_hwnd, &mut bounds);
+            let w = bounds.right - bounds.left;
+            let h = bounds.bottom - bounds.top;
+            assert!(w >= 64 && h >= 64, "unexpected icon bounds {w}x{h}");
+
+            // Render SS_ICON via WM_PRINTCLIENT into a 32-bit DIB.
+            let mem = CreateCompatibleDC(null_mut());
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = null_mut();
+            let bmp = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            assert!(!bmp.is_null() && !bits.is_null());
+            let old = SelectObject(mem, bmp);
+            SendMessageW(icon_hwnd, WM_PRINTCLIENT, mem as usize, PRF_CLIENT as isize);
+            GdiFlush();
+
+            let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize);
+
+            // Compute expected glass backdrop pixel for theme.surface on settings page.
+            let theme = design::Theme::new(dark);
+            let mut expected_bg = [
+                ((theme.surface >> 16) & 255) as u8,
+                ((theme.surface >> 8) & 255) as u8,
+                (theme.surface & 255) as u8,
+                0u8,
+            ];
+            interface::glass_preview(&mut expected_bg, 1, false);
+
+            for (cx, cy) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                let idx = ((cy * w + cx) * 4) as usize;
+                let px = [pixels[idx], pixels[idx + 1], pixels[idx + 2], pixels[idx + 3]];
+                assert_eq!(
+                    px, expected_bg,
+                    "dark={dark} corner ({cx},{cy}) must match glass backdrop {expected_bg:?}, got {px:?}"
+                );
+            }
+
+            // Verify interior icon pixels are fully opaque (alpha == 255) and drawn.
+            let center_idx = (((h / 2) * w + (w / 2)) * 4) as usize;
+            let center = [
+                pixels[center_idx],
+                pixels[center_idx + 1],
+                pixels[center_idx + 2],
+                pixels[center_idx + 3],
+            ];
+            assert_eq!(
+                center[3], 255,
+                "dark={dark} icon center pixel must be opaque, got {center:?}"
+            );
+            let opaque_count = pixels.chunks_exact(4).filter(|p| p[3] == 255).count();
+            assert!(
+                opaque_count > (w * h) as usize / 2,
+                "dark={dark} expected majority opaque icon pixels, got {opaque_count}/{}",
+                w * h
+            );
+            // Every pixel must maintain valid premultiplied BGRA invariant (c <= a).
+            for (i, p) in pixels.chunks_exact(4).enumerate() {
+                assert!(
+                    p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3],
+                    "dark={dark} pixel {i} violates premultiplied alpha: {p:?}"
+                );
+            }
+
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            DestroyWindow(app.hwnd);
+            app.release_resources();
+        }
+    });
+}
+
 
 #[test]
 fn attached_calendar_dismisses_when_an_outside_window_is_activated() {

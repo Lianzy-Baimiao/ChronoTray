@@ -180,7 +180,7 @@ pub(super) unsafe fn draw_link(
                     side,
                     LR_SHARED,
                 );
-                DrawIconEx(dc, s(17), s(16), icon, side, side, 0, null_mut(), DI_NORMAL);
+                design::draw_icon(dc, s(17), s(16), icon, side, side);
                 icons::draw(
                     dc,
                     icons::Icon::Detach,
