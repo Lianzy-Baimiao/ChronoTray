@@ -1537,7 +1537,17 @@ impl App {
             }
             self.divider(x, 452, w);
             self.section("悬停提示", x, 472, 160);
-            self.caption("留空隐藏，支持变量和换行", x + 164, 476, w - 164, 24);
+            self.caption(
+                if diagnostics::classic_taskbar(self.build) {
+                    "留空显示时钟内容，支持变量和换行"
+                } else {
+                    "留空隐藏，支持变量和换行"
+                },
+                x + 164,
+                476,
+                w - 164,
+                24,
+            );
             let tip = self.control(
                 "EDIT",
                 &c.clock.tooltip_line.replace('\n', "\r\n"),

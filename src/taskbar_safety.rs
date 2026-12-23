@@ -81,6 +81,28 @@ pub fn identity(
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
+pub fn classic_identity(
+    adapter_sha256: &str,
+    os_build: u32,
+    mirror_icons: bool,
+) -> Result<String, String> {
+    if !valid_key(adapter_sha256) {
+        return Err("适配器内容身份无效".into());
+    }
+    if os_build == 0 {
+        return Err("经典任务栏系统版本无效".into());
+    }
+    let bytes = serde_json::to_vec(&(
+        "classic-v1",
+        env!("CARGO_PKG_VERSION"),
+        adapter_sha256,
+        os_build,
+        mirror_icons,
+    ))
+    .map_err(|e| e.to_string())?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
 #[derive(Clone)]
 pub struct Journal {
     sender: SyncSender<Message>,

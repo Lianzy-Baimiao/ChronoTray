@@ -153,12 +153,25 @@ impl Report {
     /// A disk match authorizes only the existing in-process preparation, which
     /// independently verifies loaded identities, roots, windows and lifetimes.
     pub fn require(&self, clocks: bool, tray: bool) -> Result<(), String> {
-        for report in &self.features {
-            let required = match report.feature {
-                Feature::ClockAppearance | Feature::ClockInput => clocks,
-                Feature::TrayMirroring | Feature::SystemAreas => tray,
+        if self.scope == "classic_taskbar" {
+            return Err(
+                "Windows 10 经典任务栏不使用 Windows 11 模块布局，不能执行原生任务栏接管。".into(),
+            );
+        }
+        let required_features = [
+            (Feature::ClockAppearance, clocks),
+            (Feature::ClockInput, clocks),
+            (Feature::TrayMirroring, tray),
+            (Feature::SystemAreas, tray),
+        ];
+        for (feature, required) in required_features {
+            if !required {
+                continue;
+            }
+            let Some(report) = self.features.iter().find(|item| item.feature == feature) else {
+                return Err("任务栏兼容检查缺少必要功能结果".into());
             };
-            if required && report.status != FeatureStatus::DiskMatchedLiveCheckRequired {
+            if report.status != FeatureStatus::DiskMatchedLiveCheckRequired {
                 return Err(format!(
                     "任务栏兼容检查未通过：{}",
                     report.reasons.join("；")
@@ -642,6 +655,40 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
             other_images: Vec::new(),
         });
     }
+    if os_build.is_some_and(unsupported_legacy_windows) {
+        let reason = "当前 Windows 10/Server 版本暂不支持任务栏时钟接管（支持 Windows 10 21H2/22H2 或受支持的 Windows 11）。";
+        return Ok(Report {
+            schema: 2,
+            scope: "unsupported_legacy_windows",
+            os_build,
+            collector_architecture: std::env::consts::ARCH,
+            explorer_accessed: false,
+            network_accessed: false,
+            loaded_modules_checked: false,
+            runtime_topology_checked: false,
+            all_profile_images_matched: false,
+            profile_id: None,
+            profile_selection_reason: Some(reason.into()),
+            implementation: None,
+            features: [
+                Feature::ClockAppearance,
+                Feature::ClockInput,
+                Feature::TrayMirroring,
+                Feature::SystemAreas,
+            ]
+            .into_iter()
+            .map(|feature| FeatureReport {
+                feature,
+                status: FeatureStatus::UnsupportedModules,
+                required_modules: Vec::new(),
+                reasons: vec![reason.into()],
+                baseline_limitations: Vec::new(),
+            })
+            .collect(),
+            modules: Vec::new(),
+            other_images: Vec::new(),
+        });
+    }
     let mut report = inventory(system_root, os_build)?.report;
     // Only exported diagnostics need these additional shell images.
     let extra = [
@@ -660,7 +707,10 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
     Ok(report)
 }
 pub fn classic_taskbar(build: u32) -> bool {
-    (19044..22000).contains(&build)
+    (19044..=19045).contains(&build)
+}
+pub fn unsupported_legacy_windows(build: u32) -> bool {
+    build > 0 && build < 22000 && !classic_taskbar(build)
 }
 
 pub fn preflight(system_root: &Path, clocks: bool, tray: bool) -> Result<HostLayout, String> {
@@ -679,9 +729,32 @@ pub(crate) fn negotiate_for_service(
     clocks: bool,
     tray: bool,
 ) -> Result<(HostLayout, Capabilities), crate::taskbar_service::PreparationFailure> {
+    #[cfg(windows)]
+    let os_build = Some(crate::platform::diagnostics::windows_build()).filter(|&b| b > 0);
+    #[cfg(not(windows))]
+    let os_build = None;
+    negotiate_with_build(system_root, os_build, clocks, tray)
+}
+
+fn negotiate_with_build(
+    system_root: &Path,
+    os_build: Option<u32>,
+    clocks: bool,
+    tray: bool,
+) -> Result<(HostLayout, Capabilities), crate::taskbar_service::PreparationFailure> {
     use crate::taskbar_service::PreparationFailure;
 
-    let inventory = inventory(system_root, None)?;
+    if os_build.is_some_and(classic_taskbar) {
+        return Err(PreparationFailure::unsupported(
+            "Windows 10 经典任务栏不使用 Windows 11 原生任务栏服务。".into(),
+        ));
+    }
+    if os_build.is_some_and(unsupported_legacy_windows) {
+        return Err(PreparationFailure::unsupported(
+            "当前 Windows 10/Server 版本暂不支持原生任务栏接管。".into(),
+        ));
+    }
+    let inventory = inventory(system_root, os_build)?;
     let report = &inventory.report;
     let enabled = report.negotiate(clocks, tray).map_err(|error| {
         let unsupported = if clocks {
@@ -710,7 +783,7 @@ mod tests {
     use super::*;
     #[test]
     fn classic_taskbars_skip_the_windows_11_module_inventory() {
-        for build in [0, 19043, 22000, 26100] {
+        for build in [0, 17763, 19043, 20348, 22000, 26100] {
             assert!(!classic_taskbar(build));
         }
         for build in [19044, 19045] {
@@ -720,6 +793,22 @@ mod tests {
             assert!(report.modules.is_empty() && report.other_images.is_empty());
             assert!(report.profile_id.is_none());
             assert!(!report.network_accessed && !report.explorer_accessed);
+            // Classic reports must fail closed if passed to Win11 require/negotiate.
+            assert!(report.require(true, false).is_err());
+            assert!(report.require(false, true).is_err());
+            assert!(report.require(true, true).is_err());
+            assert!(report.negotiate(true, true).is_err());
+        }
+        for build in [17763, 19043, 20348] {
+            assert!(unsupported_legacy_windows(build));
+            let report = collect(Path::new("unused"), Some(build)).unwrap();
+            assert_eq!(report.scope, "unsupported_legacy_windows");
+            assert!(report.native_clock_unsupported());
+            assert!(report.require(true, true).is_err());
+            let failure = negotiate_with_build(Path::new("unused"), Some(build), true, true)
+                .err()
+                .unwrap();
+            assert!(failure.is_unsupported());
         }
     }
 

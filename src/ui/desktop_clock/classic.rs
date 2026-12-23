@@ -88,6 +88,10 @@ impl Slot {
         window_bounds(self.bar).is_some_and(|bar| (bar.right - bar.left) >= (bar.bottom - bar.top))
     }
 
+    pub(super) fn edge(self, screen: [i32; 4]) -> Option<popup::Edge> {
+        window_bounds(self.bar).map(|bar| taskbar_edge(bar, screen))
+    }
+
     /// Sample a clean strip of taskbar pixels directly adjacent to our clock
     /// slot (never inside our own overlay) so accent-colored and acrylic
     /// Windows 10 taskbars match seamlessly.
@@ -137,27 +141,52 @@ impl Slot {
                 y: rect.top + (rect.bottom - rect.top) / 2,
             };
             // Explorer raises its own topmost window after Win+D and Start.
-            // Never raise over an unrelated flyout, menu or fullscreen app.
+            // Never raise over an unrelated flyout, menu or non-foreground fullscreen app.
+            let visible = IsWindowVisible(hwnd) != 0;
             let moved = window_bounds(hwnd) != Some(rect);
             let top = WindowFromPoint(center);
-            if !moved && IsWindowVisible(hwnd) != 0 && top != self.clock {
-                return;
-            }
-            if SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                rect.left,
-                rect.top,
-                rect.right - rect.left,
-                rect.bottom - rect.top,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            ) == 0
-            {
-                hide(hwnd);
-            } else if moved {
-                // A resize can switch between one and two lines even when
-                // the formatted text hasn't changed since the previous tick.
-                InvalidateRect(hwnd, null(), 0);
+            let top_root = if top.is_null() {
+                null_mut()
+            } else {
+                GetAncestor(top, GA_ROOT)
+            };
+            let top_is_own = !top.is_null() && (top == hwnd || top_root == hwnd);
+            let top_is_bar = !top.is_null() && (top == self.clock || top_root == self.bar);
+            let occluded_by_foreign = !top.is_null() && !top_is_own && !top_is_bar;
+            match follow_action(visible, moved, occluded_by_foreign, top_is_bar) {
+                FollowAction::Keep => {}
+                FollowAction::MoveNoZOrder => {
+                    if SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        rect.left,
+                        rect.top,
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    ) != 0
+                    {
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
+                FollowAction::RaiseTopmost => {
+                    if SetWindowPos(
+                        hwnd,
+                        HWND_TOPMOST,
+                        rect.left,
+                        rect.top,
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    ) == 0
+                    {
+                        hide(hwnd);
+                    } else if moved {
+                        // A resize can switch between one and two lines even when
+                        // the formatted text hasn't changed since the previous tick.
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                }
             }
         }
     }
@@ -254,6 +283,48 @@ pub(super) fn contrasting_text(surface: u32) -> u32 {
 pub(super) fn hover_surface(surface: u32) -> u32 {
     let ink = contrasting_text(surface);
     design::blend(surface, ink, 11)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FollowAction {
+    Keep,
+    MoveNoZOrder,
+    RaiseTopmost,
+}
+
+fn follow_action(
+    visible: bool,
+    moved: bool,
+    occluded_by_foreign: bool,
+    top_is_bar: bool,
+) -> FollowAction {
+    if occluded_by_foreign {
+        if visible && moved {
+            FollowAction::MoveNoZOrder
+        } else {
+            FollowAction::Keep
+        }
+    } else if !visible || top_is_bar {
+        FollowAction::RaiseTopmost
+    } else if moved {
+        FollowAction::MoveNoZOrder
+    } else {
+        FollowAction::Keep
+    }
+}
+
+fn taskbar_edge(bar: popup::Rect, [left, top, right, bottom]: [i32; 4]) -> popup::Edge {
+    if (bar.right - bar.left) >= (bar.bottom - bar.top) {
+        if i64::from(bar.top) + i64::from(bar.bottom) < i64::from(top) + i64::from(bottom) {
+            popup::Edge::Top
+        } else {
+            popup::Edge::Bottom
+        }
+    } else if i64::from(bar.left) + i64::from(bar.right) < i64::from(left) + i64::from(right) {
+        popup::Edge::Left
+    } else {
+        popup::Edge::Right
+    }
 }
 
 fn hide(hwnd: HWND) {
@@ -468,5 +539,82 @@ mod tests {
         let custom_orig = clock::frame(&config, "18 C", now);
         let custom = compact_frame(&custom_orig, &config, now);
         assert_eq!(custom, custom_orig);
+    }
+
+    #[test]
+    fn follow_action_never_raises_over_foreign_windows_and_edges_detect_all_sides() {
+        // Hidden clock occluded by a non-foreground fullscreen window or flyout must stay hidden.
+        assert_eq!(follow_action(false, false, true, false), FollowAction::Keep);
+        assert_eq!(follow_action(false, true, true, false), FollowAction::Keep);
+        // Visible clock occluded by a menu only repositions without raising z-order.
+        assert_eq!(
+            follow_action(true, true, true, false),
+            FollowAction::MoveNoZOrder
+        );
+        assert_eq!(follow_action(true, false, true, false), FollowAction::Keep);
+        // Unoccluded clock raises when hidden or when Explorer moved above it.
+        assert_eq!(
+            follow_action(false, false, false, false),
+            FollowAction::RaiseTopmost
+        );
+        assert_eq!(
+            follow_action(true, false, false, true),
+            FollowAction::RaiseTopmost
+        );
+        // Unoccluded visible clock moving on top of the bar preserves z-order.
+        assert_eq!(
+            follow_action(true, true, false, false),
+            FollowAction::MoveNoZOrder
+        );
+
+        let screen = [0, 0, 1920, 1080];
+        assert_eq!(
+            taskbar_edge(
+                popup::Rect {
+                    left: 0,
+                    top: 1040,
+                    right: 1920,
+                    bottom: 1080
+                },
+                screen
+            ),
+            popup::Edge::Bottom
+        );
+        assert_eq!(
+            taskbar_edge(
+                popup::Rect {
+                    left: 0,
+                    top: 0,
+                    right: 1920,
+                    bottom: 40
+                },
+                screen
+            ),
+            popup::Edge::Top
+        );
+        assert_eq!(
+            taskbar_edge(
+                popup::Rect {
+                    left: 0,
+                    top: 0,
+                    right: 64,
+                    bottom: 1080
+                },
+                screen
+            ),
+            popup::Edge::Left
+        );
+        assert_eq!(
+            taskbar_edge(
+                popup::Rect {
+                    left: 1856,
+                    top: 0,
+                    right: 1920,
+                    bottom: 1080
+                },
+                screen
+            ),
+            popup::Edge::Right
+        );
     }
 }

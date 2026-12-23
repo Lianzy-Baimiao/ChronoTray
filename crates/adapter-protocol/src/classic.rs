@@ -50,9 +50,19 @@ impl Prepare {
             return Err("经典任务栏准备请求无效".into());
         }
         self.owner.validate()?;
+        let mut primary_count = 0usize;
         for (i, target) in self.targets.iter().enumerate() {
             target.validate()?;
-            if self.targets[..i].iter().any(|t| t.clock == target.clock) {
+            if !target.secondary {
+                primary_count += 1;
+                if primary_count > 1 {
+                    return Err("经典任务栏主屏目标重复".into());
+                }
+            }
+            if self.targets[..i]
+                .iter()
+                .any(|t| t.clock == target.clock || t.taskbar == target.taskbar)
+            {
                 return Err("经典任务栏时钟目标重复".into());
             }
         }
@@ -81,6 +91,18 @@ pub struct Reply {
 }
 
 impl Reply {
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.is_empty() || bytes.len() > MAX_REQUEST {
+            return Err("经典任务栏响应尺寸无效".into());
+        }
+        let reply: Self = serde_json::from_slice(bytes).map_err(|_| "经典任务栏响应格式无效")?;
+        if reply.version != VERSION {
+            return Err("经典任务栏响应版本不匹配".into());
+        }
+        reply.owner.validate()?;
+        Ok(reply)
+    }
+
     pub fn validate(&self, request: &Prepare) -> Result<(), String> {
         if self.version != VERSION || self.owner != request.owner {
             return Err("经典任务栏响应身份不匹配".into());
@@ -136,15 +158,18 @@ impl Command {
         }
         self.owner.validate()?;
         if let Action::SetWidths { widths } = &self.action {
-            if widths.len() > 16 {
-                return Err("经典任务栏宽度列表过长".into());
+            if widths.is_empty() || widths.len() > 16 {
+                return Err("经典任务栏宽度列表无效".into());
             }
-            for item in widths {
+            for (i, item) in widths.iter().enumerate() {
                 if item.clock == 0
                     || (item.width != 0
                         && !(MIN_CLOCK_WIDTH..=MAX_CLOCK_WIDTH).contains(&item.width))
                 {
                     return Err("经典任务栏宽度值无效".into());
+                }
+                if widths[..i].iter().any(|prev| prev.clock == item.clock) {
+                    return Err("经典任务栏宽度目标重复".into());
                 }
             }
         }
@@ -232,5 +257,65 @@ mod tests {
         };
         let cmd_bytes = serde_json::to_vec(&cmd).unwrap();
         assert_eq!(Command::decode(&cmd_bytes).unwrap(), cmd);
+
+        // Duplicate taskbar and multiple primary targets are rejected.
+        let dup_bar = Prepare {
+            targets: vec![
+                req.targets[0].clone(),
+                Target {
+                    taskbar: 10,
+                    clock: 21,
+                    secondary: true,
+                    mirror: false,
+                    width: 140,
+                },
+            ],
+            ..req.clone()
+        };
+        assert!(dup_bar.validate().is_err());
+
+        let two_primaries = Prepare {
+            targets: vec![
+                req.targets[0].clone(),
+                Target {
+                    taskbar: 11,
+                    clock: 21,
+                    secondary: false,
+                    mirror: false,
+                    width: 140,
+                },
+            ],
+            ..req.clone()
+        };
+        assert!(two_primaries.validate().is_err());
+
+        // SetWidths rejects empty and duplicate clock lists.
+        let empty_widths = Command {
+            action: Action::SetWidths { widths: Vec::new() },
+            ..cmd.clone()
+        };
+        assert!(empty_widths.validate().is_err());
+        let dup_widths = Command {
+            action: Action::SetWidths {
+                widths: vec![
+                    Width {
+                        clock: 20,
+                        width: 140,
+                    },
+                    Width {
+                        clock: 20,
+                        width: 180,
+                    },
+                ],
+            },
+            ..cmd.clone()
+        };
+        assert!(dup_widths.validate().is_err());
+
+        // Reply::decode validates size, JSON, version and owner.
+        let reply_bytes = serde_json::to_vec(&reply).unwrap();
+        assert_eq!(Reply::decode(&reply_bytes).unwrap(), reply);
+        assert!(Reply::decode(&[]).is_err());
+        assert!(Reply::decode(&vec![b' '; MAX_REQUEST + 1]).is_err());
     }
 }

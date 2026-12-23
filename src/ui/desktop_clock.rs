@@ -5,10 +5,12 @@ use chronotray::platform::{classic_clock, volume};
 use litetray_adapter_protocol::activation::{Input, Options};
 use litetray_adapter_protocol::clock::{Alignment, Frame, Style};
 use std::collections::hash_map::Entry;
+use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 const CLASS: &str = "LiteTray.DesktopClock.1";
 pub(super) const ACTIVATE: u32 = WM_APP + 40;
+pub(super) const PREPARED: u32 = WM_APP + 41;
 const CHECK_FOREGROUND: usize = 1;
 const RESERVATION_RETRY: Duration = Duration::from_secs(10);
 
@@ -16,17 +18,27 @@ const RESERVATION_RETRY: Duration = Duration::from_secs(10);
 pub(super) struct DesktopClocks {
     windows: HashMap<String, ClockWindow>,
     classic: bool,
+    build: u32,
     requested: usize,
     pub(super) tray_displays: usize,
+    pub(super) tray_vertical_displays: usize,
     pub(super) tray_active: usize,
     reservation: Option<classic_clock::Reservation>,
+    reservation_error: Option<String>,
+    safety_paused: bool,
+    manual_retry: bool,
+    pending_prepare: Option<(
+        bool,
+        mpsc::Receiver<Result<classic_clock::PreparedConnect, String>>,
+    )>,
     next_reservation_retry: Option<Instant>,
 }
 
 impl DesktopClocks {
-    pub(super) fn new(classic: bool) -> Self {
+    pub(super) fn new(classic: bool, build: u32) -> Self {
         Self {
             classic,
+            build,
             ..Default::default()
         }
     }
@@ -41,6 +53,43 @@ impl DesktopClocks {
             .is_some_and(classic_clock::Reservation::alive)
     }
 
+    pub(super) fn safety_paused(&self) -> bool {
+        self.safety_paused
+    }
+
+    pub(super) fn heartbeat_handle(&self) -> Option<classic_clock::HeartbeatHandle> {
+        self.reservation
+            .as_ref()
+            .map(classic_clock::Reservation::heartbeat_handle)
+    }
+
+    pub(super) fn reset_retry(&mut self, retry_safety: bool) {
+        self.next_reservation_retry = None;
+        self.reservation_error = None;
+        self.pending_prepare = None;
+        if retry_safety {
+            self.safety_paused = false;
+            self.manual_retry = true;
+        }
+    }
+
+    pub(super) fn force_repaint(&self) {
+        for window in self.windows.values() {
+            unsafe {
+                let mut state = window.state.borrow_mut();
+                if let Some(slot) = state.slot
+                    && let Some(surface) = slot.sample_surface(state.display)
+                {
+                    state.surface = Some(surface);
+                }
+                drop(state);
+                if IsWindowVisible(window.hwnd) != 0 {
+                    InvalidateRect(window.hwnd, null(), 0);
+                }
+            }
+        }
+    }
+
     pub(super) fn classic_status(&self, enabled: bool) -> &'static str {
         if !enabled {
             "启用后在系统时钟位置显示，支持自动与自定义宽度。"
@@ -48,6 +97,8 @@ impl DesktopClocks {
             "未找到时钟，请检查显示范围和系统时钟开关。"
         } else if self.partial() {
             "部分屏幕未找到系统时钟，请检查任务栏设置。"
+        } else if self.safety_paused {
+            "经典任务栏宽度预留已暂停保护，点击重新应用可重试。"
         } else if self.width_reserved() {
             "经典任务栏时钟运行中，已支持自动与自定义宽度。"
         } else {
@@ -61,18 +112,31 @@ impl DesktopClocks {
 
     pub(super) fn clear(&mut self) {
         self.reservation.take();
+        self.pending_prepare = None;
         self.next_reservation_retry = None;
         self.windows.clear();
         self.requested = 0;
         self.tray_displays = 0;
+        self.tray_vertical_displays = 0;
         self.tray_active = 0;
     }
 
+    pub(super) fn anchor_with_edge(
+        &self,
+        sender: HWND,
+    ) -> Option<(popup::Rect, Option<popup::Edge>)> {
+        let window = self.windows.values().find(|window| window.hwnd == sender)?;
+        let rect = window_bounds(window.hwnd)?;
+        let edge = {
+            let state = window.state.borrow();
+            state.slot.and_then(|slot| slot.edge(state.display))
+        };
+        Some((rect, edge))
+    }
+
+    #[cfg(test)]
     pub(super) fn anchor(&self, sender: HWND) -> Option<popup::Rect> {
-        self.windows
-            .values()
-            .find(|window| window.hwnd == sender)
-            .and_then(|window| window_bounds(window.hwnd))
+        self.anchor_with_edge(sender).map(|(rect, _)| rect)
     }
 
     pub(super) unsafe fn sync(
@@ -89,6 +153,7 @@ impl DesktopClocks {
         let mirror = self.classic && config.tray.enabled && config.tray.show_icons;
         let show_clock = !self.classic || config.tray.clock_enabled;
         self.tray_displays = 0;
+        self.tray_vertical_displays = 0;
         self.tray_active = 0;
         self.requested = if show_clock {
             selected.devices.len() + selected.pending.len()
@@ -98,6 +163,7 @@ impl DesktopClocks {
         let bars = if self.classic {
             diagnostics::discover_taskbars().inspect_err(|_| {
                 self.reservation.take();
+                self.pending_prepare = None;
                 self.windows.clear();
             })?
         } else {
@@ -115,6 +181,7 @@ impl DesktopClocks {
                     .iter()
                     .any(|id| monitors::same_id(device, id))
         });
+        let reserved_now = self.width_reserved();
         let mut classic_entries = Vec::new();
         let mut compact = None;
         for device in selected.devices {
@@ -125,9 +192,6 @@ impl DesktopClocks {
             else {
                 continue;
             };
-            if mirror && !display.primary {
-                self.tray_displays += 1;
-            }
             let key = device.to_ascii_lowercase();
             let slot = bars
                 .iter()
@@ -137,17 +201,20 @@ impl DesktopClocks {
                         .is_some_and(|id| monitors::same_id(id, &device))
                 })
                 .and_then(classic::Slot::find);
+            let horizontal = slot.is_some_and(classic::Slot::is_horizontal);
+            if mirror && !display.primary && slot.is_some() {
+                if horizontal {
+                    self.tray_displays += 1;
+                } else {
+                    self.tray_vertical_displays += 1;
+                }
+            }
             if self.classic && slot.is_none() {
                 self.windows.remove(&key);
                 continue;
             }
-            let horizontal = slot.is_some_and(classic::Slot::is_horizontal);
-            let can_request = horizontal
-                && self
-                    .next_reservation_retry
-                    .is_none_or(|until| Instant::now() >= until);
             if !show_clock {
-                if let Some(slot) = slot.filter(|_| mirror && !display.primary && can_request) {
+                if let Some(slot) = slot.filter(|_| mirror && !display.primary && horizontal) {
                     classic_entries.push((slot, 0, null_mut(), display.rect));
                 }
                 continue;
@@ -158,17 +225,20 @@ impl DesktopClocks {
                     entry.insert(unsafe { ClockWindow::create(owner, display)? })
                 }
             };
-            let display_frame = if self.classic && !can_request {
+            // Render the compact template only when we do not currently hold a live
+            // width reservation (or on vertical taskbars), avoiding periodic 10s flicker.
+            let display_frame = if self.classic && (!horizontal || !reserved_now) {
                 compact.get_or_insert_with(|| classic::compact_frame(frame, &config.clock, now))
             } else {
                 frame
             };
-            let desired = unsafe { window.update(display_frame, dark, display, options, slot)? };
-            if let Some(slot) = slot.filter(|_| can_request && desired > 0) {
+            let desired =
+                unsafe { window.update(display_frame, frame, dark, display, options, slot)? };
+            if let Some(slot) = slot.filter(|_| horizontal && desired > 0) {
                 classic_entries.push((slot, desired, window.hwnd, display.rect));
             }
         }
-        self.sync_classic_reservation(&classic_entries, frame.style.width > 0, mirror);
+        self.sync_classic_reservation(owner, &classic_entries, frame.style.width > 0, mirror);
         if mirror && self.width_reserved() {
             self.tray_active = classic_entries
                 .iter()
@@ -180,12 +250,14 @@ impl DesktopClocks {
 
     fn sync_classic_reservation(
         &mut self,
+        owner: HWND,
         entries: &[(classic::Slot, u32, HWND, [i32; 4])],
         fixed_width: bool,
         mirror: bool,
     ) {
         if entries.is_empty() {
             self.reservation.take();
+            self.pending_prepare = None;
             return;
         }
         let clock_handles: Vec<u64> = entries
@@ -215,30 +287,93 @@ impl DesktopClocks {
                         return;
                     }
                     Ok(false) => return,
-                    Err(_) => {}
+                    Err(error) => {
+                        chronotray::event_log::record("classic width update", &error);
+                        self.reservation_error = Some(error);
+                        self.reservation.take();
+                        self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);
+                        return;
+                    }
                 }
             }
             self.reservation.take();
         }
-        let targets = entries
-            .iter()
-            .map(|(slot, width, _, _)| slot.target(*width, mirror))
-            .collect();
-        match classic_clock::Reservation::connect(targets) {
-            Ok(reservation) => {
-                self.reservation = Some(reservation);
-                self.next_reservation_retry = None;
-                for &(slot, _, hwnd, screen) in entries {
-                    if !hwnd.is_null() {
-                        slot.follow(hwnd, screen);
+        if let Some((pending_mirror, receiver)) = self.pending_prepare.take() {
+            match receiver.try_recv() {
+                Ok(Ok(prepared)) => {
+                    if pending_mirror == mirror && prepared.mirror_icons == mirror {
+                        let targets = entries
+                            .iter()
+                            .map(|(slot, width, _, _)| slot.target(*width, mirror))
+                            .collect();
+                        match classic_clock::Reservation::connect(targets, prepared) {
+                            Ok(reservation) => {
+                                self.reservation = Some(reservation);
+                                self.reservation_error = None;
+                                self.safety_paused = false;
+                                self.next_reservation_retry = None;
+                                for &(slot, _, hwnd, screen) in entries {
+                                    if !hwnd.is_null() {
+                                        slot.follow(hwnd, screen);
+                                    }
+                                }
+                                return;
+                            }
+                            Err(error) => {
+                                chronotray::event_log::record("classic width reservation", &error);
+                                self.reservation_error = Some(error);
+                                self.next_reservation_retry =
+                                    Some(Instant::now() + RESERVATION_RETRY);
+                                return;
+                            }
+                        }
                     }
+                    // Configuration changed while preparing; drop unused permit and re-prepare.
+                }
+                Ok(Err(error)) => {
+                    chronotray::event_log::record("classic width preflight", &error);
+                    if error.contains("已跨重启暂停") || error.contains("已暂停") {
+                        self.safety_paused = true;
+                    } else {
+                        self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);
+                    }
+                    self.reservation_error = Some(error);
+                    return;
+                }
+                Err(TryRecvError::Empty) => {
+                    if pending_mirror == mirror {
+                        self.pending_prepare = Some((pending_mirror, receiver));
+                        return;
+                    }
+                    // Mirror preference changed while worker was in flight; let worker
+                    // exit cleanly and start a fresh preparation below.
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);
+                    return;
                 }
             }
-            Err(error) => {
-                chronotray::event_log::record("classic width reservation", &error);
-                self.next_reservation_retry = Some(Instant::now() + RESERVATION_RETRY);
-            }
         }
+        if self.safety_paused
+            || self
+                .next_reservation_retry
+                .is_some_and(|until| Instant::now() < until)
+        {
+            return;
+        }
+        let build = self.build;
+        let retry = std::mem::take(&mut self.manual_retry);
+        let owner_addr = owner as usize;
+        let (tx, rx) = mpsc::channel();
+        self.pending_prepare = Some((mirror, rx));
+        std::thread::spawn(move || {
+            let result = classic_clock::prepare_connect(build, mirror, retry);
+            if tx.send(result).is_ok() && owner_addr != 0 {
+                unsafe {
+                    PostMessageW(owner_addr as HWND, PREPARED, 0, 0);
+                }
+            }
+        });
     }
 }
 
@@ -318,6 +453,7 @@ impl ClockWindow {
     unsafe fn update(
         &self,
         frame: &Frame,
+        desired_frame: &Frame,
         dark: bool,
         display: &monitors::Display,
         options: Options,
@@ -353,12 +489,24 @@ impl ClockWindow {
             if metrics_changed {
                 state.fonts = Some(ClockFonts::new(&frame.style, dpi));
             }
-            if metrics_changed || text_changed {
+            let mut desired_measured = None;
+            if metrics_changed || text_changed || !std::ptr::eq(frame, desired_frame) {
                 let dc = GetDC(self.hwnd);
                 if dc.is_null() {
                     return Err("无法测量独立时钟".into());
                 }
-                state.fonts.as_mut().unwrap().measure(dc, frame);
+                if metrics_changed || text_changed {
+                    state.fonts.as_mut().unwrap().measure(dc, frame);
+                }
+                if !std::ptr::eq(frame, desired_frame) {
+                    desired_measured = Some(
+                        state
+                            .fonts
+                            .as_ref()
+                            .unwrap()
+                            .measure_width(dc, desired_frame),
+                    );
+                }
                 ReleaseDC(self.hwnd, dc);
             }
             let surface_changed = sampled_surface.is_some() && state.surface != sampled_surface;
@@ -371,11 +519,12 @@ impl ClockWindow {
                 state.dark = dark;
             }
             let desired = if let Some(slot) = slot {
-                let measured = state.fonts.as_ref().map_or(0, |f| f.width);
+                let measured =
+                    desired_measured.unwrap_or_else(|| state.fonts.as_ref().map_or(0, |f| f.width));
                 let bar_width = display.rect[2] - display.rect[0];
                 classic::desired_width(
                     measured,
-                    frame.style.width,
+                    desired_frame.style.width,
                     dpi,
                     bar_width,
                     slot.is_horizontal(),
@@ -617,6 +766,29 @@ impl ClockFonts {
                 pixels(frame.style.width as i32, self.dpi)
             };
             self.heights = heights;
+        }
+    }
+
+    unsafe fn measure_width(&self, dc: HDC, frame: &Frame) -> i32 {
+        unsafe {
+            if frame.style.width != 0 {
+                return pixels(frame.style.width as i32, self.dpi);
+            }
+            let mut widest = 0;
+            for (index, line) in [&frame.text.top, &frame.text.bottom]
+                .into_iter()
+                .enumerate()
+            {
+                if !line.is_empty() {
+                    let old = SelectObject(dc, self.handles[index]);
+                    let utf16 = wide(line);
+                    let mut size = SIZE::default();
+                    GetTextExtentPoint32W(dc, utf16.as_ptr(), (utf16.len() - 1) as i32, &mut size);
+                    SelectObject(dc, old);
+                    widest = widest.max(size.cx);
+                }
+            }
+            (widest + pixels(20, self.dpi)).max(pixels(40, self.dpi))
         }
     }
 }

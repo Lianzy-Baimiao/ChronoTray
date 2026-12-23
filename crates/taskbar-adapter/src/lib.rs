@@ -133,8 +133,11 @@ pub unsafe extern "system" fn LiteTrayCallWndProc(code: i32, w: WPARAM, l: LPARA
                     report(reply, call.lParam as u64);
                 }
             }
-            if call.message == WM_COPYDATA && call.lParam != 0 && is_taskbar(call.hwnd) {
-                classic::request(call.hwnd, call.wParam as HWND, call.lParam);
+            if call.message == WM_COPYDATA
+                && call.lParam != 0
+                && is_taskbar(call.hwnd)
+                && !classic::request(call.hwnd, call.wParam as HWND, call.lParam)
+            {
                 taskbar::request(call.hwnd, call.wParam as HWND, call.lParam);
                 inspect_request(call.hwnd, call.wParam as HWND, call.lParam);
             }
@@ -324,9 +327,16 @@ unsafe fn report(reply: HWND, nonce: u64) {
 }
 // Read through the kernel API so a trimmed/discarded debug section is a
 // recoverable missing capability, not an access violation inside Explorer.
-unsafe fn read_memory(address: usize, length: usize) -> Option<Vec<u8>> {
+pub(crate) unsafe fn read_memory(address: usize, length: usize) -> Option<Vec<u8>> {
+    unsafe { read_memory_bounded(address, length, 65536) }
+}
+pub(crate) unsafe fn read_memory_bounded(
+    address: usize,
+    length: usize,
+    limit: usize,
+) -> Option<Vec<u8>> {
     unsafe {
-        if length > 65536 {
+        if length == 0 || length > limit {
             return None;
         }
         let mut bytes = vec![0; length];

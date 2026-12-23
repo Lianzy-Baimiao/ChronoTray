@@ -211,6 +211,9 @@ pub fn windows_build() -> u32 {
             service_pack: [u16; 128],
         }
         let module = GetModuleHandleW(super::wide("ntdll.dll").as_ptr());
+        if module.is_null() {
+            return 0;
+        }
         let Some(function) = GetProcAddress(module, c"RtlGetVersion".as_ptr().cast()) else {
             return 0;
         };

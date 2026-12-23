@@ -239,6 +239,30 @@ fn failed_durable_write_never_returns_a_native_permit() {
     assert!(!scratch.0.exists());
 }
 #[test]
+fn classic_identity_validates_inputs_and_trips_breaker_after_three_faults() {
+    assert!(classic_identity("bad", 19045, false).is_err());
+    assert!(classic_identity(KEY, 0, false).is_err());
+    let key_plain = classic_identity(KEY, 19045, false).unwrap();
+    let key_mirror = classic_identity(KEY, 19045, true).unwrap();
+    assert_ne!(key_plain, key_mirror);
+
+    let scratch = Scratch::new();
+    let journal = Journal::new(scratch.0.clone());
+    for _ in 0..crate::recovery::MAX_FAILURES {
+        let permit = journal.arm(&key_plain, false).unwrap();
+        permit.mark_used();
+        permit.fault();
+        journal.barrier();
+    }
+    assert!(journal.arm(&key_plain, false).is_err());
+    let retry_permit = journal.arm(&key_plain, true).unwrap();
+    retry_permit.mark_used();
+    retry_permit.healthy();
+    retry_permit.restored();
+    journal.barrier();
+    assert_eq!(read(&scratch.0).unwrap().records[0].failures, 0);
+}
+#[test]
 fn full_queue_and_stalled_writer_never_block_fault_health_or_restore_callbacks() {
     use std::time::Instant;
     let scratch = Scratch::new();

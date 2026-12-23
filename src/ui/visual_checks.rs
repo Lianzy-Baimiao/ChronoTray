@@ -5008,6 +5008,7 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             preview: None,
             desktop_clocks: Default::default(),
             desktop_clock_error: None,
+            classic_clock_disabled_runtime: false,
             taskbar: None,
             pending_activation: VecDeque::new(),
             children: vec![],

@@ -375,11 +375,16 @@ fn system_support(report: Option<&Report>, feature: Feature) -> Support {
 impl State {
     fn classic_overview(
         clocks: &desktop_clock::DesktopClocks,
+        config: &Config,
         enabled: bool,
         failed: bool,
-        mirror: bool,
+        single_screen: bool,
     ) -> Overview {
-        let activity = if !enabled {
+        let mirror = config.tray.enabled && config.tray.show_icons;
+        let input = config.clock.click_action == ClickAction::CalendarWeather
+            || config.clock.volume_scroll
+            || config.clock.volume_mute;
+        let clock_activity = if !enabled {
             Activity::Off
         } else if failed || clocks.is_empty() {
             Activity::Disconnected
@@ -388,19 +393,75 @@ impl State {
         } else {
             Activity::Running
         };
+        let input_activity = if !input {
+            Activity::Off
+        } else if !enabled {
+            Activity::NoClock
+        } else {
+            clock_activity
+        };
+        let (tray_activity, tray_note) = if !mirror {
+            (
+                Activity::Off,
+                "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
+            )
+        } else if single_screen {
+            (
+                Activity::NoDisplay,
+                "仅连接单块显示器，接上副屏后可复制主屏托盘图标",
+            )
+        } else if clocks.tray_displays == 0 && clocks.tray_vertical_displays > 0 {
+            (
+                Activity::Disconnected,
+                "副屏当前为竖向任务栏，仅支持水平任务栏托盘复制",
+            )
+        } else if clocks.tray_displays == 0 {
+            (
+                Activity::NoDisplay,
+                "请在多屏设置中选择副屏以启用托盘图标复制",
+            )
+        } else if clocks.safety_paused() {
+            (
+                Activity::Paused,
+                "经典任务栏接入已暂停保护，点击重新应用可重试",
+            )
+        } else if clocks.tray_active == 0 {
+            (
+                Activity::Disconnected,
+                "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
+            )
+        } else if clocks.tray_active < clocks.tray_displays {
+            (
+                Activity::Partial,
+                "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
+            )
+        } else {
+            (
+                Activity::Running,
+                "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
+            )
+        };
         Overview {
             title: "Windows 10 经典任务栏",
             hint: if failed {
-                "时钟显示失败，请在时钟设置中查看详情。"
+                if !enabled && mirror {
+                    "托盘复制启动失败，请检查任务栏状态。"
+                } else {
+                    "时钟显示失败，请在时钟设置中查看详情。"
+                }
+            } else if clocks.safety_paused() {
+                "经典任务栏接入已暂停保护，可在时钟设置中点击重新应用重试。"
             } else {
                 clocks.classic_status(enabled)
             },
             rows: [
                 Row {
                     support: Support::Ready,
-                    activity,
+                    activity: clock_activity,
                     note: if clocks.width_reserved() {
                         "在系统时钟区域显示，已启用自动与自定义宽度"
+                    } else if clocks.safety_paused() && enabled {
+                        "宽度预留已暂停保护，当前按默认宽度显示"
                     } else if enabled && !clocks.is_empty() {
                         "在系统时钟区域显示，宽度随任务栏调整"
                     } else {
@@ -409,26 +470,20 @@ impl State {
                 },
                 Row {
                     support: Support::Ready,
-                    activity,
+                    activity: input_activity,
                     note: "点击打开日历，滚轮调音量或中键静音",
                 },
                 Row {
                     support: Support::Ready,
-                    activity: if !mirror {
-                        Activity::Off
-                    } else if clocks.tray_displays == 0 {
-                        Activity::NoDisplay
-                    } else if clocks.tray_active == 0 {
-                        Activity::Disconnected
-                    } else if clocks.tray_active < clocks.tray_displays {
-                        Activity::Partial
-                    } else {
-                        Activity::Running
-                    },
-                    note: "在副屏水平任务栏显示主屏托盘图标和隐藏图标入口",
+                    activity: tray_activity,
+                    note: tray_note,
                 },
             ],
-            primary: if enabled { CHECK } else { CLOCK_SETTINGS },
+            primary: if enabled || mirror {
+                CHECK
+            } else {
+                CLOCK_SETTINGS
+            },
         }
     }
 
@@ -1157,9 +1212,10 @@ impl App {
         let overview = if diagnostics::classic_taskbar(self.build) {
             State::classic_overview(
                 &self.desktop_clocks,
+                &self.saved,
                 self.clock_enabled(),
                 self.desktop_clock_error.is_some(),
-                self.saved.tray.enabled && self.saved.tray.show_icons,
+                self.monitor_snapshot.displays.len() == 1,
             )
         } else {
             state.overview(
@@ -1341,18 +1397,22 @@ mod tests {
     use super::*;
     #[test]
     fn classic_support_is_separate_from_connection_and_tray_mirroring() {
-        let mut clocks = desktop_clock::DesktopClocks::new(true);
-        let off = State::classic_overview(&clocks, false, false, false);
+        let mut clocks = desktop_clock::DesktopClocks::new(true, 19045);
+        let config = Config::default();
+        let off = State::classic_overview(&clocks, &config, false, false, false);
         assert_eq!(off.rows[0].activity, Activity::Off);
         assert_eq!(off.primary, CLOCK_SETTINGS);
-        let missing = State::classic_overview(&clocks, true, false, false);
+        let missing = State::classic_overview(&clocks, &config, true, false, false);
         for row in &missing.rows[..2] {
             assert_eq!(row.support, Support::Ready);
             assert_eq!(row.activity, Activity::Disconnected);
         }
         assert_eq!(missing.rows[2].support, Support::Ready);
         let status = |clocks: &desktop_clock::DesktopClocks| {
-            State::classic_overview(clocks, false, false, true).rows[2].activity
+            let mut mirror_config = Config::default();
+            mirror_config.tray.enabled = true;
+            mirror_config.tray.show_icons = true;
+            State::classic_overview(clocks, &mirror_config, false, false, false).rows[2].activity
         };
         assert_eq!(status(&clocks), Activity::NoDisplay);
         clocks.tray_displays = 2;
@@ -1568,5 +1628,35 @@ mod tests {
         std::fs::remove_file(first).unwrap();
         std::fs::remove_file(second).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn classic_overview_distinguishes_input_display_vertical_and_failure_states() {
+        let mut clocks = desktop_clock::DesktopClocks::new(true, 19045);
+        let mut config = Config::default();
+        config.clock.click_action = ClickAction::CalendarWeather;
+        config.tray.enabled = true;
+        config.tray.show_icons = true;
+
+        // Clock disabled while input features are configured => NoClock, not Off.
+        let off = State::classic_overview(&clocks, &config, false, false, true);
+        assert_eq!(off.rows[0].activity, Activity::Off);
+        assert_eq!(off.rows[1].activity, Activity::NoClock);
+        assert_eq!(off.rows[2].activity, Activity::NoDisplay);
+
+        // Mirror-only failure reports tray copy failure instead of clock failure.
+        let mirror_fail = State::classic_overview(&clocks, &config, false, true, false);
+        assert!(mirror_fail.hint.contains("托盘复制"));
+
+        // Multi-monitor with only vertical secondary taskbar reports vertical limitation.
+        clocks.tray_vertical_displays = 1;
+        let vertical = State::classic_overview(&clocks, &config, false, false, false);
+        assert_eq!(vertical.rows[2].activity, Activity::Disconnected);
+        assert!(vertical.rows[2].note.contains("竖向任务栏"));
+
+        // Multi-monitor with unselected secondary screen distinguishes from single screen.
+        clocks.tray_vertical_displays = 0;
+        let unselected = State::classic_overview(&clocks, &config, false, false, false);
+        assert_eq!(unselected.rows[2].activity, Activity::NoDisplay);
+        assert!(unselected.rows[2].note.contains("选择副屏"));
     }
 }

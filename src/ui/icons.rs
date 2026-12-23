@@ -183,7 +183,7 @@ impl Tips {
                 WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                 wide("tooltips_class32").as_ptr(),
                 null(),
-                WS_POPUP | TTS_ALWAYSTIP,
+                WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
                 0,
                 0,
                 0,
@@ -193,7 +193,8 @@ impl Tips {
                 GetModuleHandleW(null()),
                 null(),
             );
-            SendMessageW(hwnd, TTM_SETMAXTIPWIDTH, 0, 300);
+            let dpi = GetDpiForWindow(owner).max(96);
+            SendMessageW(hwnd, TTM_SETMAXTIPWIDTH, 0, (300 * dpi / 96) as isize);
             Self {
                 hwnd,
                 labels: vec![],

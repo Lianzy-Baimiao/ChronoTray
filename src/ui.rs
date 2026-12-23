@@ -132,6 +132,7 @@ thread_local! {static STATE:RefCell<Option<App>>=const{RefCell::new(None)};}
 // Rc, so reentrant window teardown cannot unload a module still on the stack.
 thread_local! {static PREVIEW:RefCell<Option<Rc<clock_preview::Preview>>>=const{RefCell::new(None)};}
 thread_local! {static TASKBAR:RefCell<Option<Rc<taskbar_clock::Service>>>=const{RefCell::new(None)};}
+thread_local! {static CLASSIC_HEARTBEAT:RefCell<Option<chronotray::platform::classic_clock::HeartbeatHandle>>=const{RefCell::new(None)};}
 thread_local! {static TASKBAR_CREATED:Cell<u32>=const{Cell::new(0)};}
 thread_local! {static TRAY_READD:Cell<bool>=const{Cell::new(false)};}
 thread_local! {static PANELS_INVALIDATED:Cell<bool>=const{Cell::new(false)};}
@@ -197,6 +198,7 @@ struct App {
     preview: Option<Rc<clock_preview::Preview>>,
     desktop_clocks: desktop_clock::DesktopClocks,
     desktop_clock_error: Option<String>,
+    classic_clock_disabled_runtime: bool,
     taskbar: Option<Rc<taskbar_clock::Service>>,
     pending_activation: VecDeque<litetray_adapter_protocol::activation::Activation>,
     children: Vec<HWND>,
@@ -392,8 +394,9 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             panel_cache: vec![],
             panel: null_mut(),
             preview: None,
-            desktop_clocks: desktop_clock::DesktopClocks::new(classic),
+            desktop_clocks: desktop_clock::DesktopClocks::new(classic, build),
             desktop_clock_error: None,
+            classic_clock_disabled_runtime: false,
             // The Windows 10 clock is an ordinary Win32 child. It needs neither
             // the XAML adapter nor the Windows 11 module preflight and retries.
             taskbar: if classic {
@@ -530,10 +533,12 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         }
         PREVIEW.with(|p| p.borrow_mut().take());
         TASKBAR.with(|p| p.borrow_mut().take());
+        CLASSIC_HEARTBEAT.with(|p| p.borrow_mut().take());
         STATE.with(|s| {
             if let Some(mut app) = s.borrow_mut().take() {
                 app.preview.take();
                 app.taskbar.take();
+                app.desktop_clocks.clear();
                 app.remove_tray();
                 app.close_panel();
                 app.release_resources();
@@ -1632,6 +1637,10 @@ impl App {
     }
     unsafe fn apply_saved_settings(&mut self) {
         unsafe {
+            self.classic_clock_disabled_runtime = false;
+            if diagnostics::classic_taskbar(self.build) {
+                self.desktop_clocks.reset_retry(false);
+            }
             self.clear_weather_feedback();
             if self.location.active.is_none()
                 && self
@@ -1686,6 +1695,9 @@ impl App {
     }
 
     fn clock_enabled(&self) -> bool {
+        if diagnostics::classic_taskbar(self.build) {
+            return self.saved.tray.clock_enabled && !self.classic_clock_disabled_runtime;
+        }
         self.taskbar
             .as_ref()
             .map(|service| service.snapshot())
@@ -1704,22 +1716,33 @@ impl App {
         }
         // Runtime disable still applies if persisting the preference failed.
         let classic = diagnostics::classic_taskbar(self.build);
+        let clock_active = self.clock_enabled();
         let enabled = if classic {
-            self.saved.tray.clock_enabled || self.saved.tray.enabled && self.saved.tray.show_icons
+            clock_active || (self.saved.tray.enabled && self.saved.tray.show_icons)
         } else {
             snapshot.is_some_and(|state| state.clock_enabled && state.status == Status::Unsupported)
         };
         if !enabled {
             self.desktop_clocks.clear();
+            CLASSIC_HEARTBEAT.with(|slot| *slot.borrow_mut() = None);
             self.desktop_clock_error = None;
             return;
         }
         let now = Local::now();
         let frame = clock::frame_with_weather(&self.saved.clock, self.clock_weather(), now);
+        let effective;
+        let config_ref = if classic && self.classic_clock_disabled_runtime {
+            let mut copy = self.saved.clone();
+            copy.tray.clock_enabled = false;
+            effective = copy;
+            &effective
+        } else {
+            &self.saved
+        };
         self.desktop_clock_error = unsafe {
             self.desktop_clocks.sync(
                 self.hwnd,
-                &self.saved,
+                config_ref,
                 &self.monitor_snapshot,
                 &frame,
                 now,
@@ -1731,6 +1754,10 @@ impl App {
             )
         }
         .err();
+        if classic {
+            let handle = self.desktop_clocks.heartbeat_handle();
+            CLASSIC_HEARTBEAT.with(|slot| *slot.borrow_mut() = handle);
+        }
     }
 
     fn desktop_clock_message(&self) -> &'static str {
@@ -2218,9 +2245,17 @@ impl App {
         }
     }
     unsafe fn show_panel_at(&mut self, anchor: popup::Rect, origin: PanelOrigin) {
+        unsafe { self.show_panel_at_edge(anchor, origin, None) }
+    }
+    unsafe fn show_panel_at_edge(
+        &mut self,
+        anchor: popup::Rect,
+        origin: PanelOrigin,
+        edge: Option<popup::Edge>,
+    ) {
         unsafe {
             let started = Instant::now();
-            let Some(hwnd) = self.prepare_panel_at(anchor, origin) else {
+            let Some(hwnd) = self.prepare_panel_at_edge(anchor, origin, edge) else {
                 return;
             };
             if IsWindowVisible(hwnd) != 0 {
@@ -2249,6 +2284,14 @@ impl App {
         anchor: popup::Rect,
         origin: PanelOrigin,
     ) -> Option<HWND> {
+        unsafe { self.prepare_panel_at_edge(anchor, origin, None) }
+    }
+    unsafe fn prepare_panel_at_edge(
+        &mut self,
+        anchor: popup::Rect,
+        origin: PanelOrigin,
+        edge: Option<popup::Edge>,
+    ) -> Option<HWND> {
         unsafe {
             if anchor.validate().is_err() {
                 return None;
@@ -2272,13 +2315,14 @@ impl App {
                 bottom: info.rcWork.bottom,
             };
             let place = |dpi, size: (i32, i32)| {
-                popup::place_sized_aligned(
+                popup::place_sized_with_edge(
                     anchor,
                     work,
                     dpi,
                     size.0 + 2,
                     size.1 + 2,
                     matches!(origin, PanelOrigin::TaskbarClock),
+                    edge,
                 )
             };
             if let Some(&panel) = self.panel_cache.iter().find(|&&p| {
@@ -2658,6 +2702,10 @@ impl App {
                 }
                 212 => {
                     self.draft.tray.clock_enabled = true;
+                    self.classic_clock_disabled_runtime = false;
+                    if diagnostics::classic_taskbar(self.build) {
+                        self.desktop_clocks.reset_retry(true);
+                    }
                     match self.save() {
                         Ok(()) => {
                             if let Some(service) = &self.taskbar {
@@ -2671,8 +2719,10 @@ impl App {
                 }
                 213 => {
                     // Disable first, even when another unsaved field is invalid.
-                    if diagnostics::classic_taskbar(self.build) {
-                        self.saved.tray.clock_enabled = false;
+                    // Never mutate `self.saved` before persisting succeeds.
+                    let classic = diagnostics::classic_taskbar(self.build);
+                    if classic {
+                        self.classic_clock_disabled_runtime = true;
                         self.draft.tray.clock_enabled = false;
                         self.sync_desktop_clocks();
                     }
@@ -2684,27 +2734,35 @@ impl App {
                         .map(|s| s.configure(saved.clone(), taskbar_now()))
                         .transpose();
                     PostMessageW(self.hwnd, WM_TASKBAR_CONFIGURED, 0, 0);
-                    match config::save(&config::data_dir().join("config.json"), &saved) {
-                        Ok(()) => {
-                            self.saved = saved;
-                            self.draft.tray.clock_enabled = false;
-                            self.set_status(match restored {
-                                Ok(_)
-                                    if diagnostics::classic_taskbar(self.build)
-                                        && !(self.saved.tray.enabled
-                                            && self.saved.tray.show_icons) =>
-                                {
-                                    tr("已恢复系统时钟").into()
+                    let feedback =
+                        match config::save(&config::data_dir().join("config.json"), &saved) {
+                            Ok(()) => {
+                                self.saved = saved;
+                                self.draft.tray.clock_enabled = false;
+                                self.classic_clock_disabled_runtime = false;
+                                match restored {
+                                    Ok(_)
+                                        if classic
+                                            && !(self.saved.tray.enabled
+                                                && self.saved.tray.show_icons) =>
+                                    {
+                                        tr("已恢复系统时钟").into()
+                                    }
+                                    Ok(_) => {
+                                        tr("已停用自定义时钟；图标复制按已保存设置运行").into()
+                                    }
+                                    Err(error) => {
+                                        format!("{}{error}", tr("已保存停用；当前恢复待确认："))
+                                    }
                                 }
-                                Ok(_) => "已停用自定义时钟；图标复制按已保存设置运行".into(),
-                                Err(error) => format!("已保存停用；当前恢复待确认：{error}"),
-                            });
-                        }
-                        Err(error) => {
-                            self.set_status(format!("本次运行已请求停用；停用偏好未保存：{error}"))
-                        }
-                    }
+                            }
+                            Err(error) => {
+                                format!("{}{error}", tr("本次运行已请求停用；停用偏好未保存："))
+                            }
+                        };
                     self.update_views();
+                    self.taskbar_status = Some(feedback.clone());
+                    self.set_status(feedback);
                     self.schedule_tick();
                 }
                 805 => {
@@ -3059,6 +3117,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             if let Some(preview) = preview {
                 let _ = preview.heartbeat();
             }
+            let classic = CLASSIC_HEARTBEAT.with(|p| p.borrow().clone());
+            if let Some(classic) = classic {
+                let _ = classic.keep_alive();
+            }
         }
         if matches!(msg, taskbar_clock::WM_ACTIVATED | WM_CLOCK_ACTIVATED) {
             SetTimer(hwnd, 3, 16, None);
@@ -3174,14 +3236,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     }
                     Some(0)
                 }
+                desktop_clock::PREPARED => {
+                    app.update_taskbar_views();
+                    Some(0)
+                }
                 desktop_clock::ACTIVATE => {
-                    if let Some(anchor) = app.desktop_clocks.anchor(w as HWND) {
+                    if let Some((anchor, edge)) = app.desktop_clocks.anchor_with_edge(w as HWND) {
                         let origin = if diagnostics::classic_taskbar(app.build) {
                             PanelOrigin::TaskbarClock
                         } else {
                             PanelOrigin::Other
                         };
-                        app.show_panel_at(anchor, origin);
+                        app.show_panel_at_edge(anchor, origin, edge);
                     }
                     Some(0)
                 }
@@ -3330,14 +3396,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED | WM_TIMER
                     if msg != WM_TIMER || w == CLASSIC_THEME_TIMER =>
                 {
+                    design::invalidate_theme();
                     if msg == WM_TIMER {
                         KillTimer(hwnd, CLASSIC_THEME_TIMER);
                         app.sync_desktop_clocks();
+                        app.desktop_clocks.force_repaint();
                     }
                     if msg == WM_SETTINGCHANGE && w as u32 == SPI_SETWORKAREA {
                         SetTimer(hwnd, 2, 500, None);
                     }
-                    design::invalidate_theme();
                     let fields = app.input_snapshot();
                     let _ = app.collect_page();
                     // A broadcast between clock press and release must not
@@ -3485,10 +3552,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         if quit {
             TASKBAR.with(|p| p.borrow_mut().take());
             PREVIEW.with(|p| p.borrow_mut().take());
+            CLASSIC_HEARTBEAT.with(|p| p.borrow_mut().take());
             STATE.with(|s| {
                 if let Some(app) = s.borrow_mut().as_mut() {
                     app.preview.take();
                     app.taskbar.take();
+                    app.desktop_clocks.clear();
                 }
             });
             DestroyWindow(hwnd);

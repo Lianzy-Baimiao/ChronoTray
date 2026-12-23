@@ -3,6 +3,13 @@ pub use litetray_adapter_protocol::activation::Rect;
 pub const WIDTH: i32 = 720;
 pub const HEIGHT: i32 = 640;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
     pub rect: Rect,
     pub scale_percent: u32,
@@ -32,6 +39,25 @@ pub fn place_sized_aligned(
     logical_height: i32,
     align_work_right: bool,
 ) -> Result<Placement, String> {
+    place_sized_with_edge(
+        anchor,
+        work,
+        dpi,
+        logical_width,
+        logical_height,
+        align_work_right,
+        None,
+    )
+}
+pub fn place_sized_with_edge(
+    anchor: Rect,
+    work: Rect,
+    dpi: u32,
+    logical_width: i32,
+    logical_height: i32,
+    align_work_right: bool,
+    edge: Option<Edge>,
+) -> Result<Placement, String> {
     anchor.validate()?;
     work.validate()?;
     if !(48..=768).contains(&dpi)
@@ -57,28 +83,61 @@ pub fn place_sized_aligned(
     let right = i64::from(work.right) - margin;
     let top = i64::from(work.top) + margin;
     let bottom = i64::from(work.bottom) - margin;
-    let horizontal = anchor.bottom <= work.top || anchor.top >= work.bottom;
-    let vertical = anchor.right <= work.left || anchor.left >= work.right;
-    // Auto-hide can place the horizontal clock inside the work area.
-    let x = if align_work_right && (horizontal || !vertical) {
-        right - width
-    } else if !horizontal && vertical {
-        if anchor.right <= work.left {
-            i64::from(anchor.right) + margin
-        } else {
-            i64::from(anchor.left) - margin - width
+    let (x, y) = match edge {
+        Some(Edge::Left) => (
+            i64::from(anchor.right) + margin,
+            i64::from(anchor.bottom) - height,
+        ),
+        Some(Edge::Right) => (
+            i64::from(anchor.left) - margin - width,
+            i64::from(anchor.bottom) - height,
+        ),
+        Some(Edge::Top) => (
+            if align_work_right {
+                right - width
+            } else {
+                i64::from(anchor.right) - width
+            },
+            i64::from(anchor.bottom) + margin,
+        ),
+        Some(Edge::Bottom) => (
+            if align_work_right {
+                right - width
+            } else {
+                i64::from(anchor.right) - width
+            },
+            if i64::from(anchor.top) - margin - height >= top {
+                i64::from(anchor.top) - margin - height
+            } else {
+                i64::from(anchor.bottom) + margin
+            },
+        ),
+        None => {
+            let horizontal = anchor.bottom <= work.top || anchor.top >= work.bottom;
+            let vertical = anchor.right <= work.left || anchor.left >= work.right;
+            // Auto-hide can place the horizontal clock inside the work area.
+            let x = if align_work_right && (horizontal || !vertical) {
+                right - width
+            } else if !horizontal && vertical {
+                if anchor.right <= work.left {
+                    i64::from(anchor.right) + margin
+                } else {
+                    i64::from(anchor.left) - margin - width
+                }
+            } else {
+                i64::from(anchor.right) - width
+            };
+            let y = if anchor.bottom <= work.top {
+                i64::from(anchor.bottom) + margin
+            } else if !horizontal && vertical {
+                i64::from(anchor.bottom) - height
+            } else if i64::from(anchor.top) - margin - height >= top {
+                i64::from(anchor.top) - margin - height
+            } else {
+                i64::from(anchor.bottom) + margin
+            };
+            (x, y)
         }
-    } else {
-        i64::from(anchor.right) - width
-    };
-    let y = if anchor.bottom <= work.top {
-        i64::from(anchor.bottom) + margin
-    } else if !horizontal && vertical {
-        i64::from(anchor.bottom) - height
-    } else if i64::from(anchor.top) - margin - height >= top {
-        i64::from(anchor.top) - margin - height
-    } else {
-        i64::from(anchor.bottom) + margin
     };
     let x = x.clamp(left, (right - width).max(left));
     let y = y.clamp(top, (bottom - height).max(top));
@@ -267,5 +326,54 @@ mod tests {
                 assert_eq!(p.right - p.left, 208 * dpi as i32 / 96);
             }
         }
+    }
+    #[test]
+    fn auto_hide_vertical_taskbar_edges_place_beside_clock() {
+        let work = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        // Auto-hide left taskbar sits inside the work area; panel must open to its right.
+        let left_anchor = Rect {
+            left: 0,
+            top: 980,
+            right: 64,
+            bottom: 1080,
+        };
+        let left_panel = place_sized_with_edge(
+            left_anchor,
+            work,
+            96,
+            WIDTH + 2,
+            HEIGHT + 2,
+            true,
+            Some(Edge::Left),
+        )
+        .unwrap()
+        .rect;
+        assert!(left_panel.left >= left_anchor.right);
+        assert!(left_panel.right < work.right - 200);
+
+        // Auto-hide right taskbar sits inside the work area; panel must open to its left.
+        let right_anchor = Rect {
+            left: 1856,
+            top: 980,
+            right: 1920,
+            bottom: 1080,
+        };
+        let right_panel = place_sized_with_edge(
+            right_anchor,
+            work,
+            96,
+            WIDTH + 2,
+            HEIGHT + 2,
+            true,
+            Some(Edge::Right),
+        )
+        .unwrap()
+        .rect;
+        assert!(right_panel.right <= right_anchor.left);
     }
 }
