@@ -152,8 +152,9 @@ pub(super) fn collect_current() -> Result<Snapshot, String> {
     let root = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
         .ok_or("SystemRoot 不可用")?;
-    let report = inventory::collect(&root, Some(os.build))?;
-    let supported_profiles = if diagnostics::classic_taskbar(os.build) {
+    let classic = diagnostics::active_classic_taskbar(os.build);
+    let report = inventory::collect_with_classic(&root, Some(os.build), classic)?;
+    let supported_profiles = if classic {
         Vec::new()
     } else {
         inventory::support_catalog()?
@@ -907,13 +908,19 @@ fn catalog_text(snapshot: Option<&Snapshot>) -> String {
         .join("\r\n\r\n")
 }
 fn details_text(snapshot: &Snapshot) -> String {
-    if diagnostics::classic_taskbar(snapshot.os.build) {
+    if snapshot.report.scope == "classic_taskbar" {
+        let summary = snapshot
+            .report
+            .profile_selection_reason
+            .as_deref()
+            .map(tr)
+            .unwrap_or_else(|| tr("Windows 10 支持经典任务栏时钟和副屏托盘复制。"));
         return format!(
             "{}\r\n{} {}\r\n{}",
             snapshot.os.label(),
             tr("检测时间："),
             snapshot.checked_at.to_rfc3339(),
-            tr("Windows 10 支持经典任务栏时钟和副屏托盘复制。")
+            summary
         );
     }
     let recognized = snapshot
@@ -1209,7 +1216,7 @@ impl App {
         {
             return;
         }
-        let overview = if diagnostics::classic_taskbar(self.build) {
+        let overview = if self.classic_mode {
             State::classic_overview(
                 &self.desktop_clocks,
                 &self.saved,
@@ -1225,7 +1232,13 @@ impl App {
                 !self.desktop_clocks.is_empty() && self.desktop_clock_error.is_none(),
             )
         };
-        let reason = session.and_then(|s| s.reason);
+        let reason = if self.classic_mode {
+            self.desktop_clock_error
+                .clone()
+                .or_else(|| self.desktop_clocks.reservation_error().map(str::to_owned))
+        } else {
+            session.and_then(|s| s.reason)
+        };
         let changed = state.rendered.replace(Some(overview)) != Some(overview);
         unsafe {
             if changed {
@@ -1398,7 +1411,10 @@ mod tests {
     #[test]
     fn classic_support_is_separate_from_connection_and_tray_mirroring() {
         let mut clocks = desktop_clock::DesktopClocks::new(true, 19045);
-        let config = Config::default();
+        let default_config = Config::default();
+        assert!(default_config.tray.enabled && default_config.tray.show_icons);
+        let mut config = default_config;
+        config.tray.enabled = false;
         let off = State::classic_overview(&clocks, &config, false, false, false);
         assert_eq!(off.rows[0].activity, Activity::Off);
         assert_eq!(off.primary, CLOCK_SETTINGS);

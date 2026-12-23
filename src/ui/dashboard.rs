@@ -843,13 +843,9 @@ fn button_specs(v: &View) -> Vec<ButtonSpec> {
     for (i, date) in v.days.iter().enumerate() {
         let mut button = spec(
             format!(
-                "{}{}{}{}",
+                "{}，{}{}{}",
                 date.format(tr("%Y年%m月%d日")),
-                if *date == Local::now().date_naive() {
-                    "，今天"
-                } else {
-                    ""
-                },
+                calendar::relative_days_label(*date, v.today),
                 v.holiday_days
                     .get(i)
                     .and_then(|d| d.as_ref())
@@ -908,7 +904,7 @@ unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
     unsafe {
         v.detail_tips = None;
         let geo = v.geometry();
-        if !geo.has(History) && !geo.has(Almanac) && !geo.has(Weather) {
+        if !geo.has(Lunar) && !geo.has(History) && !geo.has(Almanac) && !geo.has(Weather) {
             return;
         }
         let dc = GetDC(hwnd);
@@ -928,6 +924,23 @@ unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
                 tooltip.add_region(hwnd, rect(s(x), s(y), s(width), s(28)), title);
             }
         };
+        let lunar_band = lunar_band_layout(v, geo);
+        if let Some(band) = lunar_band.as_ref() {
+            add(
+                &band.heading,
+                band.heading_rect.left,
+                band.heading_rect.top,
+                band.heading_rect.right - band.heading_rect.left,
+            );
+            if band.details_rect.right > band.details_rect.left {
+                add(
+                    &band.details,
+                    band.details_rect.left,
+                    band.details_rect.top,
+                    band.details_rect.right - band.details_rect.left,
+                );
+            }
+        }
         if let Some(area) = geo.cell(History)
             && let Some(events) = v.history.borrow().entries(v.calendar.selected)
         {
@@ -948,6 +961,12 @@ unsafe fn update_detail_tips(hwnd: HWND, v: &mut View) {
         }
         SelectObject(dc, old);
         ReleaseDC(hwnd, dc);
+        if let Some(band) = lunar_band
+            && let Some(detail) = calendar::relative_days_tooltip(v.calendar.selected, v.today)
+        {
+            let tooltip = tips.get_or_insert_with(|| icons::Tips::new(hwnd));
+            tooltip.add_region(hwnd, scaled_bounds(v.factor, band.badge_rect), &detail);
+        }
         if geo.has(Weather)
             && v.enabled
             && let Some(w) = v.weather.as_ref().and_then(|r| r.weather.as_ref())
@@ -1198,7 +1217,14 @@ unsafe fn layout(hwnd: HWND) {
                 dirty.push(child);
             }
         }
-        if resized || selection_changed || !v.editor.is_null() {
+        let holiday_status_changed =
+            old_holiday_status != v.holiday_status || old_holidays != v.holiday_days;
+        if resized
+            || selection_changed
+            || today_changed
+            || holiday_status_changed
+            || !v.editor.is_null()
+        {
             update_detail_tips(hwnd, v);
         }
         v.displayed = Some(v.calendar);
@@ -1207,8 +1233,6 @@ unsafe fn layout(hwnd: HWND) {
         }
         let editor = v.editor;
         let dark = v.dark;
-        let holiday_status_changed =
-            old_holiday_status != v.holiday_status || old_holidays != v.holiday_days;
         let month = v.calendar.month;
         if resized {
             for font in old_fonts {
@@ -1242,11 +1266,20 @@ unsafe fn layout(hwnd: HWND) {
         if resized {
             InvalidateRect(hwnd, null(), 0);
         } else {
-            if month_changed {
+            if month_changed || (!geo.has(Lunar) && (selection_changed || today_changed)) {
                 let area = geo.area(Calendar);
-                invalidate_part(hwnd, factor, rect(area.left + 20, area.top + 12, 210, 32));
+                invalidate_part(
+                    hwnd,
+                    factor,
+                    rect(
+                        area.left + 20,
+                        area.top + 12,
+                        geo.calendar_width() - 116,
+                        32,
+                    ),
+                );
             }
-            if selection_changed || holiday_status_changed {
+            if selection_changed || today_changed || holiday_status_changed {
                 invalidate_part(hwnd, factor, geo.area(Lunar));
             }
             if selection_changed {
@@ -1646,6 +1679,74 @@ fn selected_date_summary(v: &View) -> String {
     ));
     result
 }
+struct LunarBand {
+    area: RECT,
+    heading: String,
+    details: String,
+    relative: String,
+    heading_rect: RECT,
+    details_rect: RECT,
+    badge_rect: RECT,
+}
+
+fn lunar_band_layout(v: &View, geo: panel_layout::Layout) -> Option<LunarBand> {
+    let mut area = geo.cell(Lunar)?;
+    if v.editing && geo.width > 528 && geo.editor_bounds().bottom <= geo.height {
+        let card = geo.editor_bounds();
+        if card.left == 20 {
+            area.left = card.right + 8;
+        } else {
+            area.right = card.left - 8;
+        }
+    }
+    let mut heading = selected_date_summary(v);
+    if let Some(holiday) = v
+        .days
+        .iter()
+        .position(|d| *d == v.calendar.selected)
+        .and_then(|i| v.holiday_days.get(i))
+        .and_then(Option::as_ref)
+        && !heading.contains(&holiday.name)
+    {
+        heading.push_str(" · ");
+        heading.push_str(&holiday.name);
+    }
+    let details = chronotray::almanac::for_date(v.calendar.selected)
+        .map(|day| day.summary)
+        .unwrap_or_else(|| tr("该日期暂无农历数据").into());
+    let relative = calendar::relative_days_label(v.calendar.selected, v.today);
+    let width = (area.right - area.left).max(0);
+    let factor = v.factor.max(0.01);
+    let badge_px = unsafe { typography::line_width(&relative, v.fonts[1]) }
+        .unwrap_or((64.0 * factor).round() as i32);
+    let badge_w = ((badge_px as f64 / factor).ceil() as i32 + 16).clamp(44, (width - 140).max(44));
+    let badge_x = area.right - 22 - badge_w;
+    let badge_rect = rect(badge_x, area.top + 11, badge_w, 26);
+
+    let content_left = area.left + 24;
+    let content_right = (badge_x - 10).max(content_left);
+    let avail = (content_right - content_left).max(0);
+    let heading_px = unsafe { typography::line_width(&heading, v.fonts[0]) }
+        .unwrap_or((100.0 * factor).round() as i32);
+    let heading_w = ((heading_px as f64 / factor).ceil() as i32 + 12)
+        .min((avail - 120).max(avail / 2))
+        .clamp(0, avail);
+    let heading_rect = rect(content_left, area.top + 10, heading_w, 28);
+    let details_x = content_left + heading_w + 12;
+    let details_w = (content_right - details_x).max(0);
+    let details_rect = rect(details_x, area.top + 10, details_w, 28);
+
+    Some(LunarBand {
+        area,
+        heading,
+        details,
+        relative,
+        heading_rect,
+        details_rect,
+        badge_rect,
+    })
+}
+
 fn observance_suffix(term: Option<&str>, festivals: &[&str], separator: &str) -> String {
     let mut result = String::new();
     for name in term.into_iter().chain(festivals.iter().copied()) {
@@ -2097,7 +2198,11 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
         };
         fill(dc, r(20, 72, geo.width - 40, 1), separator);
         if let Some(area) = geo.cell(Calendar) {
-            let month = v.calendar.month.format(tr("%Y年 %-m月")).to_string();
+            let mut month = v.calendar.month.format(tr("%Y年 %-m月")).to_string();
+            if !geo.has(Lunar) && v.calendar.selected != v.today {
+                month.push_str(" · ");
+                month.push_str(&calendar::relative_days_label(v.calendar.selected, v.today));
+            }
             tx(
                 &if code { format!("// {month}") } else { month },
                 area.left + 20,
@@ -2137,34 +2242,9 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 fill(dc, r(20, area.top, geo.width - 40, 1), t.border);
             }
         }
-        if let Some(mut area) = geo.cell(Lunar) {
-            if v.editing && geo.width > 528 && geo.editor_bounds().bottom <= geo.height {
-                let card = geo.editor_bounds();
-                if card.left == 20 {
-                    area.left = card.right + 8;
-                } else {
-                    area.right = card.left - 8;
-                }
-            }
-            let mut heading = selected_date_summary(v);
-            if let Some(holiday) = v
-                .days
-                .iter()
-                .position(|d| *d == v.calendar.selected)
-                .and_then(|i| v.holiday_days.get(i))
-                .and_then(Option::as_ref)
-                && !heading.contains(&holiday.name)
-            {
-                heading.push_str(" · ");
-                heading.push_str(&holiday.name);
-            }
-            let details = chronotray::almanac::for_date(v.calendar.selected)
-                .map(|day| day.summary)
-                .unwrap_or_else(|| tr("该日期暂无农历数据").into());
-            let heading_width = typography::line_width(&heading, v.fonts[0]).unwrap_or(s(100));
+        if let Some(lunar_band) = lunar_band_layout(v, geo) {
+            let area = lunar_band.area;
             let width = area.right - area.left;
-            let offset = ((heading_width as f64 / v.factor).ceil() as i32 + 24)
-                .min((width - 294).max(width / 2));
             let band = if t.high_contrast {
                 t.surface
             } else {
@@ -2178,22 +2258,48 @@ unsafe fn render(dc: HDC, client: RECT, v: &View) {
                 s(14),
             );
             tx(
-                &heading,
-                area.left + 24,
-                area.top + 10,
-                offset - 12,
-                28,
+                &lunar_band.heading,
+                lunar_band.heading_rect.left,
+                lunar_band.heading_rect.top,
+                lunar_band.heading_rect.right - lunar_band.heading_rect.left,
+                lunar_band.heading_rect.bottom - lunar_band.heading_rect.top,
                 0,
                 t.accent,
             );
-            tx(
-                &details,
-                area.left + 24 + offset,
-                area.top + 10,
-                width - 48 - offset,
-                28,
-                0,
-                if code { t.secondary() } else { t.text },
+            let details_w = lunar_band.details_rect.right - lunar_band.details_rect.left;
+            if details_w > 24 {
+                tx(
+                    &lunar_band.details,
+                    lunar_band.details_rect.left,
+                    lunar_band.details_rect.top,
+                    details_w,
+                    lunar_band.details_rect.bottom - lunar_band.details_rect.top,
+                    0,
+                    if code { t.secondary() } else { t.text },
+                );
+            }
+            let badge_tone = if v.calendar.selected > v.today {
+                t.accent
+            } else if v.calendar.selected < v.today {
+                t.warm()
+            } else {
+                t.secondary()
+            };
+            let (badge_fill, badge_border, badge_text) = if t.high_contrast {
+                (t.surface, t.border, t.text)
+            } else {
+                let fill = design::blend(band, badge_tone, if v.dark { 22 } else { 14 });
+                (fill, fill, badge_tone)
+            };
+            let badge_bounds = scaled_bounds(v.factor, lunar_band.badge_rect);
+            rounded(dc, badge_bounds, badge_fill, badge_border, s(9));
+            text(
+                dc,
+                &lunar_band.relative,
+                badge_bounds,
+                v.fonts[1],
+                badge_text,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
         if let Some(area) = geo.cell(Almanac) {

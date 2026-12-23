@@ -2327,6 +2327,8 @@ fn compatibility_results_update_controls_without_rebuilding_or_switching_pages()
             96,
             &std::env::temp_dir().join("litetray-compatibility-ui-unused.json"),
         );
+        app.saved.tray.enabled = false;
+        app.draft.tray.enabled = false;
         let saved = serde_json::to_value(&app.saved).unwrap();
         let draft = serde_json::to_value(&app.draft).unwrap();
         app.compatibility.snapshot = None;
@@ -5008,6 +5010,7 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             preview: None,
             desktop_clocks: Default::default(),
             desktop_clock_error: None,
+            classic_mode: false,
             classic_clock_disabled_runtime: false,
             taskbar: None,
             pending_activation: VecDeque::new(),

@@ -634,9 +634,23 @@ fn inventory(system_root: &Path, os_build: Option<u32>) -> Result<Inventory, Str
     ))
 }
 pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, String> {
-    // Classic taskbars have no Windows 11 profile. Do not diagnose absent
-    // XAML modules as missing system components on Windows 10.
-    if os_build.is_some_and(classic_taskbar) {
+    collect_with_classic(system_root, os_build, os_build.is_some_and(classic_taskbar))
+}
+
+pub fn collect_with_classic(
+    system_root: &Path,
+    os_build: Option<u32>,
+    classic: bool,
+) -> Result<Report, String> {
+    // Classic taskbars (native Windows 10 or Windows 11 with a classic taskbar shell
+    // such as ExplorerPatcher) have no Windows 11 XAML profile. Do not diagnose absent
+    // XAML modules as missing system components.
+    if classic {
+        let reason = if os_build.is_some_and(classic_taskbar) {
+            "Windows 10 支持经典任务栏时钟和副屏托盘复制。"
+        } else {
+            "检测到经典任务栏（如 ExplorerPatcher），支持经典任务栏时钟和副屏托盘复制。"
+        };
         return Ok(Report {
             schema: 2,
             scope: "classic_taskbar",
@@ -648,7 +662,7 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
             runtime_topology_checked: false,
             all_profile_images_matched: false,
             profile_id: None,
-            profile_selection_reason: Some("Windows 10 支持经典任务栏时钟和副屏托盘复制。".into()),
+            profile_selection_reason: Some(reason.into()),
             implementation: None,
             features: Vec::new(),
             modules: Vec::new(),
@@ -656,7 +670,8 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
         });
     }
     if os_build.is_some_and(unsupported_legacy_windows) {
-        let reason = "当前 Windows 10/Server 版本暂不支持任务栏时钟接管（支持 Windows 10 21H2/22H2 或受支持的 Windows 11）。";
+        let reason =
+            "当前旧版 Windows 暂不支持任务栏时钟接管（支持 Windows 10 及受支持的 Windows 11）。";
         return Ok(Report {
             schema: 2,
             scope: "unsupported_legacy_windows",
@@ -707,10 +722,10 @@ pub fn collect(system_root: &Path, os_build: Option<u32>) -> Result<Report, Stri
     Ok(report)
 }
 pub fn classic_taskbar(build: u32) -> bool {
-    (19044..=19045).contains(&build)
+    (10240..22000).contains(&build)
 }
 pub fn unsupported_legacy_windows(build: u32) -> bool {
-    build > 0 && build < 22000 && !classic_taskbar(build)
+    build > 0 && build < 10240
 }
 
 pub fn preflight(system_root: &Path, clocks: bool, tray: bool) -> Result<HostLayout, String> {
@@ -751,7 +766,7 @@ fn negotiate_with_build(
     }
     if os_build.is_some_and(unsupported_legacy_windows) {
         return Err(PreparationFailure::unsupported(
-            "当前 Windows 10/Server 版本暂不支持原生任务栏接管。".into(),
+            "当前旧版 Windows 暂不支持原生任务栏接管。".into(),
         ));
     }
     let inventory = inventory(system_root, os_build)?;
@@ -783,10 +798,11 @@ mod tests {
     use super::*;
     #[test]
     fn classic_taskbars_skip_the_windows_11_module_inventory() {
-        for build in [0, 17763, 19043, 20348, 22000, 26100] {
+        for build in [0, 7601, 9600, 22000, 26100] {
             assert!(!classic_taskbar(build));
         }
-        for build in [19044, 19045] {
+        for build in [10240, 14393, 17763, 19041, 19044, 19045, 20348] {
+            assert!(classic_taskbar(build));
             let report = collect(Path::new("unused"), Some(build)).unwrap();
             assert_eq!(report.scope, "classic_taskbar");
             assert_eq!(report.os_build, Some(build));
@@ -799,7 +815,7 @@ mod tests {
             assert!(report.require(true, true).is_err());
             assert!(report.negotiate(true, true).is_err());
         }
-        for build in [17763, 19043, 20348] {
+        for build in [7601, 9600] {
             assert!(unsupported_legacy_windows(build));
             let report = collect(Path::new("unused"), Some(build)).unwrap();
             assert_eq!(report.scope, "unsupported_legacy_windows");
@@ -810,6 +826,13 @@ mod tests {
                 .unwrap();
             assert!(failure.is_unsupported());
         }
+        // Windows 11 with a live classic taskbar (e.g. ExplorerPatcher) uses classic scope
+        // and still fails closed on Win11 XAML require/negotiate.
+        let ep = collect_with_classic(Path::new("unused"), Some(26300), true).unwrap();
+        assert_eq!(ep.scope, "classic_taskbar");
+        assert_eq!(ep.os_build, Some(26300));
+        assert!(ep.require(true, true).is_err());
+        assert!(ep.negotiate(true, true).is_err());
     }
 
     fn modules() -> Vec<ModuleReport> {

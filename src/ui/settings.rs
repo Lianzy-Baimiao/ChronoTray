@@ -1177,7 +1177,7 @@ impl App {
                 0,
                 wide(tr("自动宽度")).as_ptr() as isize,
             );
-            if !diagnostics::classic_taskbar(self.build) {
+            if !self.classic_mode {
                 self.button("预览原生时钟", 209, x, 610, 186);
             }
             self.button("恢复系统时钟", 213, x + w - 392, 610, 188);
@@ -1538,7 +1538,7 @@ impl App {
             self.divider(x, 452, w);
             self.section("悬停提示", x, 472, 160);
             self.caption(
-                if diagnostics::classic_taskbar(self.build) {
+                if self.classic_mode {
                     "留空显示时钟内容，支持变量和换行"
                 } else {
                     "留空隐藏，支持变量和换行"
@@ -1559,7 +1559,7 @@ impl App {
                 64,
             );
             SendMessageW(tip, EM_SETLIMITTEXT, 1024, 0);
-            if !diagnostics::classic_taskbar(self.build) {
+            if !self.classic_mode {
                 self.button("预览原生时钟", 209, x, 596, 186);
             }
             self.button("重置样式", 805, x + w - 140, 596, 140);

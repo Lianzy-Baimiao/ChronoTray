@@ -7,12 +7,130 @@ use litetray_adapter_protocol::clock::{Alignment, Frame, Style};
 use std::collections::hash_map::Entry;
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 
 const CLASS: &str = "LiteTray.DesktopClock.1";
 pub(super) const ACTIVATE: u32 = WM_APP + 40;
 pub(super) const PREPARED: u32 = WM_APP + 41;
 const CHECK_FOREGROUND: usize = 1;
 const RESERVATION_RETRY: Duration = Duration::from_secs(10);
+
+thread_local! {
+    static CLASSIC_CLOCKS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+}
+
+struct ZOrderWatcher {
+    explorer_pid: u32,
+    hooks: Vec<HWINEVENTHOOK>,
+}
+
+impl ZOrderWatcher {
+    unsafe fn install(explorer_pid: u32) -> Self {
+        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        let mut hooks = Vec::with_capacity(3);
+        unsafe {
+            for (min, max, pid) in [
+                (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0),
+                (EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, 0),
+                (
+                    EVENT_SYSTEM_CAPTURESTART,
+                    EVENT_SYSTEM_CAPTUREEND,
+                    explorer_pid,
+                ),
+            ] {
+                if min == EVENT_SYSTEM_CAPTURESTART && pid == 0 {
+                    continue;
+                }
+                let hook =
+                    SetWinEventHook(min, max, null_mut(), Some(zorder_event_proc), pid, 0, flags);
+                if !hook.is_null() {
+                    hooks.push(hook);
+                }
+            }
+        }
+        Self {
+            explorer_pid,
+            hooks,
+        }
+    }
+}
+
+impl Drop for ZOrderWatcher {
+    fn drop(&mut self) {
+        for hook in self.hooks.drain(..) {
+            if !hook.is_null() {
+                unsafe {
+                    UnhookWinEvent(hook);
+                }
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn zorder_event_proc(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if event == EVENT_OBJECT_REORDER {
+        if id_child != 0 || !matches!(id_object, OBJID_WINDOW | OBJID_CLIENT) {
+            return;
+        }
+        let desktop = unsafe { GetDesktopWindow() };
+        if !hwnd.is_null() && hwnd != desktop {
+            let is_bar = CLASSIC_CLOCKS
+                .try_with(|list| {
+                    list.try_borrow().ok().is_some_and(|v| {
+                        v.iter().any(|&clock| unsafe {
+                            let ptr = GetWindowLongPtrW(clock, GWLP_USERDATA)
+                                as *const RefCell<ClockState>;
+                            !ptr.is_null()
+                                && (*ptr)
+                                    .try_borrow()
+                                    .ok()
+                                    .is_some_and(|s| s.slot.is_some_and(|slot| slot.owns_bar(hwnd)))
+                        })
+                    })
+                })
+                .unwrap_or(false);
+            if !is_bar {
+                return;
+            }
+        }
+    }
+    let hwnds = CLASSIC_CLOCKS
+        .try_with(|list| list.try_borrow().ok().map(|v| v.clone()))
+        .ok()
+        .flatten();
+    let Some(hwnds) = hwnds else {
+        return;
+    };
+    for clock_hwnd in hwnds {
+        unsafe {
+            if IsWindow(clock_hwnd) == 0 {
+                continue;
+            }
+            let ptr = GetWindowLongPtrW(clock_hwnd, GWLP_USERDATA) as *const RefCell<ClockState>;
+            if ptr.is_null() {
+                continue;
+            }
+            let target = (*ptr).try_borrow().ok().and_then(|state| {
+                state
+                    .frame
+                    .is_some()
+                    .then_some(state.slot.map(|slot| (slot, state.display)))
+                    .flatten()
+            });
+            if let Some((slot, display)) = target {
+                slot.follow(clock_hwnd, display);
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct DesktopClocks {
@@ -32,6 +150,7 @@ pub(super) struct DesktopClocks {
         mpsc::Receiver<Result<classic_clock::PreparedConnect, String>>,
     )>,
     next_reservation_retry: Option<Instant>,
+    zorder_watcher: Option<ZOrderWatcher>,
 }
 
 impl DesktopClocks {
@@ -55,6 +174,10 @@ impl DesktopClocks {
 
     pub(super) fn safety_paused(&self) -> bool {
         self.safety_paused
+    }
+
+    pub(super) fn reservation_error(&self) -> Option<&str> {
+        self.reservation_error.as_deref()
     }
 
     pub(super) fn heartbeat_handle(&self) -> Option<classic_clock::HeartbeatHandle> {
@@ -111,6 +234,7 @@ impl DesktopClocks {
     }
 
     pub(super) fn clear(&mut self) {
+        self.zorder_watcher = None;
         self.reservation.take();
         self.pending_prepare = None;
         self.next_reservation_retry = None;
@@ -119,6 +243,37 @@ impl DesktopClocks {
         self.tray_displays = 0;
         self.tray_vertical_displays = 0;
         self.tray_active = 0;
+    }
+
+    fn sync_zorder_watcher(&mut self) {
+        let hwnds: Vec<HWND> = if self.classic {
+            self.windows.values().map(|w| w.hwnd).collect()
+        } else {
+            Vec::new()
+        };
+        let _ = CLASSIC_CLOCKS.try_with(|list| {
+            if let Ok(mut list) = list.try_borrow_mut() {
+                *list = hwnds.clone();
+            }
+        });
+        if hwnds.is_empty() {
+            self.zorder_watcher = None;
+            return;
+        }
+        let mut explorer_pid = 0;
+        unsafe {
+            let shell = GetShellWindow();
+            if !shell.is_null() {
+                GetWindowThreadProcessId(shell, &mut explorer_pid);
+            }
+        }
+        if self
+            .zorder_watcher
+            .as_ref()
+            .is_none_or(|watcher| watcher.explorer_pid != explorer_pid)
+        {
+            self.zorder_watcher = Some(unsafe { ZOrderWatcher::install(explorer_pid) });
+        }
     }
 
     pub(super) fn anchor_with_edge(
@@ -239,6 +394,7 @@ impl DesktopClocks {
             }
         }
         self.sync_classic_reservation(owner, &classic_entries, frame.style.width > 0, mirror);
+        self.sync_zorder_watcher();
         if mirror && self.width_reserved() {
             self.tray_active = classic_entries
                 .iter()
@@ -386,6 +542,12 @@ struct ClockWindow {
 
 impl Drop for ClockWindow {
     fn drop(&mut self) {
+        let hwnd = self.hwnd;
+        let _ = CLASSIC_CLOCKS.try_with(|list| {
+            if let Ok(mut list) = list.try_borrow_mut() {
+                list.retain(|&item| item != hwnd);
+            }
+        });
         self.state.get_mut().tips.take();
         unsafe {
             DestroyWindow(self.hwnd);
@@ -665,11 +827,39 @@ unsafe fn update_visibility(hwnd: HWND, screen: [i32; 4], foreground: HWND) {
     }
 }
 
+unsafe fn is_desktop_class(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut name = [0u16; 32];
+    let len = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) } as usize;
+    ["Progman", "WorkerW", "SHELLDLL_DefView"]
+        .iter()
+        .any(|class| name[..len].iter().copied().eq(class.encode_utf16()))
+}
+
+unsafe fn is_desktop_window(hwnd: HWND) -> bool {
+    unsafe {
+        if hwnd.is_null() {
+            return false;
+        }
+        let shell = GetShellWindow();
+        let desktop = GetDesktopWindow();
+        let root = GetAncestor(hwnd, GA_ROOT);
+        let root_owner = GetAncestor(hwnd, GA_ROOTOWNER);
+        hwnd == shell
+            || hwnd == desktop
+            || (!shell.is_null() && (root == shell || root_owner == shell))
+            || is_desktop_class(hwnd)
+            || is_desktop_class(root)
+            || is_desktop_class(root_owner)
+    }
+}
+
 unsafe fn fullscreen_covers(foreground: HWND, [left, top, right, bottom]: [i32; 4]) -> bool {
     unsafe {
         if foreground.is_null()
-            || foreground == GetShellWindow()
-            || foreground == GetDesktopWindow()
+            || is_desktop_window(foreground)
             || IsIconic(foreground) != 0
             || IsWindowVisible(foreground) == 0
         {
@@ -680,14 +870,6 @@ unsafe fn fullscreen_covers(foreground: HWND, [left, top, right, bottom]: [i32; 
         // its caption; a borderless full-screen window covers the whole screen.
         let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
         if IsZoomed(foreground) != 0 && style & WS_CAPTION == WS_CAPTION {
-            return false;
-        }
-        let mut name = [0u16; 32];
-        let len = GetClassNameW(foreground, name.as_mut_ptr(), name.len() as i32) as usize;
-        if ["Progman", "WorkerW"]
-            .iter()
-            .any(|class| name[..len].iter().copied().eq(class.encode_utf16()))
-        {
             return false;
         }
         let mut client = RECT::default();

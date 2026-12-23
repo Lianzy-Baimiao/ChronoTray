@@ -28,21 +28,81 @@ pub struct Diagnostics {
 fn rectangle(r: RECT) -> [i32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
+pub fn has_live_classic_taskbar() -> bool {
+    unsafe {
+        let tray = FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
+        if tray.is_null() {
+            return false;
+        }
+        // Native Windows 11 taskbars host their clock inside a XAML bridge/island.
+        if !FindWindowExW(
+            tray,
+            std::ptr::null_mut(),
+            super::wide("Windows.UI.Composition.DesktopWindowContentBridge").as_ptr(),
+            std::ptr::null(),
+        )
+        .is_null()
+            || !FindWindowExW(
+                tray,
+                std::ptr::null_mut(),
+                super::wide("DesktopWindowXamlSource").as_ptr(),
+                std::ptr::null(),
+            )
+            .is_null()
+        {
+            return false;
+        }
+        let notify = FindWindowExW(
+            tray,
+            std::ptr::null_mut(),
+            super::wide("TrayNotifyWnd").as_ptr(),
+            std::ptr::null(),
+        );
+        if notify.is_null() {
+            return false;
+        }
+        let clock = FindWindowExW(
+            notify,
+            std::ptr::null_mut(),
+            super::wide("TrayClockWClass").as_ptr(),
+            std::ptr::null(),
+        );
+        if clock.is_null() {
+            return false;
+        }
+        let mut tray_pid = 0;
+        let mut clock_pid = 0;
+        GetWindowThreadProcessId(tray, &mut tray_pid) != 0
+            && GetWindowThreadProcessId(clock, &mut clock_pid) != 0
+            && tray_pid == clock_pid
+    }
+}
+
+pub fn active_classic_taskbar(build: u32) -> bool {
+    classic_taskbar(build) || (build >= 22000 && has_live_classic_taskbar())
+}
+
 pub fn collect() -> Diagnostics {
     let build = windows_build();
+    let live_classic = build >= 22000 && has_live_classic_taskbar();
+    let classic = classic_taskbar(build) || live_classic;
     let monitors = super::displays::collect();
     let (taskbars, taskbar_discovery_error) = match discover_taskbars() {
         Ok(taskbars) => (taskbars, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    let adapter_status = if classic_taskbar(build) {
+    let adapter_status = if live_classic {
+        "检测到经典任务栏（如 ExplorerPatcher），支持经典任务栏时钟和副屏托盘复制。"
+    } else if classic {
         "Windows 10 支持经典任务栏时钟和副屏托盘复制。"
     } else {
         "按任务栏宿主、XAML 容器和托盘各自的实现特征选择功能；启用时核验实际模块与控件。磁盘识别不代表交互已验收，各项实测范围见兼容性页签。"
     };
     Diagnostics {
         build,
-        family: if build >= 22000 {
+        family: if live_classic {
+            "Windows 11（检测到经典任务栏）"
+        } else if build >= 22000 {
             "Windows 11（任务栏实现需单独检查）"
         } else if build >= 10240 {
             "Windows 10（任务栏实现需单独检查）"

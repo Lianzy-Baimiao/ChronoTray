@@ -131,7 +131,7 @@ pub struct TrayConfig {
 impl Default for TrayConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             clock_enabled: false,
             scope: MonitorScope::All,
             selected_devices: vec![],

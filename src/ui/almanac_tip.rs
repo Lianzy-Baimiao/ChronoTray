@@ -164,6 +164,22 @@ impl Card {
                 0,
                 t.text,
             );
+            let today = Local::now().date_naive();
+            let relative_color = if t.high_contrast {
+                t.text
+            } else if date > today {
+                t.accent
+            } else if date < today {
+                t.warm()
+            } else {
+                t.secondary()
+            };
+            add(
+                None,
+                calendar::relative_days_detail(date, today),
+                1,
+                relative_color,
+            );
             if let Some(day) = chronotray::almanac::for_date(date) {
                 add(None, day.lunar, 1, t.text);
                 add(None, day.cycles, 1, t.muted);

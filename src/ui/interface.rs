@@ -265,7 +265,7 @@ pub(super) unsafe fn apply_window(hwnd: HWND, build: u32, dark: bool, flyout: bo
         // Decide who owns the caption before anything below recalculates
         // the frame: that calculation reads this property.
         let was_owned = owns_frame(hwnd);
-        let owned = !flyout && build >= 22000 && !theme.high_contrast;
+        let owned = !flyout && build >= 10240 && !theme.high_contrast;
         if owned {
             SetPropW(hwnd, wide(FRAME).as_ptr(), 1usize as HANDLE);
         } else {

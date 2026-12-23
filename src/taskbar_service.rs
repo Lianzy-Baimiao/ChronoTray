@@ -1185,6 +1185,7 @@ mod tests {
         let (service, native, mut config) = fixture();
         service.tick(0, time(0)).unwrap();
         config.tray.clock_enabled = false;
+        config.tray.enabled = false;
         service.configure(config, 10).unwrap();
         complete(&native, Ok(()));
         service.tick(20, time(0)).unwrap();

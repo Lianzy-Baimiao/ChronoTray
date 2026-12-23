@@ -54,8 +54,10 @@ const TASKBAR_RESERVE_PERCENT: i32 = 70;
 
 type CalculateMinimumSizeFn = unsafe extern "system" fn(*const c_void, *mut SIZE, u64) -> *mut SIZE;
 
+const EXPORTED_CALC_MIN_SIZE: &[u8] = b"?CalculateMinimumSize@ClockButton@@QEAA?AUtagSIZE@@U2@@Z\0";
+
 static ORIGINAL_CALC_MIN_SIZE: AtomicUsize = AtomicUsize::new(0);
-static HOOK_READY: OnceLock<Result<(), String>> = OnceLock::new();
+static HOOK_READY: OnceLock<Result<usize, String>> = OnceLock::new();
 
 unsafe extern "system" {
     fn MH_Initialize() -> MH_STATUS;
@@ -500,25 +502,70 @@ fn find_calculate_minimum_size_rva(image: &[u8]) -> Result<u32, String> {
     find_calculate_minimum_size_rva_from(&SliceImage(image))
 }
 
-unsafe fn locate_explorer_calc_min_size() -> Result<usize, String> {
+fn verify_exported_calc_min_size(bytes: &[u8]) -> bool {
+    const BT_WS_VISIBLE: &[u8] = &[0x0f, 0xba, 0xe0, 0x1c];
+    const WS_VISIBLE_IMM: &[u8] = &[0x00, 0x00, 0x00, 0x10];
+    const LOAD_HWND: &[u8] = &[0x48, 0x8b, 0x49, 0x08];
+    const GWL_STYLE_LEA: &[u8] = &[0x8d, 0x50, 0xf0];
+    const GWL_STYLE_MOV: &[u8] = &[0xba, 0xf0, 0xff, 0xff, 0xff];
+
+    bytes.len() >= 0x40
+        && contains_bytes(bytes, LOAD_HWND)
+        && (contains_bytes(bytes, GWL_STYLE_MOV) || contains_bytes(bytes, GWL_STYLE_LEA))
+        && (contains_bytes(bytes, BT_WS_VISIBLE) || contains_bytes(bytes, WS_VISIBLE_IMM))
+}
+
+unsafe fn clock_module_handle(clock: HWND) -> HMODULE {
     unsafe {
-        let base = GetModuleHandleW(null());
+        let mut owner_module: HMODULE = null_mut();
+        let class_proc = GetClassLongPtrW(clock, GCLP_WNDPROC) as *const u16;
+        if !class_proc.is_null()
+            && GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                class_proc,
+                &mut owner_module,
+            ) != 0
+            && !owner_module.is_null()
+        {
+            return owner_module;
+        }
+        let hinst = GetWindowLongPtrW(clock, GWLP_HINSTANCE) as HMODULE;
+        if !hinst.is_null() {
+            return hinst;
+        }
+        GetModuleHandleW(null())
+    }
+}
+
+unsafe fn locate_calc_min_size(base: HMODULE) -> Result<usize, String> {
+    unsafe {
         if base.is_null() {
-            return Err("无法获取 Explorer 主模块基址".into());
+            return Err("无法获取经典任务栏模块基址".into());
+        }
+        // ExplorerPatcher's ep_taskbar.*.dll exports ClockButton::CalculateMinimumSize
+        // directly with standard MSVC x64 C++ member ABI (hidden SIZE* in RDX, HWND at [rcx+8]).
+        if let Some(exported) = GetProcAddress(base, EXPORTED_CALC_MIN_SIZE.as_ptr()) {
+            let addr = exported as usize;
+            let bytes = crate::read_memory(addr, 0x80).ok_or("无法读取经典任务栏导出函数入口")?;
+            if verify_exported_calc_min_size(&bytes) {
+                return Ok(addr);
+            }
+            return Err("经典任务栏导出函数签名与预期不符，已跳过挂接".into());
         }
         let base_addr = base as usize;
-        let header = crate::read_memory(base_addr, 0x1000).ok_or("无法读取 Explorer 主模块头")?;
+        let header = crate::read_memory(base_addr, 0x1000).ok_or("无法读取经典任务栏模块头")?;
         if read_u16(&header, 0) != Some(0x5a4d) {
-            return Err("Explorer 主模块头无效".into());
+            return Err("经典任务栏模块头无效".into());
         }
-        let lfanew = read_u32(&header, 0x3c).ok_or("缺少 Explorer PE 偏移")? as usize;
+        let lfanew = read_u32(&header, 0x3c).ok_or("缺少经典任务栏 PE 偏移")? as usize;
         if lfanew + 0x100 > header.len() {
-            return Err("Explorer PE 头超出首页范围".into());
+            return Err("经典任务栏 PE 头超出首页范围".into());
         }
         let size_of_image =
-            read_u32(&header, lfanew + 24 + 56).ok_or("缺少 Explorer 镜像大小")? as usize;
+            read_u32(&header, lfanew + 24 + 56).ok_or("缺少经典任务栏镜像大小")? as usize;
         if !(0x2000..=MAX_EXPLORER_IMAGE).contains(&size_of_image) {
-            return Err("Explorer 镜像大小异常".into());
+            return Err("经典任务栏镜像大小异常".into());
         }
         let reader = ProcessImage {
             base: base_addr,
@@ -527,36 +574,55 @@ unsafe fn locate_explorer_calc_min_size() -> Result<usize, String> {
         let rva = find_calculate_minimum_size_rva_from(&reader)?;
         base_addr
             .checked_add(rva as usize)
-            .ok_or_else(|| "Explorer 函数地址溢出".into())
+            .ok_or_else(|| "经典任务栏函数地址溢出".into())
     }
 }
 
-unsafe fn ensure_hook_installed() -> Result<(), String> {
-    HOOK_READY
-        .get_or_init(|| unsafe {
-            let target = locate_explorer_calc_min_size()?;
-            let status = MH_Initialize();
-            if status != MH_STATUS::MH_OK && status != MH_STATUS::MH_ERROR_ALREADY_INITIALIZED {
-                return Err(format!("初始化经典时钟宽度钩子失败：{status:?}"));
+unsafe fn ensure_hook_installed(base: HMODULE) -> Result<(), String> {
+    if base.is_null() {
+        return Err("无法获取经典任务栏模块基址".into());
+    }
+    let expected_base = base as usize;
+    let ready = HOOK_READY.get_or_init(|| unsafe {
+        let exe = GetModuleHandleW(null());
+        if base != exe {
+            let mut pinned = null_mut();
+            if GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                base as *const u16,
+                &mut pinned,
+            ) == 0
+            {
+                return Err("无法保持经典任务栏宿主模块生命周期".into());
             }
-            let mut original = null_mut();
-            let status = MH_CreateHook(
-                target as *mut c_void,
-                detour_calculate_minimum_size as *mut c_void,
-                &mut original,
-            );
-            if status != MH_STATUS::MH_OK {
-                return Err(format!("准备经典时钟宽度钩子失败：{status:?}"));
-            }
-            ORIGINAL_CALC_MIN_SIZE.store(original as usize, Ordering::Release);
-            let status = MH_EnableHook(target as *mut c_void);
-            if status != MH_STATUS::MH_OK {
-                ORIGINAL_CALC_MIN_SIZE.store(0, Ordering::Release);
-                return Err(format!("启用经典时钟宽度钩子失败：{status:?}"));
-            }
-            Ok(())
-        })
-        .clone()
+        }
+        let target = locate_calc_min_size(base)?;
+        let status = MH_Initialize();
+        if status != MH_STATUS::MH_OK && status != MH_STATUS::MH_ERROR_ALREADY_INITIALIZED {
+            return Err(format!("初始化经典时钟宽度钩子失败：{status:?}"));
+        }
+        let mut original = null_mut();
+        let status = MH_CreateHook(
+            target as *mut c_void,
+            detour_calculate_minimum_size as *mut c_void,
+            &mut original,
+        );
+        if status != MH_STATUS::MH_OK {
+            return Err(format!("准备经典时钟宽度钩子失败：{status:?}"));
+        }
+        ORIGINAL_CALC_MIN_SIZE.store(original as usize, Ordering::Release);
+        let status = MH_EnableHook(target as *mut c_void);
+        if status != MH_STATUS::MH_OK {
+            ORIGINAL_CALC_MIN_SIZE.store(0, Ordering::Release);
+            return Err(format!("启用经典时钟宽度钩子失败：{status:?}"));
+        }
+        Ok(expected_base)
+    });
+    match ready {
+        Ok(hooked_base) if *hooked_base == expected_base => Ok(()),
+        Ok(_) => Err("经典任务栏宿主模块已变化，请重启资源管理器后重试".into()),
+        Err(error) => Err(error.clone()),
+    }
 }
 
 impl Session {
@@ -960,12 +1026,22 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
         // Pre-validate every requested target before pinning the DLL or patching
         // Explorer's .text section, so invalid requests have zero side effects.
         let mut validated = Vec::with_capacity(request.targets.len());
+        let mut clock_module: HMODULE = null_mut();
         for target in &request.targets {
             let bar = target.taskbar as HWND;
             let clock = target.clock as HWND;
             let Some(parent) = validate_target(bar, clock, target.secondary) else {
                 return Err("部分经典任务栏窗口已经失效".into());
             };
+            let owner_mod = clock_module_handle(clock);
+            if owner_mod.is_null() {
+                return Err("无法定位经典时钟所属模块".into());
+            }
+            if clock_module.is_null() {
+                clock_module = owner_mod;
+            } else if clock_module != owner_mod {
+                return Err("多个经典时钟属于不同模块，已跳过挂接".into());
+            }
             validated.push((target, bar, clock, parent));
         }
 
@@ -995,7 +1071,7 @@ unsafe fn prepare(request: &Prepare) -> Result<Reply, String> {
             return Err("无法保持经典任务栏适配模块生命周期".into());
         }
 
-        if let Err(error) = ensure_hook_installed() {
+        if let Err(error) = ensure_hook_installed(clock_module) {
             CloseHandle(process);
             return Err(error);
         }
@@ -1265,6 +1341,17 @@ mod tests {
         assert_eq!(adjusted_width(0, 180, true), 0);
         // Out-of-range widths clamp cleanly.
         assert_eq!(adjusted_width(73, 9999, true), MAX_CLOCK_WIDTH as i32);
+    }
+
+    #[test]
+    fn exported_calc_min_size_verification_matches_ep_taskbar_and_rejects_noise() {
+        let mut ep_prologue = vec![0x90u8; 0x80];
+        ep_prologue[0x23..0x27].copy_from_slice(&[0x48, 0x8b, 0x49, 0x08]); // mov rcx, [rcx+8]
+        ep_prologue[0x27..0x2c].copy_from_slice(&[0xba, 0xf0, 0xff, 0xff, 0xff]); // mov edx, -16
+        ep_prologue[0x35..0x39].copy_from_slice(&[0x0f, 0xba, 0xe0, 0x1c]); // bt eax, 0x1c
+        assert!(verify_exported_calc_min_size(&ep_prologue));
+        assert!(!verify_exported_calc_min_size(&[0x90u8; 0x80]));
+        assert!(!verify_exported_calc_min_size(&ep_prologue[..0x30]));
     }
 
     #[test]

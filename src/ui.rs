@@ -198,6 +198,7 @@ struct App {
     preview: Option<Rc<clock_preview::Preview>>,
     desktop_clocks: desktop_clock::DesktopClocks,
     desktop_clock_error: Option<String>,
+    classic_mode: bool,
     classic_clock_disabled_runtime: bool,
     taskbar: Option<Rc<taskbar_clock::Service>>,
     pending_activation: VecDeque<litetray_adapter_protocol::activation::Activation>,
@@ -373,7 +374,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
         app_icon::apply(hwnd, dpi);
         let (tx, rx) = mpsc::channel();
         let build = diagnostics::windows_build();
-        let classic = diagnostics::classic_taskbar(build);
+        let classic = diagnostics::active_classic_taskbar(build);
         let mut app = App {
             hwnd,
             page_host: null_mut(),
@@ -396,6 +397,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             preview: None,
             desktop_clocks: desktop_clock::DesktopClocks::new(classic, build),
             desktop_clock_error: None,
+            classic_mode: classic,
             classic_clock_disabled_runtime: false,
             // The Windows 10 clock is an ordinary Win32 child. It needs neither
             // the XAML adapter nor the Windows 11 module preflight and retries.
@@ -1635,10 +1637,64 @@ impl App {
             Ok(())
         }
     }
+    unsafe fn sync_taskbar_mode(&mut self) -> bool {
+        let classic = diagnostics::active_classic_taskbar(self.build);
+        if classic == self.classic_mode {
+            return false;
+        }
+        chronotray::event_log::record(
+            "taskbar mode",
+            if classic {
+                "switched to classic taskbar"
+            } else {
+                "switched to Windows 11 taskbar"
+            },
+        );
+        self.classic_mode = classic;
+        self.classic_clock_disabled_runtime = false;
+        self.taskbar_status = None;
+        self.desktop_clock_error = None;
+        if classic {
+            if let Some(service) = self.taskbar.take() {
+                let mut disabled = self.saved.clone();
+                disabled.tray.clock_enabled = false;
+                disabled.tray.enabled = false;
+                let _ = service.configure(disabled, taskbar_now());
+            }
+            TASKBAR.with(|slot| *slot.borrow_mut() = None);
+            self.desktop_clocks.clear();
+            CLASSIC_HEARTBEAT.with(|slot| *slot.borrow_mut() = None);
+            self.desktop_clocks = desktop_clock::DesktopClocks::new(true, self.build);
+        } else {
+            self.desktop_clocks.clear();
+            CLASSIC_HEARTBEAT.with(|slot| *slot.borrow_mut() = None);
+            self.desktop_clocks = desktop_clock::DesktopClocks::new(false, self.build);
+            if let Ok(service) =
+                taskbar_clock::service(self.hwnd, self.saved.clone(), taskbar_now())
+            {
+                let service = Rc::new(service);
+                TASKBAR.with(|slot| *slot.borrow_mut() = Some(service.clone()));
+                self.taskbar = Some(service);
+            }
+        }
+        unsafe {
+            for page in self.settings_cache.drain(..) {
+                DestroyWindow(page.window);
+            }
+            self.start_compatibility_check();
+            self.update_taskbar_views();
+            self.schedule_tick();
+            if matches!(self.page, 1 | 2 | 7 | compatibility::PAGE) {
+                self.render();
+            }
+        }
+        true
+    }
+
     unsafe fn apply_saved_settings(&mut self) {
         unsafe {
             self.classic_clock_disabled_runtime = false;
-            if diagnostics::classic_taskbar(self.build) {
+            if self.classic_mode {
                 self.desktop_clocks.reset_retry(false);
             }
             self.clear_weather_feedback();
@@ -1695,7 +1751,7 @@ impl App {
     }
 
     fn clock_enabled(&self) -> bool {
-        if diagnostics::classic_taskbar(self.build) {
+        if self.classic_mode {
             return self.saved.tray.clock_enabled && !self.classic_clock_disabled_runtime;
         }
         self.taskbar
@@ -1715,7 +1771,7 @@ impl App {
             return;
         }
         // Runtime disable still applies if persisting the preference failed.
-        let classic = diagnostics::classic_taskbar(self.build);
+        let classic = self.classic_mode;
         let clock_active = self.clock_enabled();
         let enabled = if classic {
             clock_active || (self.saved.tray.enabled && self.saved.tray.show_icons)
@@ -1804,7 +1860,7 @@ impl App {
             self.sync_desktop_clocks();
             self.refresh_compatibility_status();
             self.update_home_clock_controls();
-            if self.page == 1 && diagnostics::classic_taskbar(self.build) {
+            if self.page == 1 && self.classic_mode {
                 let enabled = self.clock_enabled();
                 set_text(
                     self.field(212),
@@ -2064,7 +2120,7 @@ impl App {
             } else {
                 interval
             };
-            let interval = if diagnostics::classic_taskbar(self.build)
+            let interval = if self.classic_mode
                 && (self.clock_enabled() || self.saved.tray.enabled && self.saved.tray.show_icons)
             {
                 // Also rediscover clocks when Explorer recreated just a child window.
@@ -2701,9 +2757,10 @@ impl App {
                     self.receive();
                 }
                 212 => {
+                    self.sync_taskbar_mode();
                     self.draft.tray.clock_enabled = true;
                     self.classic_clock_disabled_runtime = false;
-                    if diagnostics::classic_taskbar(self.build) {
+                    if self.classic_mode {
                         self.desktop_clocks.reset_retry(true);
                     }
                     match self.save() {
@@ -2720,7 +2777,7 @@ impl App {
                 213 => {
                     // Disable first, even when another unsaved field is invalid.
                     // Never mutate `self.saved` before persisting succeeds.
-                    let classic = diagnostics::classic_taskbar(self.build);
+                    let classic = self.classic_mode;
                     if classic {
                         self.classic_clock_disabled_runtime = true;
                         self.draft.tray.clock_enabled = false;
@@ -2795,7 +2852,7 @@ impl App {
                 REFRESH => self.refresh_weather(),
                 UPDATE => self.start_update(UpdateTrigger::Manual),
                 CALENDAR => self.show_panel(),
-                209 if !diagnostics::classic_taskbar(self.build) => {
+                209 if !self.classic_mode => {
                     if let Err(e) = self.collect_page().and_then(|_| self.draft.validate()) {
                         self.set_status(e);
                         return false;
@@ -3228,7 +3285,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(0)
                 }
                 WM_PREVIEW_CLOCK => {
-                    if diagnostics::classic_taskbar(app.build) {
+                    if app.classic_mode {
                         app.command(NAV + 1);
                         PostMessageW(hwnd, WM_SHOW_SETTINGS, 0, 0);
                     } else {
@@ -3242,7 +3299,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 }
                 desktop_clock::ACTIVATE => {
                     if let Some((anchor, edge)) = app.desktop_clocks.anchor_with_edge(w as HWND) {
-                        let origin = if diagnostics::classic_taskbar(app.build) {
+                        let origin = if app.classic_mode {
                             PanelOrigin::TaskbarClock
                         } else {
                             PanelOrigin::Other
@@ -3372,8 +3429,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     if TRAY_READD.with(|pending| pending.replace(false)) {
                         app.add_tray();
                     }
+                    let mode_changed = app.sync_taskbar_mode();
                     let layout_changed = app.refresh_displays();
-                    if invalidated || layout_changed {
+                    if invalidated || layout_changed || mode_changed {
                         app.clear_attached_panels();
                         for &panel in &app.panel_cache {
                             panel::clamp_to_workarea(panel);
@@ -3383,8 +3441,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(0)
                 }
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED
-                    if diagnostics::classic_taskbar(app.build)
-                        && SetTimer(hwnd, CLASSIC_THEME_TIMER, 150, None) != 0 =>
+                    if app.classic_mode && SetTimer(hwnd, CLASSIC_THEME_TIMER, 150, None) != 0 =>
                 {
                     // Explorer broadcasts several changes in one theme transition. Return
                     // promptly so it can finish repainting both bars before we sample them.

@@ -39,7 +39,7 @@ ChronoTray is an open-source taskbar calendar for Windows. Customize the clock a
 
 **Windows 11 x64** · Run `ChronoTray-<version>-Setup-x64.exe` to install for your account, or extract `ChronoTray-<version>-windows-x64.zip` for portable use. Settings and schedules are stored in `%LOCALAPPDATA%\LiteTray`.
 
-**Windows 10 x64, 21H2 and 22H2** · Run `ChronoTray-<version>-Setup-x64.exe` (v5.26.0+) for classic taskbar support. Keep the system clock enabled. Horizontal taskbars support automatic and custom clock widths. Secondary taskbars can mirror visible notification icons and the hidden icons button.
+**Windows 10 x64 (classic taskbar, tested on 21H2 / 22H2) & Windows 11 with ExplorerPatcher** · Run `ChronoTray-<version>-Setup-x64.exe` (v5.26.0+) for classic taskbar support. Keep the system clock enabled. Horizontal taskbars support automatic and custom clock widths. Secondary taskbars can mirror visible notification icons and the hidden icons button.
 
 Windows 11 21H2 supports the primary clock only. On Windows 11, automatic setup downloads Microsoft symbols when a matching profile is missing. Check **Settings → Compatibility** for available features. [Compatibility notes](docs/compatibility.md)
 

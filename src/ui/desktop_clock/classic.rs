@@ -57,6 +57,10 @@ impl Slot {
         self.clock as u64
     }
 
+    pub(super) fn owns_bar(self, hwnd: HWND) -> bool {
+        !hwnd.is_null() && (hwnd == self.bar || hwnd == self.clock)
+    }
+
     pub(super) fn target(self, width: u32, mirror: bool) -> Target {
         Target {
             taskbar: self.bar as u64,
@@ -170,6 +174,11 @@ impl Slot {
                     }
                 }
                 FollowAction::RaiseTopmost => {
+                    let flags = if visible && !moved {
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+                    } else {
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW
+                    };
                     if SetWindowPos(
                         hwnd,
                         HWND_TOPMOST,
@@ -177,7 +186,7 @@ impl Slot {
                         rect.top,
                         rect.right - rect.left,
                         rect.bottom - rect.top,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        flags,
                     ) == 0
                     {
                         hide(hwnd);
