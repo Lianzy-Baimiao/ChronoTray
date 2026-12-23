@@ -1,6 +1,6 @@
 [package]
 name = "chronotray"
-version = "5.25.1"
+version = "5.26.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Native Windows taskbar, clock, calendar and weather companion"
