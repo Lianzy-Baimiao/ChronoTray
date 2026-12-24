@@ -23,5 +23,6 @@ pub mod routing;
 pub mod solar_terms;
 pub mod taskbar_safety;
 pub mod taskbar_service;
+pub mod time_sync;
 pub mod update;
 pub mod weather;

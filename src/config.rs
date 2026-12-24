@@ -5,6 +5,7 @@ use std::{
 };
 mod proxy;
 pub use proxy::{ProxyConfig, ProxyMode, ProxyProtocol};
+pub use crate::time_sync::{TimeSyncConfig, TimeSyncInterval, TimeSyncSource};
 mod interface;
 pub use interface::{
     CalendarLayout, CornerStyle, CustomColors, InterfaceConfig, InterfaceStyle, Navigation,
@@ -23,11 +24,14 @@ pub struct Config {
     pub proxy: ProxyConfig,
     #[serde(skip_serializing_if = "crate::cloud::Settings::is_default")]
     pub cloud: crate::cloud::Settings,
+    #[serde(skip_serializing_if = "TimeSyncConfig::is_default")]
+    pub time_sync: TimeSyncConfig,
     pub updates: UpdateConfig,
     pub appearance: Appearance,
     pub interface: InterfaceConfig,
     pub language: crate::i18n::Language,
     pub start_with_windows: bool,
+    pub release_settings_cache_on_close: bool,
 }
 
 impl Default for Config {
@@ -39,11 +43,13 @@ impl Default for Config {
             weather: WeatherConfig::default(),
             proxy: ProxyConfig::default(),
             cloud: Default::default(),
+            time_sync: TimeSyncConfig::default(),
             updates: UpdateConfig::default(),
             appearance: Appearance::System,
             interface: InterfaceConfig::default(),
             language: crate::i18n::Language::System,
             start_with_windows: false,
+            release_settings_cache_on_close: true,
         }
     }
 }
@@ -309,6 +315,7 @@ impl Config {
             return Err("请选择至少一个显示器".into());
         }
         crate::monitors::validate_preferences(&self.tray.selected_devices)?;
+        crate::time_sync::validate_config(&self.time_sync)?;
         Ok(())
     }
 }
@@ -472,6 +479,13 @@ mod tests {
         Config::default().validate().unwrap();
         let c: Config = serde_json::from_str("{}").unwrap();
         c.validate().unwrap();
+        assert!(
+            c.release_settings_cache_on_close,
+            "cache release on close defaults to enabled"
+        );
+        let disabled: Config =
+            serde_json::from_str(r#"{"release_settings_cache_on_close":false}"#).unwrap();
+        assert!(!disabled.release_settings_cache_on_close);
         let old: Config = serde_json::from_str(
             r#"{"tray":{"enabled":true,"show_icons":true,"qq_popup_compatibility":true}}"#,
         )
@@ -509,5 +523,24 @@ mod tests {
             ..Config::default()
         };
         assert!(c.validate().is_err());
+    }
+    #[test]
+    fn time_sync_defaults_roundtrip_and_validation() {
+        let mut c: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.time_sync, TimeSyncConfig::default());
+        assert_eq!(c.time_sync.source, TimeSyncSource::AutoChina);
+        assert!(!c.time_sync.automatic);
+        assert_eq!(c.time_sync.interval, TimeSyncInterval::Every6Hours);
+        // Default time_sync is omitted from serialized JSON for cleanliness.
+        assert!(serde_json::to_value(&c).unwrap().get("time_sync").is_none());
+
+        c.time_sync.source = TimeSyncSource::Custom;
+        assert!(c.validate().is_err());
+        c.time_sync.custom_server = "ntp.tencent.com:123".into();
+        c.time_sync.automatic = true;
+        c.time_sync.interval = TimeSyncInterval::Hourly;
+        c.validate().unwrap();
+        let restored: Config = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
+        assert_eq!(restored.time_sync, c.time_sync);
     }
 }

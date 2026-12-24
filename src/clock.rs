@@ -2,7 +2,8 @@ use crate::config::ClockConfig;
 use chrono::{DateTime, Datelike, Local, Timelike};
 pub mod lunar_format;
 pub mod weather_format;
-const TOKENS: [&str; 19] = [
+pub const DIVIDER: &str = "────────────";
+const TOKENS: [&str; 20] = [
     "date",
     "time",
     "weekday",
@@ -12,6 +13,7 @@ const TOKENS: [&str; 19] = [
     "day",
     "week",
     "newline",
+    "divider",
     "year2",
     "month2",
     "day2",
@@ -178,6 +180,17 @@ pub fn frame_with_weather(
         format_using(template, config, now, &summary, weather)
     })
 }
+fn clip_utf8(text: String, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
+}
+
 fn frame_using(
     config: &ClockConfig,
     render: impl Fn(&str) -> String,
@@ -187,7 +200,8 @@ fn frame_using(
         text: Text {
             top: render(&config.top_line),
             bottom: render(&config.bottom_line),
-            tooltip: (!config.tooltip_line.is_empty()).then(|| render(&config.tooltip_line)),
+            tooltip: (!config.tooltip_line.is_empty())
+                .then(|| clip_utf8(render(&config.tooltip_line), 4096)),
         },
         style: Style {
             font_family: config.font_family.clone(),
@@ -215,6 +229,7 @@ pub fn validate_template(template: &str) -> Result<(), String> {
         if !TOKENS.contains(&token)
             && !lunar_format::supports(token)
             && !weather_format::supports(token)
+            && !weather_format::supports_multiline(token)
         {
             return Err(format!("暂不支持模板变量 %{token}%"));
         }
@@ -284,11 +299,15 @@ fn format_using(
             )),
             "percent" => out.push('%'),
             "newline" => out.push('\n'),
+            "divider" => out.push_str(DIVIDER),
             token if lunar_format::supports(token) => {
                 out.push_str(&lunar_format::value(token, now.date_naive()))
             }
             token if weather_format::supports(token) => {
                 out.push_str(&weather_format::value(token, result, now))
+            }
+            token if weather_format::supports_multiline(token) => {
+                out.push_str(&weather_format::multiline_value(token, result, now))
             }
             _ => out.push_str(&format!("%{token}%")),
         }
@@ -507,5 +526,29 @@ mod tests {
             )
         );
         assert!(validate_template("W%week% %lunar_smart% %almanac_suitable% %almanac_avoid%").is_ok());
+    }
+
+    #[test]
+    fn tooltip_supports_divider_3day_and_recent_weather_with_size_guard() {
+        let now = Local::now();
+        let weather = weather_format::sample(now);
+        let mut config = crate::config::Config::default();
+        config.clock.tooltip_line =
+            "%date% %time%\n%divider%\n%weather_3day%\n%divider%\n%weather_recent%".into();
+        config.validate().unwrap();
+        let output = frame_with_weather(&config.clock, Some(&weather), now);
+        let tip = output.text.tooltip.as_deref().unwrap();
+        assert!(tip.contains(DIVIDER), "missing divider in tooltip: {tip}");
+        assert!(tip.contains("19°") && tip.contains("27°C"));
+        assert!(tip.contains("23°C") && tip.contains("20%"));
+        output.validate().unwrap();
+
+        // Repeated multi-line tokens must stay within the 4096-byte adapter limit.
+        let mut big = config.clock.clone();
+        big.tooltip_line = "%weather_recent%\n".repeat(50);
+        let clipped = frame_with_weather(&big, Some(&weather), now);
+        let clipped_tip = clipped.text.tooltip.as_deref().unwrap();
+        assert!(clipped_tip.len() <= 4096);
+        clipped.validate().unwrap();
     }
 }

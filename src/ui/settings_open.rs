@@ -120,6 +120,8 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Opti
                         _ => {}
                     }
                 }
+            } else if app.page_host.is_null() {
+                app.render();
             }
             app.schedule_tick();
             Some(if pending.source.is_null() {

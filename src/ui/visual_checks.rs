@@ -4920,6 +4920,11 @@ fn clock_lunar_fields_insert_preview_and_fit_dropdown() {
                 "%almanac_suitable%",
                 "%almanac_avoid%",
                 "%week%",
+                "%weather_feels%",
+                "%weather_humidity%",
+                "%weather_3day%",
+                "%weather_recent%",
+                "%divider%",
                 "%newline%",
             ] {
                 let menu_index = settings::TOOLTIP_FIELDS
@@ -5235,6 +5240,7 @@ pub(super) unsafe fn app_for_check(dark: bool, dpi: u32, path: &std::path::Path)
             location: Default::default(),
             proxy_test: Default::default(),
             cloud: Default::default(),
+            time_sync: Default::default(),
             update: None,
 
             monitor_snapshot: monitors::Snapshot {
@@ -7522,3 +7528,322 @@ fn detached_calendar_keeps_its_position_and_lifetime_until_close() {
         app.release_resources();
     });
 }
+
+#[test]
+fn settings_edit_controls_render_cleanly_disabled_and_while_typing() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-edit-glass-check-unused.json");
+        for style in [
+            config::InterfaceStyle::LiquidGlass,
+            config::InterfaceStyle::RefinedNative,
+        ] {
+            for dark in [false, true] {
+                let mut app = app_for_check(dark, 96, &path);
+                app.saved.interface.style = style;
+                app.saved.interface.palette = config::Palette::Ink;
+                app.saved.interface.transparency = 100;
+                app.saved.interface.card_clarity = 100;
+                app.draft.interface = app.saved.interface.clone();
+                app.recreate_resources();
+                if style == config::InterfaceStyle::LiquidGlass && !interface::glass_active(app.hwnd)
+                {
+                    SetPropW(
+                        app.hwnd,
+                        wide("LiteTray.GlassBackdrop").as_ptr(),
+                        1usize as HANDLE,
+                    );
+                }
+                app.page = time_sync_settings::PAGE;
+                app.render();
+
+                let edit = *app
+                    .fields
+                    .get(&time_sync_settings::CUSTOM_SERVER)
+                    .expect("time sync page must contain custom server edit");
+                assert_eq!(IsWindowEnabled(edit), 0, "custom server edit starts disabled");
+
+                // Disabled EDIT sends WM_CTLCOLORSTATIC; parent must return the
+                // edit field brush (not surface/window background).
+                let probe_dc = CreateCompatibleDC(null_mut());
+                let brush = SendMessageW(
+                    GetParent(edit),
+                    WM_CTLCOLORSTATIC,
+                    probe_dc as usize,
+                    edit as isize,
+                );
+                DeleteDC(probe_dc);
+                assert_eq!(
+                    brush, app.edit_background as isize,
+                    "style={style:?} dark={dark} disabled EDIT WM_CTLCOLORSTATIC must return edit_background"
+                );
+
+                let theme = design::Theme::new(dark);
+                let mut expected_field = [
+                    ((theme.field >> 16) & 255) as u8,
+                    ((theme.field >> 8) & 255) as u8,
+                    (theme.field & 255) as u8,
+                    0u8,
+                ];
+                if style == config::InterfaceStyle::LiquidGlass {
+                    interface::glass_preview(&mut expected_field, 1, false);
+                }
+
+                let capture_edit = |target: HWND| -> (i32, i32, Vec<u8>) {
+                    let mut bounds = RECT::default();
+                    GetClientRect(target, &mut bounds);
+                    let w = bounds.right - bounds.left;
+                    let h = bounds.bottom - bounds.top;
+                    assert!(w > 40 && h >= 12, "unexpected edit bounds {w}x{h}");
+                    let mem = CreateCompatibleDC(null_mut());
+                    let info = BITMAPINFO {
+                        bmiHeader: BITMAPINFOHEADER {
+                            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                            biWidth: w,
+                            biHeight: -h,
+                            biPlanes: 1,
+                            biBitCount: 32,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+                    let mut bits = null_mut();
+                    let bmp =
+                        CreateDIBSection(mem, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+                    assert!(!bmp.is_null() && !bits.is_null());
+                    let old = SelectObject(mem, bmp);
+                    SendMessageW(target, WM_PRINTCLIENT, mem as usize, PRF_CLIENT as isize);
+                    GdiFlush();
+                    let bytes = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize)
+                        .to_vec();
+                    SelectObject(mem, old);
+                    DeleteObject(bmp);
+                    DeleteDC(mem);
+                    (w, h, bytes)
+                };
+
+                let assert_clean_pixels = |phase: &str, w: i32, h: i32, pixels: &[u8]| {
+                    // Check right-edge background pixels (away from left-aligned text).
+                    for (cx, cy) in [(w - 1, 0), (w - 2, h / 2), (w - 1, h - 1), (0, 0)] {
+                        let idx = ((cy * w + cx) * 4) as usize;
+                        let px = [
+                            pixels[idx],
+                            pixels[idx + 1],
+                            pixels[idx + 2],
+                            pixels[idx + 3],
+                        ];
+                        if style == config::InterfaceStyle::LiquidGlass {
+                            assert_eq!(
+                                px, expected_field,
+                                "style={style:?} dark={dark} phase={phase} ({cx},{cy}) must match glass field {expected_field:?}, got {px:?}"
+                            );
+                        } else {
+                            assert_eq!(
+                                &px[..3],
+                                &expected_field[..3],
+                                "style={style:?} dark={dark} phase={phase} ({cx},{cy}) must match opaque field {:?}, got {:?}",
+                                &expected_field[..3],
+                                &px[..3]
+                            );
+                        }
+                    }
+                    if style == config::InterfaceStyle::LiquidGlass {
+                        for (i, p) in pixels.chunks_exact(4).enumerate() {
+                            assert!(
+                                p[3] >= expected_field[3],
+                                "style={style:?} dark={dark} phase={phase} pixel {i} dropped alpha below field glass: {p:?} < {}",
+                                expected_field[3]
+                            );
+                            assert!(
+                                p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3],
+                                "style={style:?} dark={dark} phase={phase} pixel {i} violates premultiplied alpha: {p:?}"
+                            );
+                        }
+                    }
+                    let drawn = pixels
+                        .chunks_exact(4)
+                        .filter(|p| p[..3] != expected_field[..3])
+                        .count();
+                    assert!(
+                        drawn > 0,
+                        "style={style:?} dark={dark} phase={phase} expected visible text/cue pixels"
+                    );
+                };
+
+                // 1. Disabled empty edit with cue banner.
+                let (w, h, pixels) = capture_edit(edit);
+                assert_clean_pixels("disabled-cue", w, h, &pixels);
+
+                // 2. Disabled edit with text.
+                SetWindowTextW(edit, wide("ntp.tencent.com").as_ptr());
+                let (w, h, pixels) = capture_edit(edit);
+                assert_clean_pixels("disabled-text", w, h, &pixels);
+
+                // 3. Enabled edit while focusing, typing (WM_CHAR), scrolling, and drag-selecting.
+                SetWindowTextW(edit, wide("").as_ptr());
+                EnableWindow(edit, 1);
+                ShowWindow(app.hwnd, SW_SHOW);
+                SetFocus(edit);
+                let mut caret_start = POINT::default();
+                GetCaretPos(&mut caret_start);
+                for ch in "ntp.tencent.com".encode_utf16() {
+                    SendMessageW(edit, WM_CHAR, ch as usize, 1);
+                }
+                assert_eq!(window_text(edit), "ntp.tencent.com");
+                let mut caret_after = POINT::default();
+                GetCaretPos(&mut caret_after);
+                let (w, h, pixels) = capture_edit(edit);
+                assert_clean_pixels("enabled-typing", w, h, &pixels);
+
+                // Drag-select across the typed text using WM_LBUTTONDOWN -> WM_MOUSEMOVE -> WM_LBUTTONUP.
+                let y_mid = (h / 2) as usize;
+                let down_l = ((y_mid & 0xffff) << 16) | (12usize & 0xffff);
+                let move_l = ((y_mid & 0xffff) << 16) | (90usize & 0xffff);
+                SendMessageW(edit, WM_LBUTTONDOWN, 0x0001, down_l as isize);
+                SendMessageW(edit, WM_MOUSEMOVE, 0x0001, move_l as isize);
+                SendMessageW(edit, WM_LBUTTONUP, 0, move_l as isize);
+                let mut sel_start: u32 = 0;
+                let mut sel_end: u32 = 0;
+                SendMessageW(
+                    edit,
+                    EM_GETSEL,
+                    &mut sel_start as *mut u32 as usize,
+                    &mut sel_end as *mut u32 as isize,
+                );
+                assert!(
+                    sel_end > sel_start,
+                    "style={style:?} dark={dark} drag selection must select text, got {sel_start}..{sel_end}"
+                );
+                let (w, h, pixels) = capture_edit(edit);
+                assert_clean_pixels("enabled-drag-select", w, h, &pixels);
+
+                // Long text typing (> edit width) must still scroll horizontally and keep caret inside bounds.
+                SetWindowTextW(edit, wide("").as_ptr());
+                for _ in 0..140 {
+                    SendMessageW(edit, WM_CHAR, b'a' as usize, 1);
+                }
+                let pos0 = SendMessageW(edit, EM_POSFROMCHAR, 0, 0) as i32 as i16;
+                let mut caret_long = POINT::default();
+                GetCaretPos(&mut caret_long);
+                assert!(
+                    pos0 < 0,
+                    "style={style:?} dark={dark} long text must scroll horizontally (char 0 x={pos0}, edit_w={w})"
+                );
+                assert!(
+                    caret_long.x <= w,
+                    "style={style:?} dark={dark} caret must remain inside edit bounds: {} > {w}",
+                    caret_long.x
+                );
+                // Clicking an unfocused edit must still grant focus cleanly under WM_SETREDRAW(0/1).
+                SetFocus(app.hwnd);
+                assert_ne!(GetFocus(), edit);
+                SendMessageW(edit, WM_LBUTTONDOWN, 0x0001, down_l as isize);
+                SendMessageW(edit, WM_LBUTTONUP, 0, down_l as isize);
+                assert_eq!(
+                    GetFocus(),
+                    edit,
+                    "style={style:?} dark={dark} clicking edit must focus it"
+                );
+                assert!(
+                    caret_after.x > caret_start.x,
+                    "style={style:?} dark={dark} caret must advance when typing: ({},{}) -> ({},{})",
+                    caret_start.x, caret_start.y, caret_after.x, caret_after.y
+                );
+
+                DestroyWindow(app.hwnd);
+                app.release_resources();
+            }
+        }
+    });
+}
+
+#[test]
+fn settings_close_releases_and_rebuilds_cache_when_enabled() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-cache-release-unused.json");
+        for language in [Language::ZhCn, Language::En] {
+            i18n::set_language(language);
+            let mut app = app_for_check(false, 96, &path);
+            assert!(app.saved.release_settings_cache_on_close);
+            app.page = 4;
+            app.render();
+            let mut failures = vec![];
+            audit_native_layout(
+                app.hwnd,
+                &format!("page4 cache-release language={language:?}"),
+                &mut failures,
+            );
+            assert!(failures.is_empty(), "{}", failures.join("\n"));
+            assert!(app.checked(settings::RELEASE_SETTINGS_CACHE));
+            // Visit kept pages so settings_cache becomes populated.
+            app.command(NAV + 1);
+            app.command(NAV + 7);
+            app.command(NAV + 4);
+            assert!(
+                !app.settings_cache.is_empty(),
+                "navigating kept pages should populate settings_cache"
+            );
+            let hwnd = app.hwnd;
+            STATE.with(|s| *s.borrow_mut() = Some(app));
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+
+            // Closing with option enabled releases cached pages and active page_host.
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            STATE.with(|s| {
+                let app = s.borrow();
+                let app = app.as_ref().unwrap();
+                assert!(
+                    app.settings_cache.is_empty(),
+                    "closing with cache release enabled must clear settings_cache"
+                );
+                assert!(
+                    app.page_host.is_null(),
+                    "closing with cache release enabled must release page_host"
+                );
+            });
+
+            // Reopening via WM_SHOW_SETTINGS rebuilds the current page cleanly.
+            SendMessageW(hwnd, WM_SHOW_SETTINGS, 0, 0);
+            STATE.with(|s| {
+                let mut state = s.borrow_mut();
+                let app = state.as_mut().unwrap();
+                assert!(
+                    !app.page_host.is_null(),
+                    "reopening settings must rebuild page_host"
+                );
+                assert_eq!(app.page, 4);
+                assert!(app.checked(settings::RELEASE_SETTINGS_CACHE));
+                // Disable option, navigate to cache pages, and verify close keeps them.
+                SendMessageW(
+                    app.field(settings::RELEASE_SETTINGS_CACHE),
+                    BM_SETCHECK,
+                    BST_UNCHECKED as usize,
+                    0,
+                );
+                app.collect_page().unwrap();
+                assert!(!app.draft.release_settings_cache_on_close);
+                app.saved.release_settings_cache_on_close = false;
+                app.command(NAV + 1);
+                app.command(NAV + 4);
+                assert!(!app.settings_cache.is_empty());
+            });
+
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            STATE.with(|s| {
+                let mut app = s.borrow_mut().take().unwrap();
+                assert!(
+                    !app.settings_cache.is_empty(),
+                    "closing with cache release disabled must keep settings_cache"
+                );
+                assert!(
+                    !app.page_host.is_null(),
+                    "closing with cache release disabled must keep page_host"
+                );
+                DestroyWindow(hwnd);
+                app.release_resources();
+            });
+        }
+        i18n::set_language(Language::System);
+    });
+}
+

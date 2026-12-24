@@ -1112,6 +1112,7 @@ pub(super) unsafe extern "system" fn hover_proc(
 ) -> LRESULT {
     unsafe {
         match msg {
+            WM_ERASEBKGND => return 1,
             WM_MOUSEMOVE if GetPropW(hwnd, wide("LiteTray.Hover").as_ptr()).is_null() => {
                 SetPropW(hwnd, wide("LiteTray.Hover").as_ptr(), 1usize as HANDLE);
                 let mut track = TRACKMOUSEEVENT {

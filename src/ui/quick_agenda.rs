@@ -892,16 +892,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
                 if let Ok(v) = cell.try_borrow() {
                     let t = design::Theme::new(v.dark);
-                    SetTextColor(w as HDC, t.text);
-                    SetBkColor(
-                        w as HDC,
-                        if msg == WM_CTLCOLOREDIT {
-                            t.field
-                        } else {
-                            t.surface
-                        },
-                    );
-                    if msg == WM_CTLCOLOREDIT {
+                    let field = msg == WM_CTLCOLOREDIT
+                        || !GetPropW(l as HWND, wide("LiteTray.Field").as_ptr()).is_null();
+                    let muted =
+                        msg == WM_CTLCOLORSTATIC && field && IsWindowEnabled(l as HWND) == 0;
+                    SetTextColor(w as HDC, if muted { t.muted } else { t.text });
+                    SetBkColor(w as HDC, if field { t.field } else { t.surface });
+                    if field {
                         v.field_brush as isize
                     } else {
                         v.brush as isize

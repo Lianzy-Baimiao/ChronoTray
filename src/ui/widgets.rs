@@ -301,7 +301,10 @@ unsafe extern "system" fn static_proc(
         // DirectWrite uses the same fallback for Chinese in monospace labels
         // as in the tabs, buttons and flyout, even on an opaque window.
         let is_icon = GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0x1f == SS_ICON as u32;
-        let paint = matches!(msg, WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT | STM_SETICON);
+        let paint = matches!(
+            msg,
+            WM_ERASEBKGND | WM_PAINT | WM_PRINTCLIENT | WM_SETTEXT | STM_SETICON
+        );
         let badge = if paint && !is_icon {
             GetPropW(hwnd, wide("LiteTray.Badge").as_ptr()) as usize
         } else {
@@ -310,7 +313,7 @@ unsafe extern "system" fn static_proc(
         let footer = paint && !is_icon && GetDlgCtrlID(hwnd) == STATUS as i32;
         let custom = paint
             && (is_icon || footer || badge != 0 || interface::code() || interface::glass_active(hwnd));
-        if msg == WM_ERASEBKGND && is_icon {
+        if msg == WM_ERASEBKGND && custom {
             return 1;
         }
         if custom && matches!(msg, WM_PAINT | WM_PRINTCLIENT) {
@@ -392,19 +395,33 @@ unsafe extern "system" fn static_proc(
     }
 }
 
+const GLASS_CHECKBOX: usize = 1;
+const GLASS_EDIT: usize = 2;
+
+thread_local! {
+    static GLASS_EDIT_DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
 /// Native editing, checkbox interaction and UIA remain in the original
 /// control. Stage its paint so GDI's zero alpha cannot erase dark glyphs.
 pub(super) unsafe fn glass_control(hwnd: HWND) {
     unsafe {
         let mut class = [0u16; 16];
         let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
-        let checkbox = String::from_utf16_lossy(&class[..len.max(0) as usize])
-            .eq_ignore_ascii_case("button")
-            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0xf == BS_AUTOCHECKBOX as u32;
-        if String::from_utf16_lossy(&class[..len.max(0) as usize]).eq_ignore_ascii_case("listbox") {
+        let name = String::from_utf16_lossy(&class[..len.max(0) as usize]);
+        let kind = if name.eq_ignore_ascii_case("button")
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & 0xf == BS_AUTOCHECKBOX as u32
+        {
+            GLASS_CHECKBOX
+        } else if name.eq_ignore_ascii_case("edit") {
+            GLASS_EDIT
+        } else {
+            0
+        };
+        if name.eq_ignore_ascii_case("listbox") {
             SetWindowSubclass(hwnd, Some(list_mouse), 27, 0);
         }
-        SetWindowSubclass(hwnd, Some(glass_control_proc), 26, checkbox as usize);
+        SetWindowSubclass(hwnd, Some(glass_control_proc), 26, kind);
     }
 }
 
@@ -529,6 +546,7 @@ unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
                     | 204
                     | 220
                     | 502
+                    | settings::RELEASE_SETTINGS_CACHE
                     | 308
                     | 400
                     | 602
@@ -605,18 +623,114 @@ unsafe fn paint_check(hwnd: HWND, dc: HDC, bounds: RECT, theme: design::Theme) {
     }
 }
 
+unsafe fn glass_edit_direct_paint(hwnd: HWND, msg: u32, w: WPARAM) -> bool {
+    unsafe {
+        match msg {
+            WM_CHAR
+            | WM_UNICHAR
+            | WM_KEYDOWN
+            | WM_KEYUP
+            | WM_SYSKEYDOWN
+            | WM_LBUTTONDOWN
+            | WM_LBUTTONUP
+            | WM_LBUTTONDBLCLK
+            | WM_RBUTTONDOWN
+            | WM_RBUTTONUP
+            | WM_CAPTURECHANGED
+            | WM_SETFOCUS
+            | WM_KILLFOCUS
+            | WM_ENABLE
+            | WM_SETTEXT
+            | WM_PASTE
+            | WM_CUT
+            | WM_CLEAR
+            | WM_UNDO
+            | EM_REPLACESEL
+            | EM_SETSEL
+            | EM_SCROLL
+            | EM_LINESCROLL
+            | EM_SCROLLCARET
+            | WM_HSCROLL
+            | WM_VSCROLL
+            | WM_MOUSEWHEEL
+            | WM_IME_STARTCOMPOSITION
+            | WM_IME_COMPOSITION
+            | WM_IME_CHAR
+            | WM_IME_ENDCOMPOSITION => true,
+            WM_MOUSEMOVE => {
+                const MK_LBUTTON: usize = 0x0001;
+                w & MK_LBUTTON != 0 || GetCapture() == hwnd
+            }
+            WM_TIMER => GetCapture() == hwnd,
+            _ => false,
+        }
+    }
+}
+
+unsafe fn sync_glass_edit_scroll(hwnd: HWND, msg: u32) {
+    unsafe {
+        if !matches!(
+            msg,
+            WM_CHAR
+                | WM_UNICHAR
+                | WM_KEYDOWN
+                | WM_PASTE
+                | WM_CUT
+                | WM_CLEAR
+                | WM_UNDO
+                | EM_REPLACESEL
+                | EM_SETSEL
+                | EM_SCROLLCARET
+                | WM_IME_COMPOSITION
+                | WM_IME_CHAR
+                | WM_TIMER
+        ) {
+            return;
+        }
+        if GetWindowLongW(hwnd, GWL_STYLE) as u32 & ES_MULTILINE as u32 != 0 {
+            DefSubclassProc(hwnd, EM_SCROLLCARET, 0, 0);
+            return;
+        }
+        let mut rect = RECT::default();
+        SendMessageW(hwnd, EM_GETRECT, 0, &mut rect as *mut RECT as isize);
+        let mut start: u32 = 0;
+        let mut end: u32 = 0;
+        SendMessageW(
+            hwnd,
+            EM_GETSEL,
+            &mut start as *mut u32 as usize,
+            &mut end as *mut u32 as isize,
+        );
+        let len = GetWindowTextLengthW(hwnd).max(0) as u32;
+        if len == 0 || start != end {
+            return;
+        }
+        let probe = end.min(len.saturating_sub(1)) as usize;
+        let pos = SendMessageW(hwnd, EM_POSFROMCHAR, probe, 0) as u32;
+        let x = (pos & 0xffff) as i16 as i32;
+        if x < rect.left || x >= rect.right - 8 {
+            let nudge = if end > 0 { end - 1 } else { 1.min(len) };
+            DefSubclassProc(hwnd, EM_SETSEL, nudge as usize, nudge as isize);
+            DefSubclassProc(hwnd, EM_SETSEL, start as usize, end as isize);
+        }
+    }
+}
+
 unsafe extern "system" fn glass_control_proc(
     hwnd: HWND,
     msg: u32,
     w: WPARAM,
     l: LPARAM,
     id: usize,
-    checkbox: usize,
+    kind: usize,
 ) -> LRESULT {
     unsafe {
-        if matches!(msg, WM_PAINT | WM_PRINTCLIENT)
-            && (checkbox != 0 || interface::glass_active(hwnd))
-        {
+        let checkbox = kind == GLASS_CHECKBOX;
+        let edit = kind == GLASS_EDIT;
+        if msg == WM_ERASEBKGND && (checkbox || interface::glass_active(hwnd)) {
+            return 1;
+        }
+        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && (checkbox || interface::glass_active(hwnd)) {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = if msg == WM_PRINTCLIENT {
                 w as HDC
@@ -625,7 +739,7 @@ unsafe extern "system" fn glass_control_proc(
             };
             let mut bounds: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut bounds);
-            let buffer = design::PaintBuffer::new(dc, bounds);
+            let buffer = design::PaintBuffer::for_window(dc, bounds, hwnd);
             let memory = buffer.as_ref().map_or(dc, |buffer| buffer.dc);
             let theme =
                 design::Theme::new(PALETTE.with(Cell::get).is_some_and(|palette| palette.dark));
@@ -635,7 +749,7 @@ unsafe extern "system" fn glass_control_proc(
                 bounds,
                 if field { theme.field } else { theme.surface },
             );
-            let result = if checkbox != 0 && !theme.high_contrast {
+            let result = if checkbox && !theme.high_contrast {
                 paint_check(hwnd, memory, bounds, theme);
                 0
             } else {
@@ -644,6 +758,29 @@ unsafe extern "system" fn glass_control_proc(
             drop(buffer);
             if msg != WM_PRINTCLIENT {
                 EndPaint(hwnd, &ps);
+            }
+            return result;
+        }
+        if edit && interface::glass_active(hwnd) && glass_edit_direct_paint(hwnd, msg, w) {
+            // Native EDIT draws directly to GetDC() with GDI zero alpha on
+            // keystrokes, focus changes, clicks and drag selection. Suppress
+            // that direct GDI pass via WM_SETREDRAW(0) so DWM never observes a
+            // zero-alpha horizontal stripe, then repaint once via PaintBuffer.
+            let visible = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+            let depth = GLASS_EDIT_DEPTH.with(|d| {
+                let next = d.get().saturating_add(1);
+                d.set(next);
+                next
+            });
+            if depth == 1 && visible {
+                DefSubclassProc(hwnd, WM_SETREDRAW, 0, 0);
+            }
+            let result = DefSubclassProc(hwnd, msg, w, l);
+            GLASS_EDIT_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+            if depth == 1 && visible && IsWindow(hwnd) != 0 {
+                DefSubclassProc(hwnd, WM_SETREDRAW, 1, 0);
+                sync_glass_edit_scroll(hwnd, msg);
+                RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
             }
             return result;
         }
@@ -783,28 +920,48 @@ unsafe fn format_edit(hwnd: HWND, dpi: u32) {
         RemovePropW(hwnd, wide("LiteTray.EditLayout").as_ptr());
     }
 }
-// The system cue uses a fixed gray even on dark surfaces. Keep the native
-// cue for accessibility and let Windows draw the input, caret and selection.
-unsafe fn paint_edit_hint(hwnd: HWND, target: HDC) -> bool {
+// The system cue and disabled edit rendering use fixed system grays even on
+// dark and Liquid Glass surfaces. Keep the native control for editing,
+// selection and accessibility, and paint disabled fields and unfocused empty
+// cue banners cleanly onto `theme.field`.
+unsafe fn paint_custom_edit(hwnd: HWND, target: HDC) -> bool {
     unsafe {
-        if GetFocus() == hwnd || GetWindowTextLengthW(hwnd) != 0 || IsWindowEnabled(hwnd) == 0 {
-            return false;
-        }
-        let mut cue = [0u16; 256];
-        if SendMessageW(
-            hwnd,
-            EM_GETCUEBANNER,
-            cue.as_mut_ptr() as usize,
-            cue.len() as isize,
-        ) == 0
-            || cue[0] == 0
-        {
+        let disabled = IsWindowEnabled(hwnd) == 0;
+        let len = GetWindowTextLengthW(hwnd);
+        if !disabled && (GetFocus() == hwnd || len != 0) {
             return false;
         }
         let theme = design::Theme::new(PALETTE.with(Cell::get).is_some_and(|p| p.dark));
         if theme.high_contrast {
             return false;
         }
+        let display = if len != 0 {
+            let text = window_text(hwnd);
+            let mask = SendMessageW(hwnd, EM_GETPASSWORDCHAR, 0, 0) as u32;
+            if mask != 0 {
+                let ch = char::from_u32(mask).unwrap_or('●');
+                ch.to_string().repeat(text.chars().count())
+            } else {
+                text
+            }
+        } else {
+            let mut cue = [0u16; 256];
+            let has_cue = SendMessageW(
+                hwnd,
+                EM_GETCUEBANNER,
+                cue.as_mut_ptr() as usize,
+                cue.len() as isize,
+            ) != 0
+                && cue[0] != 0;
+            if has_cue {
+                let end = cue.iter().position(|&c| c == 0).unwrap_or(cue.len());
+                String::from_utf16_lossy(&cue[..end])
+            } else if disabled {
+                String::new()
+            } else {
+                return false;
+            }
+        };
         let mut ps = PAINTSTRUCT::default();
         let dc = if target.is_null() {
             BeginPaint(hwnd, &mut ps)
@@ -813,17 +970,28 @@ unsafe fn paint_edit_hint(hwnd: HWND, target: HDC) -> bool {
         };
         let mut bounds = RECT::default();
         GetClientRect(hwnd, &mut bounds);
-        design::fill(dc, bounds, theme.field);
-        SendMessageW(hwnd, EM_GETRECT, 0, &mut bounds as *mut RECT as isize);
-        let end = cue.iter().position(|&c| c == 0).unwrap_or(cue.len());
-        design::text(
-            dc,
-            &String::from_utf16_lossy(&cue[..end]),
-            bounds,
-            SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
-            theme.muted,
-            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
+        let buffer = design::PaintBuffer::for_window(dc, bounds, hwnd);
+        let paint_dc = buffer.as_ref().map_or(dc, |b| b.dc);
+        design::fill(paint_dc, bounds, theme.field);
+        if !display.is_empty() {
+            let mut text_rect = bounds;
+            SendMessageW(hwnd, EM_GETRECT, 0, &mut text_rect as *mut RECT as isize);
+            let multiline = GetWindowLongW(hwnd, GWL_STYLE) as u32 & ES_MULTILINE as u32 != 0;
+            let flags = if multiline {
+                DT_LEFT | DT_WORDBREAK | DT_NOPREFIX
+            } else {
+                DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX
+            };
+            design::text(
+                paint_dc,
+                &display,
+                text_rect,
+                SendMessageW(hwnd, WM_GETFONT, 0, 0) as HFONT,
+                theme.muted,
+                flags,
+            );
+        }
+        drop(buffer);
         if target.is_null() {
             EndPaint(hwnd, &ps);
         }
@@ -840,15 +1008,37 @@ unsafe extern "system" fn edit_proc(
     dpi: usize,
 ) -> LRESULT {
     unsafe {
-        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && paint_edit_hint(hwnd, w as HDC) {
+        if msg == WM_ERASEBKGND && IsWindowEnabled(hwnd) == 0 {
+            let theme = design::Theme::new(PALETTE.with(Cell::get).is_some_and(|p| p.dark));
+            if !theme.high_contrast {
+                return 1;
+            }
+        }
+        if matches!(msg, WM_PAINT | WM_PRINTCLIENT) && paint_custom_edit(hwnd, w as HDC) {
             return 0;
         }
         let result = DefSubclassProc(hwnd, msg, w, l);
         match msg {
             WM_SETTEXT | WM_SIZE | WM_CHAR | WM_PASTE | WM_CUT | WM_CLEAR | EM_REPLACESEL
             | WM_SETFONT => format_edit(hwnd, dpi as u32),
+            WM_ENABLE => {
+                InvalidateRect(hwnd, null(), 0);
+                let parent = GetParent(hwnd);
+                if !parent.is_null() {
+                    let mut r = field_box(hwnd, parent);
+                    let pad = 4 * dpi as i32 / 96;
+                    InflateRect(&mut r, pad, pad);
+                    InvalidateRect(parent, &r, 0);
+                }
+            }
             WM_SETFOCUS | WM_KILLFOCUS => {
-                InvalidateRect(GetParent(hwnd), null(), 0);
+                let parent = GetParent(hwnd);
+                if !parent.is_null() {
+                    let mut r = field_box(hwnd, parent);
+                    let pad = 4 * dpi as i32 / 96;
+                    InflateRect(&mut r, pad, pad);
+                    InvalidateRect(parent, &r, 0);
+                }
             }
             WM_NCDESTROY => {
                 RemovePropW(hwnd, wide(FIELD_PAD).as_ptr());

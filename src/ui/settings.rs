@@ -187,6 +187,16 @@ pub(super) const TOOLTIP_FIELDS: &[(&str, &str)] = &[
     ("周数", "%week%"),
     ("天气", "%weather%"),
     ("当前温度", "%weather_temp%"),
+    ("体感温度", "%weather_feels%"),
+    ("相对湿度", "%weather_humidity%"),
+    ("风向", "%weather_wind_dir%"),
+    ("风速", "%weather_wind%"),
+    ("今日最低温", "%weather_low%"),
+    ("今日最高温", "%weather_high%"),
+    ("降水概率", "%weather_rain%"),
+    ("城市", "%weather_city%"),
+    ("3日天气", "%weather_3day%"),
+    ("近期天气", "%weather_recent%"),
     ("农历", "%lunar%"),
     ("农历智能", "%lunar_smart%"),
     ("农历简写", "%lunar_short%"),
@@ -209,6 +219,7 @@ pub(super) const TOOLTIP_FIELDS: &[(&str, &str)] = &[
     ("分钟", "%minute%"),
     ("秒钟", "%second%"),
     ("上午或下午", "%ampm%"),
+    ("分隔符", "%divider%"),
     ("换行", "%newline%"),
 ];
 
@@ -234,6 +245,7 @@ fn field_dropdown_items(fields: &[(&str, &str)], c: &Config) -> Vec<String> {
     for (label, token) in fields {
         let sample = match *token {
             "%newline%" => "↵".to_string(),
+            "%divider%" => clock::DIVIDER.to_string(),
             _ => {
                 let value = clock::format_with_weather(token, &c.clock, Some(&weather), now);
                 if value.is_empty() {
@@ -243,7 +255,8 @@ fn field_dropdown_items(fields: &[(&str, &str)], c: &Config) -> Vec<String> {
                         _ => value,
                     }
                 } else {
-                    clip_field_sample(&value, 20)
+                    let single_line = value.replace('\n', " / ");
+                    clip_field_sample(&single_line, 20)
                 }
             }
         };
@@ -286,7 +299,7 @@ const AREAS: [Area; 6] = [
     Area {
         title: "时钟",
         icon: icons::Icon::Clock,
-        pages: &[1, 7, 2],
+        pages: &[1, 7, 2, time_sync_settings::PAGE],
     },
     Area {
         title: "提醒",
@@ -411,6 +424,7 @@ impl App {
     pub(super) unsafe fn select_navigation(&self) {
         unsafe {
             let group = area(self.page);
+            let mut changes = Vec::new();
             for a in &AREAS {
                 if a.pages.len() == 1 {
                     continue;
@@ -418,15 +432,44 @@ impl App {
                 for &page in a.pages {
                     let tab = self.field(NAV + page as u16);
                     let show = group.pages.contains(&page);
-                    if (GetWindowLongW(tab, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show {
-                        ShowWindow(tab, if show { SW_SHOWNA } else { SW_HIDE });
+                    if !tab.is_null()
+                        && (GetWindowLongW(tab, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show
+                    {
+                        changes.push((tab, show));
                     }
                 }
             }
-            ShowWindow(
-                self.field(ABOUT_TITLE),
-                if self.page == 5 { SW_SHOWNA } else { SW_HIDE },
-            );
+            let about = self.field(ABOUT_TITLE);
+            let show_about = self.page == 5;
+            if !about.is_null()
+                && (GetWindowLongW(about, GWL_STYLE) as u32 & WS_VISIBLE != 0) != show_about
+            {
+                changes.push((about, show_about));
+            }
+            if changes.is_empty() {
+                return;
+            }
+            let mut hdwp = BeginDeferWindowPos(changes.len() as i32);
+            for &(hwnd, show) in &changes {
+                if hdwp.is_null() {
+                    break;
+                }
+                let flags = SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER
+                    | SWP_NOACTIVATE
+                    | if show {
+                        SWP_SHOWWINDOW
+                    } else {
+                        SWP_HIDEWINDOW
+                    };
+                hdwp = DeferWindowPos(hdwp, hwnd, null_mut(), 0, 0, 0, 0, flags);
+            }
+            if hdwp.is_null() || EndDeferWindowPos(hdwp) == 0 {
+                for &(hwnd, show) in &changes {
+                    ShowWindow(hwnd, if show { SW_SHOWNA } else { SW_HIDE });
+                }
+            }
         }
     }
 }
@@ -517,7 +560,12 @@ fn bound_values(page: usize, config: &Config) -> Option<Vec<u8>> {
             show_lunar,
             show_almanac,
         )),
-        4 => serde_json::to_vec(&(config.language, config.start_with_windows, &config.proxy)),
+        4 => serde_json::to_vec(&(
+            config.language,
+            config.start_with_windows,
+            config.release_settings_cache_on_close,
+            &config.proxy,
+        )),
         appearance_settings::PAGE => serde_json::to_vec(&(&config.interface, config.appearance)),
         6 | 8 | 9 => Ok(Vec::new()),
         _ => return None,
@@ -568,6 +616,7 @@ pub(super) fn home_clock_action(
     }
 }
 pub(super) const LANGUAGE: u16 = 505;
+pub(super) const RELEASE_SETTINGS_CACHE: u16 = 506;
 pub(super) const PRESETS: [(&str, &str, &str); 4] = [
     ("Windows 简洁", "%time%", "%date%"),
     ("日期与星期", "%time%", "%month2%/%day2% %weekday_short%"),
@@ -754,10 +803,25 @@ impl App {
             self.proxy_settings(c, x, w, 286);
             self.flow_divider(proxy_settings::TOOLS, x, 350, w);
             self.section("数据与维护", x, 378, w);
-            self.button("打开配置目录", 503, x, 424, w);
-            self.button("导出诊断信息", 504, x, 470, w);
-            self.divider(x, 524, w);
-            self.button("退出 ChronoTray", EXIT, x, 544, w);
+            self.check(
+                "关闭设置窗口时释放页面缓存",
+                c.release_settings_cache_on_close,
+                RELEASE_SETTINGS_CACHE,
+                x,
+                424,
+                w,
+            );
+            self.caption(
+                "关闭设置后释放缓存页面并整理内存，重新打开时按需重建",
+                x,
+                456,
+                w,
+                24,
+            );
+            self.button("打开配置目录", 503, x, 490, w);
+            self.button("导出诊断信息", 504, x, 536, w);
+            self.divider(x, 590, w);
+            self.button("退出 ChronoTray", EXIT, x, 610, w);
             self.sync_proxy_controls();
         }
     }

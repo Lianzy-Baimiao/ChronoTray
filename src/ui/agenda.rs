@@ -2214,23 +2214,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 if let Ok(view) = (*raw).try_borrow() {
                     let t = design::Theme::new(view.dark);
-                    SetTextColor(
-                        w as HDC,
-                        if !GetPropW(l as HWND, wide("LiteTray.Muted").as_ptr()).is_null() {
-                            t.muted
-                        } else {
-                            t.text
-                        },
-                    );
-                    SetBkColor(
-                        w as HDC,
-                        if msg == WM_CTLCOLOREDIT {
-                            t.field
-                        } else {
-                            t.surface
-                        },
-                    );
-                    return if msg == WM_CTLCOLOREDIT {
+                    let field = msg == WM_CTLCOLOREDIT
+                        || !GetPropW(l as HWND, wide("LiteTray.Field").as_ptr()).is_null();
+                    let muted = (msg == WM_CTLCOLORSTATIC
+                        && field
+                        && IsWindowEnabled(l as HWND) == 0)
+                        || !GetPropW(l as HWND, wide("LiteTray.Muted").as_ptr()).is_null();
+                    SetTextColor(w as HDC, if muted { t.muted } else { t.text });
+                    SetBkColor(w as HDC, if field { t.field } else { t.surface });
+                    return if field {
                         view.field_brush as isize
                     } else {
                         view.brush as isize

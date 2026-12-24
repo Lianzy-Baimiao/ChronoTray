@@ -113,7 +113,7 @@ impl App {
 
     pub(super) unsafe fn sync_proxy_controls(&self) {
         unsafe {
-            if self.page != PAGE {
+            if self.page != PAGE || self.page_host.is_null() {
                 return;
             }
             let mode = self.selected(MODE);
@@ -246,7 +246,7 @@ impl App {
                 return;
             }
             self.proxy_test.active = None;
-            let current = if self.page == PAGE {
+            let current = if self.page == PAGE && !self.page_host.is_null() {
                 self.collect_proxy().ok()
             } else {
                 Some(self.draft.proxy.clone())

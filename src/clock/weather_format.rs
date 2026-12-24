@@ -1,7 +1,7 @@
 //! The same weather fields feed taskbar text, tooltips and the settings preview.
 //! Provider strings are substituted once and never interpreted as templates.
 use crate::weather::{Weather, WeatherResult};
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Duration, Local, NaiveDate};
 
 pub const FIELDS: &[(&str, &str, bool)] = &[
     ("weather_condition", "天气状况", false),
@@ -52,6 +52,9 @@ fn field(token: &str) -> Option<(&str, usize)> {
 }
 pub(super) fn supports(token: &str) -> bool {
     field(token).is_some()
+}
+pub(super) fn supports_multiline(token: &str) -> bool {
+    matches!(token, "weather_3day" | "weather_recent")
 }
 pub fn with_precision(template: &str, precision: usize) -> String {
     super::substitute(template, |token| {
@@ -168,6 +171,93 @@ pub(super) fn value(token: &str, result: Option<&WeatherResult>, now: DateTime<L
         _ => "—".into(),
     }
 }
+
+fn day_label(date_str: &str, today: NaiveDate) -> String {
+    let Ok(date) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else {
+        return date_str.chars().take(16).collect();
+    };
+    let short_weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        [date.weekday().num_days_from_monday() as usize];
+    let prefix = match (date - today).num_days() {
+        0 => crate::i18n::tr("今天"),
+        1 => crate::i18n::tr("明天"),
+        2 if !crate::i18n::english() => "后天",
+        _ => crate::i18n::tr(short_weekday),
+    };
+    format!("{prefix} {}/{}", date.month(), date.day())
+}
+
+fn format_days(w: &Weather, now: DateTime<Local>, max_days: usize) -> String {
+    if w.days.is_empty() {
+        return "—".into();
+    }
+    let today = now.date_naive();
+    let today_str = today.format("%Y-%m-%d").to_string();
+    let start = w
+        .days
+        .iter()
+        .position(|day| day.date >= today_str)
+        .unwrap_or(0);
+    let sep = if crate::i18n::english() { "–" } else { "～" };
+    let lines: Vec<String> = w.days[start..]
+        .iter()
+        .take(max_days)
+        .map(|day| {
+            let label = day_label(&day.date, today);
+            let desc: String = crate::i18n::tr(&day.description).chars().take(32).collect();
+            let low = number(Some(day.low_c), 0, "°", -100., 65.);
+            let high = number(Some(day.high_c), 0, "°C", -100., 65.);
+            format!("{label}  {desc}  {low}{sep}{high}")
+        })
+        .collect();
+    if lines.is_empty() {
+        "—".into()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn format_recent(w: &Weather, now: DateTime<Local>, max_hours: usize) -> String {
+    let hours = w.upcoming_hours(now.with_timezone(&chrono::Utc));
+    if hours.is_empty() {
+        return format_days(w, now, 3);
+    }
+    let rain_label = crate::i18n::tr("降水");
+    let lines: Vec<String> = hours
+        .into_iter()
+        .take(max_hours)
+        .map(|hour| {
+            let at = hour.at.with_timezone(&Local).format("%H:%M");
+            let desc: String = crate::i18n::tr(&hour.description).chars().take(32).collect();
+            let temp = number(Some(hour.temperature_c), 0, "°C", -100., 65.);
+            if hour
+                .precipitation_probability
+                .is_some_and(|p| p.is_finite() && (0. ..=100.).contains(&p))
+            {
+                let rain = number(hour.precipitation_probability, 0, "%", 0., 100.);
+                format!("{at}  {desc}  {temp}  {rain_label} {rain}")
+            } else {
+                format!("{at}  {desc}  {temp}")
+            }
+        })
+        .collect();
+    lines.join("\n")
+}
+
+pub(super) fn multiline_value(
+    token: &str,
+    result: Option<&WeatherResult>,
+    now: DateTime<Local>,
+) -> String {
+    let Some(w) = result.and_then(|r| r.weather.as_ref()) else {
+        return "—".into();
+    };
+    match token {
+        "weather_3day" => format_days(w, now, 3),
+        "weather_recent" => format_recent(w, now, 4),
+        _ => "—".into(),
+    }
+}
 pub fn format(template: &str, result: Option<&WeatherResult>, now: DateTime<Local>) -> String {
     if result.and_then(|r| r.weather.as_ref()).is_none() {
         return "天气暂无数据".into();
@@ -183,15 +273,21 @@ pub fn format(template: &str, result: Option<&WeatherResult>, now: DateTime<Loca
 
 /// Explicitly labelled sample data used only by the settings preview.
 pub fn sample(now: DateTime<Local>) -> WeatherResult {
-    let now = now.with_timezone(&chrono::Utc);
+    let today = now.date_naive();
+    let now_utc = now.with_timezone(&chrono::Utc);
+    let day = |offset: i64| {
+        (today + Duration::days(offset))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
     WeatherResult {
         weather: Some(Weather {
             provider: crate::config::Provider::OpenMeteo,
             city: "示例城市".into(),
             latitude: 0.,
             longitude: 0.,
-            data_at: now,
-            fetched_at: now,
+            data_at: now_utc,
+            fetched_at: now_utc,
             temperature_c: 23.4,
             feels_like_c: Some(25.1),
             humidity_percent: Some(68.),
@@ -201,18 +297,52 @@ pub fn sample(now: DateTime<Local>) -> WeatherResult {
             visibility_km: Some(16.),
             description: "晴".into(),
             kind: "示例天气".into(),
-            days: vec![crate::weather::DailyForecast {
-                date: now.with_timezone(&Local).format("%Y-%m-%d").to_string(),
-                low_c: 19.,
-                high_c: 27.,
-                description: "晴".into(),
-            }],
-            hourly: vec![crate::weather::HourlyForecast {
-                at: now,
-                temperature_c: 23.4,
-                description: "晴".into(),
-                precipitation_probability: Some(20.),
-            }],
+            days: vec![
+                crate::weather::DailyForecast {
+                    date: day(0),
+                    low_c: 19.,
+                    high_c: 27.,
+                    description: "晴".into(),
+                },
+                crate::weather::DailyForecast {
+                    date: day(1),
+                    low_c: 18.,
+                    high_c: 25.,
+                    description: "多云".into(),
+                },
+                crate::weather::DailyForecast {
+                    date: day(2),
+                    low_c: 16.,
+                    high_c: 22.,
+                    description: "小雨".into(),
+                },
+            ],
+            hourly: vec![
+                crate::weather::HourlyForecast {
+                    at: now_utc,
+                    temperature_c: 23.4,
+                    description: "晴".into(),
+                    precipitation_probability: Some(20.),
+                },
+                crate::weather::HourlyForecast {
+                    at: now_utc + Duration::hours(1),
+                    temperature_c: 24.1,
+                    description: "晴".into(),
+                    precipitation_probability: Some(10.),
+                },
+                crate::weather::HourlyForecast {
+                    at: now_utc + Duration::hours(2),
+                    temperature_c: 23.0,
+                    description: "多云".into(),
+                    precipitation_probability: Some(15.),
+                },
+                crate::weather::HourlyForecast {
+                    at: now_utc + Duration::hours(3),
+                    temperature_c: 21.5,
+                    description: "阴".into(),
+                    precipitation_probability: Some(30.),
+                },
+            ],
         }),
         cached: false,
         fallback: false,
@@ -280,5 +410,41 @@ mod tests {
         assert_eq!(format("%weather_temp%", None, now), "天气暂无数据");
         result.cached = true;
         assert_eq!(value("weather_status", Some(&result), now), "离线缓存");
+    }
+
+    #[test]
+    fn multiline_forecast_tokens_format_3day_and_recent_weather() {
+        let now = Local::now();
+        let mut result = sample(now);
+        assert!(supports_multiline("weather_3day"));
+        assert!(supports_multiline("weather_recent"));
+        assert!(!supports("weather_3day"));
+        assert!(!supports("weather_recent"));
+        assert!(validate("%weather_3day%").is_err());
+        assert!(validate("%weather_recent%").is_err());
+
+        let three = multiline_value("weather_3day", Some(&result), now);
+        let lines: Vec<_> = three.lines().collect();
+        assert_eq!(lines.len(), 3, "3-day forecast should have 3 lines: {three}");
+        assert!(lines[0].contains("19°") && lines[0].contains("27°C"));
+        assert!(lines[1].contains("18°") && lines[1].contains("25°C"));
+        assert!(lines[2].contains("16°") && lines[2].contains("22°C"));
+
+        let recent = multiline_value("weather_recent", Some(&result), now);
+        let rlines: Vec<_> = recent.lines().collect();
+        assert_eq!(
+            rlines.len(),
+            4,
+            "recent forecast should show 4 upcoming hours: {recent}"
+        );
+        assert!(rlines[0].contains("23°C") && rlines[0].contains("20%"));
+
+        // When hourly data is absent, recent weather falls back to 3-day forecast.
+        result.weather.as_mut().unwrap().hourly.clear();
+        assert_eq!(multiline_value("weather_recent", Some(&result), now), three);
+
+        // When weather is unavailable, both return em-dash.
+        assert_eq!(multiline_value("weather_3day", None, now), "—");
+        assert_eq!(multiline_value("weather_recent", None, now), "—");
     }
 }

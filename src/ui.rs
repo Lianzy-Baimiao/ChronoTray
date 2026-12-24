@@ -30,6 +30,7 @@ mod settings;
 mod settings_open;
 #[cfg(test)]
 mod startup_checks;
+mod time_sync_settings;
 mod typography;
 #[cfg(test)]
 mod update_checks;
@@ -110,7 +111,7 @@ const UPDATE: u16 = 31;
 const OPEN_RELEASE: u16 = 32;
 const EXIT: u16 = 33;
 const CALENDAR: u16 = 34;
-const PAGES: [&str; 15] = [
+const PAGES: [&str; 16] = [
     "", // Keep existing page IDs stable for navigation commands.
     "时钟显示",
     "交互与多屏",
@@ -126,6 +127,7 @@ const PAGES: [&str; 15] = [
     "界面外观",
     "时间弹层",
     "云同步",
+    "时间同步",
 ];
 thread_local! {static STATE:RefCell<Option<App>>=const{RefCell::new(None)};}
 // Independent of App's modal-dialog borrow. Each native call retains its own
@@ -157,6 +159,7 @@ enum UpdateTrigger {
 
 enum Event {
     Cloud(Box<cloud_settings::Response>),
+    TimeSync(Box<time_sync_settings::Response>),
     Diagnostics(Result<std::path::PathBuf, String>),
     Compatibility(Result<Box<compatibility::Snapshot>, String>),
     CompatibilityExport(Result<std::path::PathBuf, String>),
@@ -219,6 +222,7 @@ struct App {
     location: weather_location::State,
     proxy_test: proxy_settings::State,
     cloud: cloud_settings::State,
+    time_sync: time_sync_settings::State,
     update: Option<Result<UpdateStatus, String>>,
 
     monitor_snapshot: monitors::Snapshot,
@@ -246,6 +250,7 @@ fn secondary_page() -> usize {
         Some("weather-format") => 11,
         Some("appearance" | "interface") => appearance_settings::PAGE + 1,
         Some("cloud" | "sync") => cloud_settings::PAGE + 1,
+        Some("time-sync" | "ntp") => time_sync_settings::PAGE + 1,
         Some("proxy") => proxy_settings::PAGE + 1,
         _ => 0,
     }
@@ -430,6 +435,7 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             location: Default::default(),
             proxy_test: Default::default(),
             cloud: Default::default(),
+            time_sync: Default::default(),
             update: None,
 
             monitor_snapshot: displays::collect(),
@@ -479,7 +485,11 @@ pub fn run(config: Config, mode: &str) -> Result<(), String> {
             service.set_weather(app.clock_weather());
         }
         let resources = init.elapsed();
-        app.render();
+        if mode == "--background" && app.saved.release_settings_cache_on_close {
+            app.update_taskbar_views();
+        } else {
+            app.render();
+        }
         let render = init.elapsed();
         app.add_tray();
         let tray = init.elapsed();
@@ -1203,10 +1213,52 @@ impl App {
             self.update_views();
             #[cfg(test)]
             let show_timing = navigation_timing::scope(navigation_timing::Phase::ShowPage);
-            ShowWindow(self.page_host, SW_SHOWNA);
-            if !old_page.is_null() {
-                if let Some(key) = old_key.filter(|key| key.page != self.page && !rebuild_shell) {
+            let swap_count = if old_page.is_null() || old_page == self.page_host {
+                1
+            } else {
+                2
+            };
+            let mut hdwp = BeginDeferWindowPos(swap_count);
+            if !hdwp.is_null() {
+                hdwp = DeferWindowPos(
+                    hdwp,
+                    self.page_host,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            if !hdwp.is_null() && swap_count == 2 {
+                hdwp = DeferWindowPos(
+                    hdwp,
+                    old_page,
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+                );
+            }
+            if hdwp.is_null() || EndDeferWindowPos(hdwp) == 0 {
+                SetWindowPos(
+                    self.page_host,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                if swap_count == 2 {
                     ShowWindow(old_page, SW_HIDE);
+                }
+            }
+            if !old_page.is_null() && old_page != self.page_host {
+                if let Some(key) = old_key.filter(|key| key.page != self.page && !rebuild_shell) {
                     self.settings_cache.push(settings::CachedPage {
                         key,
                         window: old_page,
@@ -1280,6 +1332,7 @@ impl App {
                 3 => self.weather_settings(c, width),
                 4 => self.general_settings(c, width),
                 cloud_settings::PAGE => self.cloud_settings(c, width),
+                time_sync_settings::PAGE => self.time_sync_settings(c, width),
                 5 => self.about_settings(c, width),
 
                 7 => self.style_settings(c, width),
@@ -1300,7 +1353,7 @@ impl App {
                 }
                 _ => {}
             }
-            if matches!(self.page, 1..=5 | 7 | 10..=cloud_settings::PAGE) {
+            if matches!(self.page, 1..=5 | 7 | 10..=time_sync_settings::PAGE) {
                 page::finish(self.page_host);
             }
         }
@@ -1381,12 +1434,47 @@ impl App {
         }
     }
 
+    unsafe fn release_settings_cache(&mut self) {
+        unsafe {
+            KillTimer(self.hwnd, PREBUILD_TIMER);
+            for page in self.settings_cache.drain(..) {
+                DestroyWindow(page.window);
+            }
+            let old_page = self.page_host;
+            if !old_page.is_null() {
+                self.children
+                    .retain(|&child| child != old_page && IsChild(old_page, child) == 0);
+                self.fields
+                    .retain(|_, child| *child != old_page && IsChild(old_page, *child) == 0);
+                DestroyWindow(old_page);
+                self.page_host = null_mut();
+            }
+            self.settings_key = None;
+            typography::invalidate();
+            if self.panel_cache.iter().all(|&p| IsWindowVisible(p) == 0) {
+                #[link(name = "kernel32")]
+                unsafe extern "system" {
+                    fn SetProcessWorkingSetSize(
+                        process: HANDLE,
+                        min_size: usize,
+                        max_size: usize,
+                    ) -> i32;
+                }
+                SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+            }
+        }
+    }
+
     fn collect_page(&mut self) -> Result<(), String> {
         #[cfg(test)]
         let _timing = navigation_timing::scope(navigation_timing::Phase::CollectPage);
+        if self.page_host.is_null() || unsafe { IsWindow(self.page_host) == 0 } {
+            return Ok(());
+        }
         let mut c = self.draft.clone();
         match self.page {
             cloud_settings::PAGE => c.cloud = self.collect_cloud(),
+            time_sync_settings::PAGE => c.time_sync = self.collect_time_sync(),
             1 => {
                 c.clock.top_line = self.text(201);
                 c.clock.bottom_line = self.text(202);
@@ -1449,6 +1537,7 @@ impl App {
             4 => {
                 c.proxy = self.collect_proxy()?;
                 c.start_with_windows = self.checked(502);
+                c.release_settings_cache_on_close = self.checked(settings::RELEASE_SETTINGS_CACHE);
                 c.language = match self.selected(settings::LANGUAGE) {
                     1 => Language::ZhCn,
                     2 => Language::En,
@@ -1608,12 +1697,28 @@ impl App {
         }
     }
     unsafe fn save(&mut self) -> Result<(), String> {
-        unsafe { self.save_with_startup(startup::set_enabled) }
+        unsafe {
+            self.save_with_hooks(
+                startup::set_enabled,
+                chronotray::platform::time_sync::configure_task,
+            )
+        }
     }
+    #[cfg(test)]
     unsafe fn save_with_startup(
         &mut self,
-        mut set_startup: impl FnMut(bool) -> Result<(), String>,
+        set_startup: impl FnMut(bool) -> Result<(), String>,
     ) -> Result<(), String> {
+        unsafe { self.save_with_hooks(set_startup, |_| Ok(())) }
+    }
+    unsafe fn save_with_hooks(
+        &mut self,
+        mut set_startup: impl FnMut(bool) -> Result<(), String>,
+        mut set_time_sync_task: impl FnMut(
+            chronotray::platform::time_sync::TaskChange,
+        ) -> Result<(), String>,
+    ) -> Result<(), String> {
+        use chronotray::platform::time_sync::TaskChange;
         unsafe {
             self.collect_page()?;
             self.draft.validate()?;
@@ -1624,15 +1729,40 @@ impl App {
             {
                 set_startup(self.draft.start_with_windows)?;
             }
+            let time_sync_task_changed = old.time_sync.automatic != self.draft.time_sync.automatic
+                || (self.draft.time_sync.automatic
+                    && old.time_sync.interval != self.draft.time_sync.interval);
+            if time_sync_task_changed {
+                let change = if self.draft.time_sync.automatic {
+                    TaskChange::Enable(self.draft.time_sync.interval)
+                } else {
+                    TaskChange::Disable
+                };
+                if let Err(error) = set_time_sync_task(change) {
+                    if old.start_with_windows != self.draft.start_with_windows {
+                        let _ = set_startup(old.start_with_windows);
+                    }
+                    return Err(error);
+                }
+            }
             if let Err(error) = self.save_config_and_credentials() {
                 if old.start_with_windows != self.draft.start_with_windows {
                     set_startup(old.start_with_windows)
                         .map_err(|rollback| format!("{error}；恢复开机启动设置失败：{rollback}"))?;
                 }
+                if time_sync_task_changed {
+                    let rollback = if old.time_sync.automatic {
+                        TaskChange::Enable(old.time_sync.interval)
+                    } else {
+                        TaskChange::Disable
+                    };
+                    let _ = set_time_sync_task(rollback);
+                }
                 return Err(error);
             }
             self.saved = self.draft.clone();
             self.cloud.changed();
+            self.time_sync.invalidate_cached_status();
             self.apply_saved_settings();
             Ok(())
         }
@@ -1830,16 +1960,20 @@ impl App {
         #[cfg(test)]
         let _timing = navigation_timing::scope(navigation_timing::Phase::UpdateViews);
         unsafe {
-            agenda::tick(self.field(agenda::ID));
-            if matches!(self.page, settings::PANEL | appearance_settings::PAGE) {
-                self.update_canvas();
-            }
-            self.update_clock_samples();
-            self.update_tooltip_sample();
-            if matches!(self.page, 1 | 7 | 10) && IsWindowVisible(self.hwnd) != 0 {
-                let preview = self.field(widgets::PREVIEW);
-                widgets::refresh_preview_tooltip(preview);
-                InvalidateRect(preview, null(), 0);
+            if !self.page_host.is_null() {
+                agenda::tick(self.field(agenda::ID));
+                if matches!(self.page, settings::PANEL | appearance_settings::PAGE) {
+                    self.update_canvas();
+                }
+                self.update_clock_samples();
+                self.update_tooltip_sample();
+                if matches!(self.page, 1 | 7 | 10) && IsWindowVisible(self.hwnd) != 0 {
+                    let preview = self.field(widgets::PREVIEW);
+                    if !preview.is_null() {
+                        widgets::refresh_preview_tooltip(preview);
+                        InvalidateRect(preview, null(), 0);
+                    }
+                }
             }
             self.update_taskbar_views();
             if let Some(preview) = &self.preview {
@@ -2031,6 +2165,7 @@ impl App {
                         }
                     }
                     Event::Cloud(response) => self.receive_cloud(*response),
+                    Event::TimeSync(response) => self.receive_time_sync(*response),
                     Event::Location(serial, result) => self.receive_location(serial, result),
                     Event::ProxyTest(serial, proxy, result) => {
                         self.receive_proxy_test(serial, proxy, result)
@@ -2489,6 +2624,7 @@ impl App {
         unsafe {
             match self.page {
                 cloud_settings::PAGE => self.cloud_input(id),
+                time_sync_settings::PAGE => self.time_sync_input(id),
                 settings::PANEL if id == panel_settings::LAYOUT => {
                     self.edit_panel(id);
                     self.sync_draft_actions(false);
@@ -2653,6 +2789,11 @@ impl App {
                     if self.page == cloud_settings::PAGE =>
                 {
                     self.cloud_command(id)
+                }
+                time_sync_settings::TEST..=time_sync_settings::AUTOMATIC
+                    if self.page == time_sync_settings::PAGE =>
+                {
+                    self.time_sync_command(id)
                 }
                 proxy_settings::TEST if self.page == proxy_settings::PAGE => {
                     self.start_proxy_test();
@@ -3153,6 +3294,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             return 0;
         }
         if msg == WM_SHOWWINDOW && w != 0 {
+            STATE.with(|state| {
+                if let Ok(mut state) = state.try_borrow_mut()
+                    && let Some(app) = state.as_mut()
+                    && app.page_host.is_null()
+                {
+                    app.render();
+                }
+            });
             schedule_prebuild(hwnd);
         }
         let taskbar_wakeup = matches!(msg, taskbar_clock::WM_PREPARED | WM_TASKBAR_CONFIGURED);
@@ -3348,7 +3497,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_COMMAND => {
                     let id = (w & 0xffff) as u16;
                     let notification = (w >> 16) as u32;
-                    let from_page = l != 0 && GetParent(l as HWND) == app.page_host;
+                    let from_page =
+                        l != 0 && !app.page_host.is_null() && GetParent(l as HWND) == app.page_host;
                     if from_page && matches!(notification, EN_CHANGE | CBN_SELCHANGE) {
                         app.settings_input(id, notification);
                     } else if notification == BN_CLICKED {
@@ -3359,6 +3509,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                                 id,
                                 308 | 400
                                     | 502
+                                    | settings::RELEASE_SETTINGS_CACHE
                                     | 602
                                     | 603
                                     | settings::VOLUME_SCROLL
@@ -3384,6 +3535,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_CLOSE => {
                     if app.finish_settings(false) {
                         ShowWindow(hwnd, SW_HIDE);
+                        if app.saved.release_settings_cache_on_close {
+                            app.release_settings_cache();
+                        }
                     }
                     app.schedule_tick();
                     Some(0)
@@ -3471,11 +3625,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     // A broadcast between clock press and release must not
                     // destroy the flyout the release is about to toggle.
                     app.refresh_resources();
-                    app.render();
-                    app.restore_inputs(fields);
+                    if IsWindowVisible(hwnd) != 0
+                        || !app.saved.release_settings_cache_on_close
+                        || !app.page_host.is_null()
+                    {
+                        app.render();
+                        app.restore_inputs(fields);
+                    }
                     Some(0)
                 }
 
+                WM_TIMECHANGE => {
+                    app.update_views();
+                    app.sync_desktop_clocks();
+                    app.schedule_tick();
+                    if app.page == time_sync_settings::PAGE && !app.page_host.is_null() {
+                        app.render();
+                    }
+                    Some(0)
+                }
                 WM_TIMER => {
                     app.refresh_visible_holidays();
                     app.organizer_tick();
@@ -3544,11 +3712,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 }
                 WM_SIZE => {
                     if w != SIZE_MINIMIZED as usize {
+                        let visible = IsWindowVisible(hwnd) != 0;
+                        if !visible
+                            && app.saved.release_settings_cache_on_close
+                            && app.page_host.is_null()
+                        {
+                            return Some(0);
+                        }
                         let fields = app.input_snapshot();
                         let _ = app.collect_page();
                         // The new size rebuilds every control. Paint once,
                         // when all of them are in place.
-                        let visible = IsWindowVisible(hwnd) != 0;
                         if visible {
                             SendMessageW(hwnd, WM_SETREDRAW, 0, 0);
                         }
@@ -3586,8 +3760,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                         rect.bottom - rect.top,
                         SWP_NOZORDER,
                     );
-                    app.render();
-                    app.restore_inputs(fields);
+                    if IsWindowVisible(hwnd) != 0
+                        || !app.saved.release_settings_cache_on_close
+                        || !app.page_host.is_null()
+                    {
+                        app.render();
+                        app.restore_inputs(fields);
+                    }
                     PostMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
                     Some(0)
                 }
@@ -3598,9 +3777,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     Some(1)
                 }
                 WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-                    SetTextColor(w as HDC, app.text_color());
-                    SetBkColor(w as HDC, app.bg_color());
-                    Some(app.background as isize)
+                    let field = !GetPropW(l as HWND, wide("LiteTray.Field").as_ptr()).is_null();
+                    let t = design::Theme::new(app.dark());
+                    let muted = field && IsWindowEnabled(l as HWND) == 0;
+                    SetTextColor(w as HDC, if muted { t.muted } else { app.text_color() });
+                    SetBkColor(
+                        w as HDC,
+                        if field {
+                            app.edit_color()
+                        } else {
+                            app.bg_color()
+                        },
+                    );
+                    Some(
+                        if field {
+                            app.edit_background
+                        } else {
+                            app.background
+                        } as isize,
+                    )
                 }
                 WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                     SetTextColor(w as HDC, app.text_color());
@@ -3665,9 +3860,25 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
                     Some(1)
                 }
                 WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-                    SetTextColor(w as HDC, app.text_color());
-                    SetBkColor(w as HDC, app.bg_color());
-                    Some(app.background as isize)
+                    let field = !GetPropW(l as HWND, wide("LiteTray.Field").as_ptr()).is_null();
+                    let t = design::Theme::new(app.dark());
+                    let muted = field && IsWindowEnabled(l as HWND) == 0;
+                    SetTextColor(w as HDC, if muted { t.muted } else { app.text_color() });
+                    SetBkColor(
+                        w as HDC,
+                        if field {
+                            app.edit_color()
+                        } else {
+                            app.bg_color()
+                        },
+                    );
+                    Some(
+                        if field {
+                            app.edit_background
+                        } else {
+                            app.background
+                        } as isize,
+                    )
                 }
                 _ => None,
             }
@@ -3783,17 +3994,30 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
             }
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let t = design::Theme::new(p.dark);
+                let field = !GetPropW(l as HWND, wide("LiteTray.Field").as_ptr()).is_null();
                 let surface = !GetPropW(l as HWND, wide("LiteTray.Surface").as_ptr()).is_null();
-                SetTextColor(
+                let muted = (field && IsWindowEnabled(l as HWND) == 0)
+                    || !GetPropW(l as HWND, wide("LiteTray.Muted").as_ptr()).is_null();
+                SetTextColor(w as HDC, if muted { t.muted } else { p.text });
+                SetBkColor(
                     w as HDC,
-                    if !GetPropW(l as HWND, wide("LiteTray.Muted").as_ptr()).is_null() {
-                        t.muted
+                    if field {
+                        p.edit_bg
+                    } else if surface {
+                        t.surface
                     } else {
-                        p.text
+                        p.bg
                     },
                 );
-                SetBkColor(w as HDC, if surface { t.surface } else { p.bg });
-                Some(if surface { p.surface } else { p.background } as isize)
+                Some(
+                    if field {
+                        p.edit
+                    } else if surface {
+                        p.surface
+                    } else {
+                        p.background
+                    } as isize,
+                )
             }
             WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 SetTextColor(w as HDC, p.text);
@@ -3872,6 +4096,9 @@ unsafe fn paint_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LR
                     || !GetPropW(item.hwndItem, wide("LiteTray.Selected").as_ptr()).is_null();
                 let primary = item.CtlID == SAVE as u32
                     || (p.active == NAV + 1 && id == 212 && item.itemState & ODS_DISABLED == 0)
+                    || (p.active == NAV + time_sync_settings::PAGE as u16
+                        && id == time_sync_settings::SYNC
+                        && item.itemState & ODS_DISABLED == 0)
                     || id == settings::HOME_CLOCK_ACTION
                     || (matches!(
                         item.CtlID as u16,

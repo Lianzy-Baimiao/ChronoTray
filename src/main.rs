@@ -15,6 +15,8 @@ fn main() {
                 "--diagnose"
                     | "--upgrade-startup"
                     | "--uninstall-startup"
+                    | "--sync-system-time"
+                    | "--configure-time-sync-task"
                     | "--compatibility-report"
                     | "--weather-check"
                     | "--check-updates"
@@ -53,10 +55,18 @@ fn run() -> Result<(), String> {
     // Setup runs these commands synchronously, before profile access or UI initialization.
     match arguments.first().map(String::as_str) {
         Some("--upgrade-startup") => {
+            platform::time_sync::try_lifecycle_sync(false);
             return platform::startup::apply(platform::startup::Change::Upgrade);
         }
         Some("--uninstall-startup") => {
+            platform::time_sync::try_lifecycle_sync(true);
             return platform::startup::apply(platform::startup::Change::Uninstall);
+        }
+        Some("--sync-system-time") => {
+            return platform::time_sync::run_sync_cli(&arguments[1..]);
+        }
+        Some("--configure-time-sync-task") => {
+            return platform::time_sync::run_configure_task_cli(&arguments[1..]);
         }
         _ => {}
     }

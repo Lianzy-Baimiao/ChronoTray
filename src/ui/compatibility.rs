@@ -1287,7 +1287,7 @@ impl App {
     }
     pub(super) unsafe fn sync_compatibility_controls(&self) {
         unsafe {
-            if self.page != PAGE {
+            if self.page != PAGE || self.page_host.is_null() {
                 return;
             }
             let state = &self.compatibility;

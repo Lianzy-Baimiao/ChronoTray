@@ -698,6 +698,7 @@ impl App {
             let old_dpi = interface::layout_dpi(self.dpi);
             self.draft = self.saved.clone();
             self.cloud.discard();
+            self.time_sync.discard();
             for page in self.settings_cache.drain(..) {
                 DestroyWindow(page.window);
             }

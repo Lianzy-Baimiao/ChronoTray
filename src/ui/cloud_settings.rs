@@ -224,7 +224,7 @@ impl App {
     }
     unsafe fn refresh_cloud(&self) {
         unsafe {
-            if self.page != PAGE {
+            if self.page != PAGE || self.page_host.is_null() {
                 return;
             }
             set_text(self.field(MESSAGE), &self.cloud.message);
