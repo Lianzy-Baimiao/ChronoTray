@@ -5,7 +5,7 @@
 
 [English](README.md) · **简体中文**
 
-ChronoTray（托盘日历）是一款开源的 Windows 任务栏日历。自定义时钟，单击即可查看日历、天气和今天的安排。
+ChronoTray（托盘日历）是一款开源的 Windows 任务栏日历，采用原生 Rust 与 Win32 编写。自定义时钟，单击即可查看日历、天气和今天的安排；默认开启关闭设置页释放缓存后，双屏后台常驻平均仅占约 **1–2 MB** 内存（空载可低至 ~0.9 MB，任务管理器专用工作集口径）。
 
 [**下载 Windows x64 版**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [更新记录](CHANGELOG.md) · [使用指南](docs/usage.md)
 
