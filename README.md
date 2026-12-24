@@ -5,7 +5,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-ChronoTray is an open-source taskbar calendar for Windows, built with native Rust and Win32. Customize the clock and click it to see your calendar, weather and plans for the day. With settings-page cache release enabled by default, background usage on dual monitors averages around **1–2 MB** (down to ~0.9 MB when idle, Task Manager private working set).
+ChronoTray is an open-source taskbar calendar for Windows, built with native Rust and Win32. Customize the clock and click it to see your calendar, weather and plans for the day. With settings-page cache release enabled by default, background usage on dual monitors averages around **1–2 MB** (down to ~0.9 MB when idle), rising temporarily up to ~**10 MB** while the settings window or flyouts are open and dropping back after they close (Task Manager private working set).
 
 [**Download for Windows x64**](https://github.com/Lianzy-Baimiao/ChronoTray/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/usage.md)
 
