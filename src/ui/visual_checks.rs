@@ -7847,3 +7847,46 @@ fn settings_close_releases_and_rebuilds_cache_when_enabled() {
     });
 }
 
+#[test]
+fn background_idle_trim_runs_and_cancels_on_show() {
+    on_isolated_desktop(|| unsafe {
+        let path = std::env::temp_dir().join("litetray-idle-trim-unused.json");
+        let app = app_for_check(false, 96, &path);
+        assert!(app.saved.release_settings_cache_on_close);
+        assert!(app.page_host.is_null());
+        let hwnd = app.hwnd;
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        STATE.with(|s| *s.borrow_mut() = Some(app));
+
+        // Background startup prewarms panels and schedules IDLE_TRIM_TIMER while hidden.
+        SendMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
+        SendMessageW(hwnd, WM_TIMER, IDLE_TRIM_TIMER, 0);
+        STATE.with(|s| {
+            let app = s.borrow();
+            let app = app.as_ref().unwrap();
+            assert!(
+                app.page_host.is_null(),
+                "idle trim must not instantiate hidden settings page"
+            );
+            assert!(
+                !app.panel_cache.is_empty(),
+                "idle trim must keep prewarmed panels intact"
+            );
+        });
+
+        // Showing settings cancels any pending idle trim and builds page_host cleanly.
+        SendMessageW(hwnd, WM_PREPARE_PANELS, 0, 0);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        STATE.with(|s| {
+            let mut app = s.borrow_mut().take().unwrap();
+            assert!(
+                !app.page_host.is_null(),
+                "showing settings after idle trim must build page_host"
+            );
+            DestroyWindow(hwnd);
+            app.release_resources();
+        });
+    });
+}
+
+

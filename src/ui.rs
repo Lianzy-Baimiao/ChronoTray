@@ -100,7 +100,9 @@ const WM_TASKBAR_CONFIGURED: u32 = WM_APP + 10;
 /// Timer messages arrive only when no input or paint is waiting.
 const PREBUILD_TIMER: usize = 75;
 const CLASSIC_THEME_TIMER: usize = 79;
+const IDLE_TRIM_TIMER: usize = 80;
 const PREBUILD_INTERVAL: u32 = 150;
+const IDLE_TRIM_DELAY: u32 = 3_000;
 const NAV: u16 = 100;
 const SAVE: u16 = 20;
 const STATUS: u16 = 900;
@@ -1434,9 +1436,41 @@ impl App {
         }
     }
 
+    unsafe fn trim_working_set_now() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetProcessWorkingSetSize(process: HANDLE, min_size: usize, max_size: usize) -> i32;
+        }
+        unsafe {
+            SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    }
+
+    unsafe fn trim_idle_working_set(&self) {
+        unsafe {
+            if IsWindowVisible(self.hwnd) != 0
+                || self.panel_cache.iter().any(|&p| IsWindowVisible(p) != 0)
+                || self.preview.is_some()
+            {
+                return;
+            }
+            typography::invalidate();
+            Self::trim_working_set_now();
+        }
+    }
+
+    unsafe fn schedule_idle_trim(&self) {
+        unsafe {
+            if self.saved.release_settings_cache_on_close && IsWindowVisible(self.hwnd) == 0 {
+                SetTimer(self.hwnd, IDLE_TRIM_TIMER, IDLE_TRIM_DELAY, None);
+            }
+        }
+    }
+
     unsafe fn release_settings_cache(&mut self) {
         unsafe {
             KillTimer(self.hwnd, PREBUILD_TIMER);
+            KillTimer(self.hwnd, IDLE_TRIM_TIMER);
             for page in self.settings_cache.drain(..) {
                 DestroyWindow(page.window);
             }
@@ -1451,16 +1485,10 @@ impl App {
             }
             self.settings_key = None;
             typography::invalidate();
-            if self.panel_cache.iter().all(|&p| IsWindowVisible(p) == 0) {
-                #[link(name = "kernel32")]
-                unsafe extern "system" {
-                    fn SetProcessWorkingSetSize(
-                        process: HANDLE,
-                        min_size: usize,
-                        max_size: usize,
-                    ) -> i32;
-                }
-                SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+            if self.panel_cache.iter().all(|&p| IsWindowVisible(p) == 0)
+                && self.preview.is_none()
+            {
+                Self::trim_working_set_now();
             }
         }
     }
@@ -2193,6 +2221,9 @@ impl App {
                         self.finish_weather_feedback(Some(&result));
                         self.weather = Some(result);
                         self.update_views();
+                        if !self.update_busy {
+                            self.schedule_idle_trim();
+                        }
                     }
                     Event::Update(trigger, result) => {
                         let showing_progress = trigger == UpdateTrigger::Manual
@@ -2204,6 +2235,9 @@ impl App {
                         set_text(self.field(608), &message);
                         if available || showing_progress {
                             self.set_status(message);
+                        }
+                        if !self.weather_busy {
+                            self.schedule_idle_trim();
                         }
                     }
                 }
@@ -3294,6 +3328,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             return 0;
         }
         if msg == WM_SHOWWINDOW && w != 0 {
+            KillTimer(hwnd, IDLE_TRIM_TIMER);
             STATE.with(|state| {
                 if let Ok(mut state) = state.try_borrow_mut()
                     && let Some(app) = state.as_mut()
@@ -3435,6 +3470,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 }
                 WM_PREPARE_PANELS => {
                     app.prewarm_panels();
+                    app.schedule_idle_trim();
                     Some(0)
                 }
                 WM_PREVIEW_CLOCK => {
@@ -3578,6 +3614,16 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 WM_TIMER if w == PREBUILD_TIMER => {
                     if !app.prebuild_settings_page() {
                         KillTimer(hwnd, PREBUILD_TIMER);
+                    }
+                    Some(0)
+                }
+                WM_TIMER if w == IDLE_TRIM_TIMER => {
+                    KillTimer(hwnd, IDLE_TRIM_TIMER);
+                    if app.saved.release_settings_cache_on_close
+                        && !app.weather_busy
+                        && !app.update_busy
+                    {
+                        app.trim_idle_working_set();
                     }
                     Some(0)
                 }
@@ -3829,6 +3875,12 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         }
         if let Some(result) = panel::message(hwnd, msg, w, l) {
             return result;
+        }
+        if msg == WM_SHOWWINDOW && w == 0 {
+            let main = panel::host(hwnd);
+            if !main.is_null() && main != hwnd && IsWindowVisible(main) == 0 {
+                SetTimer(main, IDLE_TRIM_TIMER, IDLE_TRIM_DELAY, None);
+            }
         }
         // A display scale change invalidates the popup's control layout. The
         // next invocation recreates it on the current monitor with fresh fonts.
